@@ -36,20 +36,34 @@ pub fn is_printed_as(vault: &Vault, entry: &Entry, text: &[u8]) -> bool {
     shown(title(entry)).as_bytes() == text || shown(&path(vault, entry)).as_bytes() == text
 }
 
+/// The groups whose path is printed as this text. The outermost group has no path, so it is not among them.
+pub fn groups_at(vault: &Vault, text: &[u8]) -> Vec<usize> {
+    let is_meant = |index: &usize| {
+        vault.groups[*index].parent.is_some() && shown(&group_names(vault, *index).join(&b'/')).as_bytes() == text
+    };
+    (0..vault.groups.len()).filter(is_meant).collect()
+}
+
 fn title(entry: &Entry) -> &[u8] {
     entry.fields.iter().find(|field| field.name == b"Title").map(|field| field.value.as_slice()).unwrap_or_default()
 }
 
 /// The names of the groups and the title, with `/` between them. The outermost group is left out, as it has them all.
 fn path(vault: &Vault, entry: &Entry) -> Vec<u8> {
-    let mut names = vec![title(entry)];
-    let mut group = &vault.groups[entry.group];
+    let mut names = group_names(vault, entry.group);
+    names.push(title(entry));
+    names.join(&b'/')
+}
+
+fn group_names<'a>(vault: &'a Vault, index: usize) -> Vec<&'a [u8]> {
+    let mut names = Vec::new();
+    let mut group = &vault.groups[index];
     while let Some(parent) = group.parent {
         names.push(group.name.as_deref().unwrap_or_default());
         group = &vault.groups[parent];
     }
     names.reverse();
-    names.join(&b'/')
+    names
 }
 
 /// The path of an entry and all that is in it.

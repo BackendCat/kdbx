@@ -8,34 +8,51 @@ pub const USAGE: &str = "\
 usage: kdbx_cli list [OPTIONS] FILE
        kdbx_cli find [OPTIONS] FILE TEXT
        kdbx_cli show [OPTIONS] [--reveal] [--history] FILE ENTRY
-       kdbx_cli show [OPTIONS] [--reveal] [--history] --number N FILE
+       kdbx_cli add [OPTIONS] [--group PATH] [--user-name TEXT] [--url TEXT] [--generate] FILE TITLE
+       kdbx_cli edit [OPTIONS] [--title TEXT] [--user-name TEXT] [--url TEXT] [--password | --generate] FILE ENTRY
+       kdbx_cli remove [OPTIONS] FILE ENTRY
+       kdbx_cli generate [--length N]
 
-FILE is a KeePass file of version 4.0 or 4.1. Nothing is written into it.
-TEXT is looked for in paths, in all fields but the protected ones, and in the names of attachments. Capitals and small
-letters are the same, character by character.
-ENTRY is a title or a path, as `list` prints it. N is the number that `list` and `find` print in front of it.
-What follows `--` is no option.
+FILE is a KeePass file of version 4.0 or 4.1.
+TEXT of `find` is looked for in paths, in all fields but the protected ones, and in the names of attachments. Capitals and
+small letters are the same, character by character.
+ENTRY is a title or a path, as `list` prints it, or `--number N` stands in its place, the number that `list` and `find`
+print. What follows `--` is no option.
 
 options: --key-file PATH  the key file that belongs to the password
          --no-password    the file has no password, only a key file
-         --number N       show the entry with this number
+         --number N       the entry with this number
          --reveal         print protected values too, such as the password
          --history        print the earlier versions of the entry too, and their earlier versions
+         --group PATH     add the entry to this group, and not to the outermost one
+         --password       change the password of the entry
+         --generate       draw the password of the entry at random
+         --length N       draw this many characters, 20 if it isn't said. Each is one of 64: letters, digits, `-` and `_`
          --help           print this
 
-The password is the first line of the input. A terminal has to hide what is typed: `kdbx.sh` beside this program sees to
-that.
+The password of the file is the first line of the input, and a new one of an entry is the next line. No password is taken
+as an argument, since other programs can see those. A terminal has to hide what is typed: `kdbx.sh` beside this program
+sees to that.
+
+`add`, `edit` and `remove` write a new file, open it again and compare, and only then give it the name of the old one, which
+is kept as FILE.bak. `edit` keeps the entry as it was among its earlier versions, as many as the file wants. `remove` moves
+the entry to the recycle bin.
+
 Control characters are printed as \\u{...}, and then a backslash as two. In paths and names a backslash is always printed as
 two, in values only behind the word `escaped`.
 
 ends with 0  it was done
           1  nothing was found, or more than one entry
-          2  it was not done, and the standard error says why
+          2  it was not done, or not to the end, and the standard error says why
           3  the password or the key file is wrong";
+
+const USUAL_LENGTH: usize = 20;
+const MOST_LENGTH: usize = 1024;
 
 pub enum Request {
     Help,
-    Read(Call),
+    Generate { length: usize },
+    Open(Call),
 }
 
 pub struct Call {
@@ -49,6 +66,24 @@ pub enum Task {
     List,
     Find(Vec<u8>),
     Show { entry: Selector, reveals: bool, with_history: bool },
+    /// `group` is a path as it is printed. `None` is the outermost group.
+    Add { group: Option<Vec<u8>>, title: Vec<u8>, values: Values },
+    Edit { entry: Selector, title: Option<Vec<u8>>, values: Values },
+    Remove(Selector),
+}
+
+/// New values for an entry.
+pub struct Values {
+    pub user_name: Option<Vec<u8>>,
+    pub url: Option<Vec<u8>>,
+    pub password: NewPassword,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum NewPassword {
+    AsItWas,
+    FromInput,
+    Generated { length: usize },
 }
 
 /// How the user names an entry.
@@ -59,20 +94,75 @@ pub enum Selector {
     Number(usize),
 }
 
+/// The options, each of which only some commands take. What a command takes out is `None` or `false` afterwards.
+#[derive(Default)]
+struct Options {
+    number: Option<usize>,
+    length: Option<usize>,
+    group: Option<Vec<u8>>,
+    title: Option<Vec<u8>>,
+    user_name: Option<Vec<u8>>,
+    url: Option<Vec<u8>>,
+    reveals: bool,
+    with_history: bool,
+    asks: bool,
+    generates: bool,
+}
+
+impl Options {
+    fn is_used_up(&self) -> bool {
+        let has_text = self.group.is_some() || self.title.is_some() || self.user_name.is_some() || self.url.is_some();
+        let has_flag = self.reveals || self.with_history || self.asks || self.generates;
+        !has_text && !has_flag && self.number.is_none() && self.length.is_none()
+    }
+
+    /// The entry by its number or by this text, but not by both.
+    fn selector(&mut self, text: &mut Option<Vec<u8>>) -> Option<Selector> {
+        match (self.number.take(), text.take()) {
+            (Some(number), None) => Some(Selector::Number(number)),
+            (None, Some(text)) => Some(Selector::Printed(text)),
+            _ => None,
+        }
+    }
+
+    fn length(&mut self) -> Option<usize> {
+        let length = self.length.take().unwrap_or(USUAL_LENGTH);
+        if (1..=MOST_LENGTH).contains(&length) { Some(length) } else { None }
+    }
+
+    fn values(&mut self, otherwise: NewPassword) -> Option<Values> {
+        let password = match (std::mem::take(&mut self.asks), std::mem::take(&mut self.generates)) {
+            (false, false) => otherwise,
+            (true, false) => NewPassword::FromInput,
+            (false, true) => NewPassword::Generated { length: self.length()? },
+            (true, true) => return None,
+        };
+        Some(Values { user_name: self.user_name.take(), url: self.url.take(), password })
+    }
+}
+
 /// `None` if the program doesn't take these arguments.
 pub fn request(arguments: Vec<OsString>) -> Option<Request> {
-    let (mut key_file, mut has_password, mut reveals, mut with_history) = (None, true, false, false);
-    let mut number = None;
+    let (mut key_file, mut has_password) = (None, true);
+    let mut options = Options::default();
     let mut words = Vec::new();
     let mut rest = arguments.into_iter();
     while let Some(argument) = rest.next() {
+        let mut text = || rest.next().map(|word| word.as_bytes().to_vec());
         match argument.as_bytes() {
             b"--help" => return Some(Request::Help),
             b"--key-file" => key_file = Some(PathBuf::from(rest.next()?)),
             b"--no-password" => has_password = false,
-            b"--number" => number = Some(rest.next()?.to_str()?.parse().ok()?),
-            b"--reveal" => reveals = true,
-            b"--history" => with_history = true,
+            b"--number" => options.number = Some(rest.next()?.to_str()?.parse().ok()?),
+            b"--length" => options.length = Some(rest.next()?.to_str()?.parse().ok()?),
+            b"--group" => options.group = Some(text()?),
+            b"--title" => options.title = Some(text()?),
+            b"--user-name" => options.user_name = Some(text()?),
+            b"--url" => options.url = Some(text()?),
+            b"--reveal" => options.reveals = true,
+            b"--history" => options.with_history = true,
+            b"--password" => options.asks = true,
+            b"--generate" => options.generates = true,
             b"--" => {
                 words.extend(rest);
                 break;
@@ -84,18 +174,43 @@ pub fn request(arguments: Vec<OsString>) -> Option<Request> {
 
     let mut words = words.into_iter();
     let command = words.next()?;
+    if command.as_bytes() == b"generate" {
+        let length = options.length()?;
+        let is_all = words.next().is_none() && options.is_used_up() && key_file.is_none() && has_password;
+        return is_all.then_some(Request::Generate { length });
+    }
+
     let file = PathBuf::from(words.next()?);
-    let text = words.next().map(|word| word.as_bytes().to_vec());
+    let mut text = words.next().map(|word| word.as_bytes().to_vec());
     if words.next().is_some() || (!has_password && key_file.is_none()) {
         return None;
     }
-    let only_for_show = reveals || with_history || number.is_some();
-    let task = match (command.as_bytes(), text, number) {
-        (b"list", None, _) if !only_for_show => Task::List,
-        (b"find", Some(text), _) if !only_for_show => Task::Find(text),
-        (b"show", Some(text), None) => Task::Show { entry: Selector::Printed(text), reveals, with_history },
-        (b"show", None, Some(number)) => Task::Show { entry: Selector::Number(number), reveals, with_history },
+    let task = match command.as_bytes() {
+        b"list" => Task::List,
+        b"find" => Task::Find(text.take()?),
+        b"show" => Task::Show {
+            entry: options.selector(&mut text)?,
+            reveals: std::mem::take(&mut options.reveals),
+            with_history: std::mem::take(&mut options.with_history),
+        },
+        // It has a password in any case, so `--password` would say nothing.
+        b"add" if !options.asks => {
+            Task::Add { title: text.take()?, group: options.group.take(), values: options.values(NewPassword::FromInput)? }
+        }
+        b"edit" => {
+            let entry = options.selector(&mut text)?;
+            let (title, values) = (options.title.take(), options.values(NewPassword::AsItWas)?);
+            let has_text = title.is_some() || values.user_name.is_some() || values.url.is_some();
+            if !has_text && values.password == NewPassword::AsItWas {
+                return None;
+            }
+            Task::Edit { entry, title, values }
+        }
+        b"remove" => Task::Remove(options.selector(&mut text)?),
         _ => return None,
     };
-    Some(Request::Read(Call { task, file, key_file, has_password }))
+    if text.is_some() || !options.is_used_up() {
+        return None;
+    }
+    Some(Request::Open(Call { task, file, key_file, has_password }))
 }

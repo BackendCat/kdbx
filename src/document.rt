@@ -3,7 +3,7 @@
 //! It stays the text that it was. Only the Base64 of each protected value holds the value and not its encryption. What this
 //! crate does not know is in it as before, since nothing is ever made out of the view.
 
-ghost { from Rattle.kdbx.specs.Document use AreAlike, IsOpenedAs, IsRestreamed, IsSavedAs, IsViewOf, is_text, rekeyed };
+ghost { from Rattle.kdbx.specs.Document use AreAlike, IsOpenedAs, IsRestreamed, IsSameAs, IsSavedAs, IsViewOf, is_text, rekeyed };
 ghost { from std.List use map };
 
 use super::content::{Content, read_content};
@@ -46,6 +46,15 @@ impl<'a> Document<'a> {
             return Err(DAMAGED);
         }
         Ok(Vault { groups, entries, binaries })
+    }
+
+    /// Whether both have the same text and the same fields, but for the key of the stream. Reading a file that `seal` has
+    /// made has to give such a document.
+    pub fn is_same_as(&self, other: &Document<'_>) -> bool
+        ensures { result ≡ true → IsSameAs self.now other.now }
+    {
+        let no_key = [0; 64];
+        with_key(&self.fields, &no_key) == with_key(&other.fields, &no_key) && self.mark == other.mark && self.text == other.text
     }
 
     /// The file with this document, under the header of the file that it came from and the same secret.

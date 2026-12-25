@@ -70,6 +70,13 @@ IsViewOf document vault =
 abbrev pub rekeyed : (key : List ℕ) → Field → Field
 rekeyed key field = record { id = field.id; value = record { now = cond (eqb field.id 2) key field.value.now } }
 
+-- Both have the same text and the same fields, but for the key of the stream.
+abbrev pub IsSameAs : (one other : Document) → Type 0
+IsSameAs one other =
+    ((key : List ℕ) × (map (rekeyed key) one.fields ≡ map (rekeyed key) other.fields))
+    × (one.mark.now ≡ other.mark.now)
+    × (one.text ≡ other.text)
+
 -- The content has all fields, the mark and all pieces of the document, with only the values encrypted.
 abbrev pub IsSealedAs : Document → (key : List ℕ) → Content → Type 0
 IsSealedAs document key content =

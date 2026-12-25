@@ -1,6 +1,9 @@
-//! Where the password comes from.
+//! Where passwords come from: the input or the system's random bytes, and never the arguments, which every program can see.
 
+use kdbx::new_id;
 use std::io::{self, BufRead, IsTerminal, Write};
+
+const CHARACTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 /// The bytes of a `struct termios`, the place of its local flags in there, and the flag that shows what is typed.
 const SETTINGS_BYTES: usize = 36;
@@ -10,17 +13,38 @@ const TCGETS: u32 = 0x5401;
 
 /// The first line of the input, without its end.
 pub fn password() -> Result<Vec<u8>, String> {
-    line().map_err(|error| format!("the password can't be read: {error}"))
+    line("password: ").map_err(|error| format!("the password can't be read: {error}"))
 }
 
-fn line() -> io::Result<Vec<u8>> {
+/// The next line of the input, for an entry. Somebody at a terminal has to type it twice.
+pub fn new_password() -> Result<Vec<u8>, String> {
+    let read = |prompt: &str| line(prompt).map_err(|error| format!("the new password can't be read: {error}"));
+    let password = read("new password for the entry: ")?;
+    if io::stdin().is_terminal() && read("the same again: ")? != password {
+        return Err("these two are not the same. Nothing was changed".to_string());
+    }
+    Ok(password)
+}
+
+/// A password of this many characters. Each one is worth 6 bits, as there are 64 of them.
+pub fn generated(length: usize) -> Result<Vec<u8>, String> {
+    let mut password = Vec::new();
+    while password.len() < length {
+        let bytes = new_id().map_err(|_| "the system gives no random bytes")?;
+        password.extend(bytes.iter().map(|byte| CHARACTERS[usize::from(byte % 64)]));
+    }
+    password.truncate(length);
+    Ok(password)
+}
+
+fn line(prompt: &str) -> io::Result<Vec<u8>> {
     let is_terminal = io::stdin().is_terminal();
     if is_terminal {
         // The standard library can read a terminal's settings but not change them.
         if shows_what_is_typed() {
             return Err(io::Error::other("the terminal would show it. Run `kdbx.sh`, which turns that off meanwhile"));
         }
-        write!(io::stderr(), "password: ")?;
+        write!(io::stderr(), "{prompt}")?;
     }
     let mut line = Vec::new();
     let count = io::stdin().lock().read_until(b'\n', &mut line)?;

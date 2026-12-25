@@ -1,21 +1,24 @@
-//! Looks into a KeePass file: lists its entries, finds and shows them. It only reads.
+//! Lists, finds and shows the entries of a KeePass file, and adds, changes and removes them.
 
 mod arguments;
 mod listing;
 mod password;
+mod saving;
 mod shown;
 mod words;
 
-use arguments::{Call, Request, Selector, Task, USAGE, request};
-use kdbx::{Error, Limits, Secret, Vault, open, read_content, read_vault};
-use listing::{Row, details, has_text, is_printed_as, lines_of, rows};
-use password::password;
-use shown::shown;
+use arguments::{Call, NewPassword, Request, Selector, Task, USAGE, Values, request};
+use kdbx::{
+    Document, EntryField, Error, Fresh, Limits, Secret, Vault, new_id, open, read_content, read_vault,
+};
+use listing::{Row, details, groups_at, has_text, is_printed_as, lines_of, rows};
+use password::{generated, new_password, password};
+use saving::{Target, shown_path};
 use std::env;
 use std::io::{self, BufWriter, Write};
-use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::SystemTime;
 use words::in_words;
 
 const NOT_FOUND: u8 = 1;
@@ -44,7 +47,8 @@ impl From<Error> for Failure {
 fn main() -> ExitCode {
     let result = match request(env::args_os().skip(1).collect()) {
         Some(Request::Help) => print(&[USAGE.to_string()]),
-        Some(Request::Read(call)) => run(&call),
+        Some(Request::Generate { length }) => generated(length).map_err(Failure::from).and_then(|it| print(&[text(&it)])),
+        Some(Request::Open(call)) => run(&call),
         None => Err(Failure { message: USAGE.to_string(), status: NOT_DONE }),
     };
     match result {
@@ -58,21 +62,26 @@ fn main() -> ExitCode {
 }
 
 fn run(call: &Call) -> Result<(), Failure> {
-    let file = read(&call.file)?;
+    let is_changed = matches!(call.task, Task::Add { .. } | Task::Edit { .. } | Task::Remove(_));
+    let target = if is_changed { Some(Target::read(&call.file)?) } else { None };
     let key_file = match &call.key_file {
         Some(path) => Some(read(path)?),
         None => None,
     };
     let password = if call.has_password { Some(password()?) } else { None };
-
     let secret = Secret { password: password.as_deref(), key_file: key_file.as_deref() };
-    let opened = open(&file, &secret, &Limits::USUAL)?;
+    match &target {
+        Some(target) => change(&call.task, target, &secret),
+        None => look(&call.task, &read(&call.file)?, &secret),
+    }
+}
+
+fn look(task: &Task, file: &[u8], secret: &Secret) -> Result<(), Failure> {
+    let opened = open(file, secret, &Limits::USUAL)?;
     let content = read_content(&opened.content)?;
     let vault = read_vault(&content)?;
-
     let mut rows = rows(&vault);
-    match &call.task {
-        Task::List => print(&lines_of(&vault, &rows)),
+    match task {
         Task::Find(text) => {
             rows.retain(|row| has_text(&vault, &vault.entries[row.index], text));
             if rows.is_empty() {
@@ -84,11 +93,106 @@ fn run(call: &Call) -> Result<(), Failure> {
             let row = the_row(&vault, rows, entry)?;
             print(&details(&vault, row.index, *reveals, *with_history))
         }
+        _ => print(&lines_of(&vault, &rows)),
+    }
+}
+
+/// Makes the change in memory, and then a new file with it.
+fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> {
+    let opened = open(&target.old, secret, &Limits::USUAL)?;
+    let content = read_content(&opened.content)?;
+    let document = Document::from_content(&content)?;
+    let vault = document.view()?;
+    let rows = rows(&vault);
+
+    let (changed, what) = match task {
+        Task::Add { group, title, values } => {
+            let group = match group {
+                Some(path) => the_group(&vault, path)?,
+                None => 0,
+            };
+            let mut fields = new_fields(Some(title), values)?;
+            // KeePass writes these five in each entry.
+            for name in [b"Title".as_slice(), b"UserName", b"Password", b"URL", b"Notes"] {
+                if fields.iter().all(|field| field.name != name) {
+                    fields.push(field(name, &[]));
+                }
+            }
+            (document.add_entry(group, fields, &new()?, now()?)?, "the entry was added")
+        }
+        Task::Edit { entry, title, values } => {
+            let row = the_row(&vault, rows, entry)?;
+            let fields = new_fields(title.as_ref(), values)?;
+            (document.set_fields(row.index, fields, &document.history_limits()?, now()?)?, "the entry was changed")
+        }
+        Task::Remove(entry) => {
+            let row = the_row(&vault, rows, entry)?;
+            (document.recycle(row.index, b"Recycle Bin", &new()?, now()?)?, "the entry was moved to the recycle bin")
+        }
+        _ => return Ok(()),
+    };
+
+    let fresh = Fresh::draw().map_err(|_| no_randomness())?;
+    let file = changed.seal(&opened.header, secret, &Limits::USUAL, fresh)?;
+    target.replace(&file, |written| check(written, &changed, secret))?;
+    let line = format!("{what}. The file as it was: {}", shown_path(&target.backup()));
+    print(&[line]).map_err(|failure| Failure::from(format!("the file is changed, but {}", failure.message)))
+}
+
+/// Opens what was written, as the next program will, and compares it with what was to be written.
+fn check(written: &[u8], expected: &Document, secret: &Secret) -> Result<(), String> {
+    let opened = open(written, secret, &Limits::USUAL).map_err(|_| "the new file can't be opened again, so it was not used")?;
+    let content = read_content(&opened.content).map_err(|_| "the new file can't be read again, so it was not used")?;
+    let document = Document::from_content(&content).map_err(|_| "the new file can't be read again, so it was not used")?;
+    if document.is_same_as(expected) { Ok(()) } else { Err("the new file is another document, so it was not used".to_string()) }
+}
+
+fn new_fields(title: Option<&Vec<u8>>, values: &Values) -> Result<Vec<EntryField>, Failure> {
+    let mut fields = Vec::new();
+    for (name, value) in [(b"Title".as_slice(), title), (b"UserName", values.user_name.as_ref()), (b"URL", values.url.as_ref())] {
+        if let Some(value) = value {
+            fields.push(field(name, value));
+        }
+    }
+    let password = match values.password {
+        NewPassword::AsItWas => return Ok(fields),
+        NewPassword::FromInput => new_password()?,
+        NewPassword::Generated { length } => generated(length)?,
+    };
+    fields.push(field(b"Password", &password));
+    Ok(fields)
+}
+
+fn field(name: &[u8], value: &[u8]) -> EntryField {
+    EntryField { name: name.to_vec(), value: value.to_vec(), is_protected: name == b"Password" }
+}
+
+fn new() -> Result<[u8; 16], Failure> {
+    new_id().map_err(|_| no_randomness())
+}
+
+fn no_randomness() -> Failure {
+    Failure::from("the system gives no random bytes".to_string())
+}
+
+/// Seconds since 1970.
+fn now() -> Result<u64, Failure> {
+    match SystemTime::now().duration_since(SystemTime::UNIX_EPOCH) {
+        Ok(since) => Ok(since.as_secs()),
+        Err(_) => Err(Failure::from("the clock is before 1970".to_string())),
     }
 }
 
 fn read(path: &PathBuf) -> Result<Vec<u8>, Failure> {
-    std::fs::read(path).map_err(|error| Failure::from(format!("{}: {error}", shown(path.as_os_str().as_bytes()))))
+    std::fs::read(path).map_err(|error| Failure::from(format!("{}: {error}", shown_path(path))))
+}
+
+fn the_group(vault: &Vault, path: &[u8]) -> Result<usize, Failure> {
+    match groups_at(vault, path).as_slice() {
+        [index] => Ok(*index),
+        [] => Err(Failure { message: "there is no such group".to_string(), status: NOT_FOUND }),
+        _ => Err(Failure { message: "more than one group has this path".to_string(), status: NOT_FOUND }),
+    }
 }
 
 fn the_row(vault: &Vault, mut rows: Vec<Row>, selector: &Selector) -> Result<Row, Failure> {
@@ -108,6 +212,10 @@ fn the_row(vault: &Vault, mut rows: Vec<Row>, selector: &Selector) -> Result<Row
 
 fn nothing_found() -> Failure {
     Failure { message: "there is no such entry".to_string(), status: NOT_FOUND }
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
 }
 
 fn print(lines: &[String]) -> Result<(), Failure> {

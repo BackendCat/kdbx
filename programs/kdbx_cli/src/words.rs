@@ -30,9 +30,16 @@ pub fn in_words(error: Error) -> String {
                 Feature::Stream => "its protected values are encrypted with another cipher than ChaCha20",
                 Feature::MixedText => "its document has CDATA, or a text beside elements or comments, which KeePass does not write",
                 Feature::Entity => "its document has an entity in an attribute or in an encrypted value, which KeePass does not write",
+                Feature::TextTime => return "the file has times as text, which version 4 does not write, so it is not changed".to_string(),
+                Feature::Deletion => {
+                    return "the entry is in the recycle bin already, or the file wants none. Nothing is deleted for good here".to_string();
+                }
             };
             return format!("this file can't be read: {what}");
         }
+        Error::Unwritable => "the changed file did not pass its own check, so nothing was written. This is a bug",
+        Error::NotThere => "this entry can't be changed: its earlier versions have earlier versions themselves",
+        Error::Character => "a new text has a character that the file can't hold, such as a control character, or is not UTF-8",
         Error::TooCostly(excess) => {
             let what = match excess {
                 Excess::Memory => "more than 1 GiB of memory for its key",

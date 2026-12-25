@@ -199,6 +199,24 @@ def terminal():
         os.close(slave)
 
 
+def new_password_in_a_terminal():
+    for second, status, message in [(b"new\n", DONE, b""), (b"other\n", NOT_DONE, b"these two are not the same. Nothing was changed\n")]:
+        save(one(title("alpha")))
+        master, slave = pty.openpty()
+        with subprocess.Popen([WRAPPER, "edit", "--password", FILE, "alpha"], stdin=slave, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, env=ENVIRONMENT | {"KDBX_CLI": str(PROGRAM)}) as process:
+            for prompt, answer in [(b"password: ", b"pass\n"), (b"new password for the entry: ", b"new\n"), (b"the same again: ", second)]:
+                shown = b""
+                while not shown.endswith(prompt):
+                    shown += os.read(process.stderr.fileno(), 1)
+                os.write(master, answer)
+            _, error = process.communicate(timeout=60)
+        check(f"a new password, then {second}", (process.returncode, error.lstrip(b"\n")), (status, message))
+        os.close(master)
+        os.close(slave)
+    save(one(title("alpha")))
+
+
 names()
 printed_paths()
 finding()
@@ -206,4 +224,5 @@ values()
 arguments()
 messages()
 terminal()
+new_password_in_a_terminal()
 report("the program")
