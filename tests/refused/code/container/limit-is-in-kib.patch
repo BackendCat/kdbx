@@ -1,0 +1,12 @@
+Refused: `settings-cost` has goals that its tactic doesn't prove
+--- a/src/settings.rt
++++ b/src/settings.rt
+@@ -164,7 +164,7 @@
+     if lanes == 0 || lanes >= 1 << 24 || kib < 8 * lanes as u64 || passes == 0 {
+         return Err(DAMAGED);
+     }
+-    if memory > limits.memory || kib >= 1 << 32 {
++    if kib > limits.memory / 1024 || kib >= 1 << 32 {
+         return Err(Error::TooCostly(Excess::Memory));
+     }
+     if passes > limits.mixing / memory || passes >= 1 << 32 {

@@ -1,0 +1,13 @@
+Refused: `fields-only` has goals that its tactic doesn't prove
+--- a/src/fields.rt
++++ b/src/fields.rt
+@@ -46,9 +46,6 @@
+     let mut found = None;
+     for &field in fields {
+         if field.id == id {
+-            if found.is_some() {
+-                return Err(Error::Damaged(place));
+-            }
+             found = Some(field.value);
+         }
+     }

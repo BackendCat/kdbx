@@ -1,0 +1,12 @@
+Refused: `known.in_ok-text-2.field-0 ≡ text_of known.args.self.old.opened.now`
+--- a/src/vault.rt
++++ b/src/vault.rt
+@@ -252,7 +252,7 @@
+         let (key, value, after) = pair(rest)?;
+         let field = EntryField {
+             name: text(self.opened, &key.value)?,
+-            value: text(self.opened, &value.value)?,
++            value: text(self.opened, &key.value)?,
+             is_protected: matches!(value.value, Value::Protected { .. }),
+         };
+         add_field(&mut self.entries, index, field);

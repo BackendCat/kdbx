@@ -1,0 +1,12 @@
+Refused: the other has `known.in-Entry.index` (found)
+--- a/src/vault.rt
++++ b/src/vault.rt
+@@ -255,7 +255,7 @@
+             value: text(self.opened, &value.value)?,
+             is_protected: matches!(value.value, Value::Protected { .. }),
+         };
+-        add_field(&mut self.entries, index, field);
++        add_field(&mut self.entries, 0, field);
+         Ok(after)
+     }
+ 

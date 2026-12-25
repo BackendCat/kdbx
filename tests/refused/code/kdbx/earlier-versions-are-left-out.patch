@@ -1,0 +1,13 @@
+Refused: `vault-impl-Reader-start` has goals that its tactic doesn't prove
+--- a/src/vault.rt
++++ b/src/vault.rt
+@@ -216,6 +216,9 @@
+                 self.enter(Place::Group(self.groups.len() - 1));
+             }
+             Kind::Entry => {
++                if let Place::History { .. } = self.place {
++                    return skip(rest);
++                }
+                 let (group, version_of) = match self.place {
+                     Place::Group(index) => (index, None),
+                     Place::History { entry, group } => (group, Some(entry)),

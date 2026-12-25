@@ -1,0 +1,14 @@
+Refused: `events-value` has goals that its tactic doesn't prove
+--- a/src/events.rt
++++ b/src/events.rt
+@@ -116,7 +116,9 @@
+     }
+     let own = from_base64(text).ok_or(Error::Damaged(Place::Protected))?;
+     let start = sealed.len();
+-    sealed.extend_from_slice(&own);
++    if tag.name == b"Value" {
++        sealed.extend_from_slice(&own);
++    }
+     Ok(Value::Protected { start, end: sealed.len() })
+ }
+ 

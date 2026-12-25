@@ -1,0 +1,13 @@
+Refused: has no field `is_some-then-same`
+--- a/src/vault.rt
++++ b/src/vault.rt
+@@ -362,9 +362,6 @@
+                     }
+                     key = Some(leaf);
+                 } else if same(leaf.tag.name, &VALUE) {
+-                    if value.is_some() {
+-                        return Err(DAMAGED);
+-                    }
+                     value = Some(leaf);
+                 }
+             }
