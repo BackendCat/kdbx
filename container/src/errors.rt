@@ -74,11 +74,12 @@ pub enum Place {
     Protected,
 }
 
-/// Which of the `Limits` the file goes over.
+/// Which limit the file goes over: one of the `Limits`, or that of the pieces of its document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Excess {
     Memory,
     Mixing,
     Rounds,
     Content,
+    Pieces,
 }

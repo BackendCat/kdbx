@@ -3,7 +3,7 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.xml.specs use
     AllIn, AreAttributes, AreFormed, Fits, IsAttribute, IsFormed, Lacks, Nested, has_started, is_in,
-    open_after, written, written_all, written_attribute, written_attributes
+    open_after, weight, weight_of_all, written, written_all, written_attribute, written_attributes
 from Rattle.xml.types use
     cuts-Class as Class, pieces-Attribute as Attribute, pieces-Piece as Piece
 from native.Bool use eqb
@@ -27,6 +27,11 @@ pieces-next [] next = append-nil (written next)
 pieces-next (first ∷ rest) next =
     ap (λ it. written first ++ it) (pieces-next rest next)
     ∙ sym (append_assoc (written first) (written_all rest) (written next))
+
+pub weights-next : (done : List Piece) (next : Piece)
+    → weight_of_all (done ++ [ next ]) ≡ weight_of_all done + weight next
+weights-next [] next = omega
+weights-next (first ∷ rest) next = omega (weights-next rest next)
 
 pub each-next {ℓ} : {A : Type ℓ} (P : A → Type 0) (done : List A) (next : A)
     → ((i : ℕ) (item : A) → get_elem? done i ≡ some item → P item)

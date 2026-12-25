@@ -70,6 +70,20 @@ abbrev pub written_all : List Piece → List ℕ
 written_all [] = []
 written_all (first ∷ rest) = written first ++ written_all rest
 
+-- ---- How much of a limit the pieces take: an attribute takes more memory than its few bytes of text
+
+abbrev pub weight : Piece → ℕ
+weight (Piece.Open tag) = 1 + 4 * length tag.attributes
+weight (Piece.Empty tag) = 1 + 4 * length tag.attributes
+weight _ = 1
+
+abbrev pub weight_of_all : List Piece → ℕ
+weight_of_all [] = 0
+weight_of_all (first ∷ rest) = weight first + weight_of_all rest
+
+abbrev pub HasFewAttributes : Piece → Type 0
+HasFewAttributes piece = weight piece ≤ 4001
+
 -- ---- Each piece by itself. So no piece can hide another one in it.
 
 abbrev pub IsName : List ℕ → Type 0

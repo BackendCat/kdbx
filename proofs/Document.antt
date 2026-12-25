@@ -78,7 +78,7 @@ document-impl-Document-a-seal-returns known file found =
     let same_mark : content.mark.now ≡ document.mark.now = grind with_lists in
     let same_values : known.in_ok-protected_values.field-0 ≡ opened = grind with_lists in
     let is_content : IsContent text content =
-      subst (λ it. IsContent it content) is_checked (known.read_content-content.ensures.value content known.in_ok-content.is) in
+      subst (λ it. IsContent it content) is_checked (known.read_content-content.ensures.all content known.in_ok-content.is) in
     let are_opened : AreOpened content.fields sealed opened =
       let there = known.protected_values.ensures.value known.in_ok-protected_values.field-0 known.in_ok-protected_values.is in
       subst (AreOpened content.fields sealed) same_values (subst (λ it. AreOpened content.fields it known.in_ok-protected_values.field-0) is_sealed there) in

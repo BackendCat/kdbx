@@ -30,7 +30,7 @@ pub use container::{
     Error, Excess, Feature, Field, Fresh, Header, Limits, NoRandomness, Opened, Place, Secret, new_id,
     open_container as open,
 };
-pub use content::{Content, read_content};
+pub use content::{Content, MOST_PIECES, read_content};
 pub use document::Document;
 pub use expected::HistoryLimits;
 pub use vault::{Attachment, Entry, EntryField, Group, Vault, read_vault};

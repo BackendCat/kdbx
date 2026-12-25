@@ -41,21 +41,45 @@ pub struct Attribute<'a> {
     pub value: &'a [u8],
 }
 
+/// Why a text gives no pieces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unread {
+    /// It is no document, or one that this doesn't read.
+    Malformed,
+    TooMany,
+}
+
+/// A tag with more attributes is not read.
+const MOST_ATTRIBUTES: usize = 1000;
+
 /// The pieces of a document that has one element at the top, whose tags match, and that declares no document type.
 pub fn read(text: &[u8]) -> Option<Vec<Piece<'_>>>
     ensures all { (pieces : _) → result ≡ Some pieces → specs.written_all pieces ≡ text.now }
     ensures formed { (pieces : _) → result ≡ Some pieces → specs.AreFormed pieces }
     ensures nested { (pieces : _) → result ≡ Some pieces → specs.Nested false [] pieces }
 {
+    read_within(text, usize::MAX).ok()
+}
+
+/// The same for no more than `most` pieces, where each attribute counts as four. The pieces take far more memory than the
+/// text, so for a text by others this ends before they take too much.
+pub fn read_within(text: &[u8], most: usize) -> Result<Vec<Piece<'_>>, Unread>
+    ensures all { (pieces : _) → result ≡ Ok pieces → specs.written_all pieces ≡ text.now }
+    ensures formed { (pieces : _) → result ≡ Ok pieces → specs.AreFormed pieces }
+    ensures nested { (pieces : _) → result ≡ Ok pieces → specs.Nested false [] pieces }
+    ensures few { (pieces : _) → result ≡ Ok pieces → specs.weight_of_all pieces ≤ most }
+{
     let mut pieces = Vec::new();
     let mut open = Vec::new();
     let mut started = false;
     let mut rest = text;
+    let mut left = most;
     while !rest.is_empty() {
-        let (next, after) = piece(rest)?;
+        let (next, after) = piece(rest).ok_or(Unread::Malformed)?;
         if !fits(started, &open, &next) {
-            return None;
+            return Err(Unread::Malformed);
         }
+        left = left.checked_sub(weight(&next)).ok_or(Unread::TooMany)?;
 
         match &next {
             Piece::Open(tag) => {
@@ -71,7 +95,17 @@ pub fn read(text: &[u8]) -> Option<Vec<Piece<'_>>>
         pieces.push(next);
         rest = after;
     }
-    if started && open.is_empty() { Some(pieces) } else { None }
+    if started && open.is_empty() { Ok(pieces) } else { Err(Unread::Malformed) }
+}
+
+fn weight(piece: &Piece<'_>) -> usize
+    requires { specs.HasFewAttributes piece.now }
+    ensures { result ≡ specs.weight piece.now }
+{
+    match piece {
+        Piece::Open(tag) | Piece::Empty(tag) => 1 + 4 * tag.attributes.len(),
+        _ => 1,
+    }
 }
 
 /// If the piece can stand here: `open` has the names of the elements around it, and `started` tells if there was one yet.
@@ -91,6 +125,7 @@ fn piece(text: &[u8]) -> Option<(Piece<'_>, &[u8])>
     requires { 0 < length text.now }
     ensures all { (read : _) → result ≡ Some read → text.now ≡ specs.written read.0 ++ read.1.now }
     ensures formed { (read : _) → result ≡ Some read → specs.IsFormed read.0 }
+    ensures few { (read : _) → result ≡ Some read → specs.HasFewAttributes read.0 }
 {
     if text[0] != b'<' {
         let (words, rest) = split_while(text, Class::Text);
@@ -131,6 +166,7 @@ pub fn attributes_in<'a>(instruction: &'a [u8]) -> Option<Vec<Attribute<'a>>> {
 fn tag(text: &[u8]) -> Option<(Tag<'_>, &[u8])>
     ensures all { (read : _) → result ≡ Some read → text.now ≡ specs.written_tag read.0 ++ read.1.now }
     ensures formed { (read : _) → result ≡ Some read → specs.IsTag read.0 }
+    ensures few { (read : _) → result ≡ Some read → length read.0.attributes ≤ 1000 }
 {
     let (name, after) = split_while(text, Class::Name);
     if name.is_empty() {
@@ -140,6 +176,9 @@ fn tag(text: &[u8]) -> Option<(Tag<'_>, &[u8])>
     let mut attributes = Vec::new();
     let mut rest = after;
     while let Some((attribute, after)) = attribute(rest) {
+        if attributes.len() >= MOST_ATTRIBUTES {
+            return None;
+        }
         attributes.push(attribute);
         rest = after;
     }

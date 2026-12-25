@@ -1,9 +1,15 @@
 //! The content of a file: fields, attachments among them, and an XML document.
 
-use container::{Error, Field, Place, read_fields};
-use xml::{Piece, behind};
+ghost { from Rattle.xml.specs use weight_of_all };
+
+use container::{Error, Excess, Field, Place, read_fields};
+use xml::{Piece, Unread, behind};
 
 pub const BYTE_ORDER_MARK: [u8; 3] = [0xEF, 0xBB, 0xBF];
+
+/// The most pieces of a document, where each attribute counts as four. An entry has about 130 of them, and so has each of
+/// its earlier versions. A look takes about 110 bytes of memory for a piece, and a change about 250.
+pub const MOST_PIECES: usize = 1 << 24;
 
 #[derive(Drop)]
 pub struct Content<'a> {
@@ -16,7 +22,8 @@ pub struct Content<'a> {
 }
 
 pub fn read_content(text: &[u8]) -> Result<Content<'_>, Error>
-    ensures { (it : _) → result ≡ Ok it → specs.IsContent text.now it }
+    ensures all { (it : _) → result ≡ Ok it → specs.IsContent text.now it }
+    ensures few { (it : _) → result ≡ Ok it → weight_of_all it.pieces ≤ types.content-MOST_PIECES }
 {
     let (fields, marked) = read_fields(text).ok_or(Error::Damaged(Place::Fields))?;
     let (mark, document) = match behind(marked, &BYTE_ORDER_MARK) {
@@ -26,6 +33,13 @@ pub fn read_content(text: &[u8]) -> Result<Content<'_>, Error>
     if core::str::from_utf8(document).is_err() {
         return Err(Error::Damaged(Place::Document));
     }
-    let pieces = xml::read(document).ok_or(Error::Damaged(Place::Document))?;
+    let pieces = xml::read_within(document, MOST_PIECES).map_err(unread)?;
     Ok(Content { fields, mark, pieces })
+}
+
+fn unread(reason: Unread) -> Error {
+    match reason {
+        Unread::Malformed => Error::Damaged(Place::Document),
+        Unread::TooMany => Error::TooCostly(Excess::Pieces),
+    }
 }

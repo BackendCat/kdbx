@@ -12,6 +12,6 @@ mod text;
 mod writing;
 
 pub use cuts::behind;
-pub use pieces::{Attribute, Piece, Tag, attributes_in, read};
+pub use pieces::{Attribute, Piece, Tag, Unread, attributes_in, read, read_within};
 pub use text::{meaning, number};
 pub use writing::{start_tag, write, write_piece};

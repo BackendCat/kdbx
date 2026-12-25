@@ -7,13 +7,13 @@ from Rattle.xml.crate.needs use
     cuts-behind-returns-clause-found-goal, cuts-split_at-returns-in-Some-goal,
     cuts-split_while-returns-clause-all-goal, cuts-split_while-returns-clause-longest-goal,
     cuts-split_while-returns-clause-within-goal, pieces-attribute-returns-clause-all-goal,
-    pieces-attribute-returns-clause-formed-goal, pieces-fits-returns-goal, pieces-read-loop-rest-preserved-goal,
-    pieces-read-loop-rest-smaller-goal, pieces-read-returns-clause-nested-goal,
+    pieces-attribute-returns-clause-formed-goal, pieces-fits-returns-goal, pieces-read_within-loop-rest-preserved-goal,
+    pieces-read_within-loop-rest-smaller-goal, pieces-read_within-returns-clause-nested-goal,
     pieces-tag-loop-rest-preserved-goal
 from Rattle.xml.specs use
     AllIn, AreAttributes, AreFormed, Fits, IsAttribute, IsFormed, IsName, Lacks, Nested, has_started, is_in,
-    open_after, written, written_all, written_attribute, written_attributes
-from Rattle.xml.specs.Lemmas.Steps use attribute-is, attributes-next, each-next, get_elem?-map, lacks, pieces-next, sign-is, some-around, written-some
+    open_after, weight, weight_of_all, written, written_all, written_attribute, written_attributes
+from Rattle.xml.specs.Lemmas.Steps use attribute-is, attributes-next, each-next, get_elem?-map, lacks, pieces-next, sign-is, some-around, weights-next, written-some
 from Rattle.xml.types use cuts-Class as Class, pieces-Attribute as Attribute, pieces-Piece as Piece
 from native.Bool use eqb
 from native.List use
@@ -91,37 +91,40 @@ pieces-tag-loop-rest-preserved known =
     let done = known.loop-rest.attributes in
     let next = known.in-Some.field-0.0 in
     let left = known.in-Some.field-0.1 in
-    let (all, formed) = known.loop-rest.invariant in
+    let (all, formed, few) = known.loop-rest.invariant in
     let grown : known.borrow-push.new ≡ done ++ [ next ] = known.push.ensures.value in
     (all
       ∙ ap (λ it. written_attributes done ++ it) (known.attribute.ensures.all known.in-Some.field-0 known.in-Some.is)
       ∙ sym (append_assoc (written_attributes done) (written_attribute next) left.now)
       ∙ ap (λ it. it ++ left.now) (sym (attributes-next done next) ∙ ap written_attributes (sym grown)),
       subst AreAttributes (sym grown)
-        (each-next IsAttribute done next formed (known.attribute.ensures.formed known.in-Some.field-0 known.in-Some.is)))
+        (each-next IsAttribute done next formed (known.attribute.ensures.formed known.in-Some.field-0 known.in-Some.is)),
+      grind (with_lists, grown, few))
 
-pub pieces-read-loop-rest-smaller {𝓁} : pieces-read-loop-rest-smaller-goal {𝓁}
-pieces-read-loop-rest-smaller known =
+pub pieces-read_within-loop-rest-smaller {𝓁} : pieces-read_within-loop-rest-smaller-goal {𝓁}
+pieces-read_within-loop-rest-smaller known =
     let next = known.in_ok-next.field-0 in
+    let is_piece : known.piece.result ≡ some next = grind in
     let some_written : 0 < length (written next.0) =
-      written-some next.0 (known.piece-next.ensures.formed next known.in_ok-next.is) in
+      written-some next.0 (known.piece.ensures.formed next is_piece) in
     let sizes : length known.loop-rest.rest.now ≡ length (written next.0) + length next.1.now =
-      ap length (known.piece-next.ensures.all next known.in_ok-next.is) ∙ length-append (written next.0) next.1.now in
+      ap length (known.piece.ensures.all next is_piece) ∙ length-append (written next.0) next.1.now in
     omega
 
-pub pieces-read-loop-rest-preserved {𝓁} : pieces-read-loop-rest-preserved-goal {𝓁}
-pieces-read-loop-rest-preserved known =
+pub pieces-read_within-loop-rest-preserved {𝓁} : pieces-read_within-loop-rest-preserved-goal {𝓁}
+pieces-read_within-loop-rest-preserved known =
     let done = known.loop-rest.pieces in
     let next = known.in_ok-next.field-0.0 in
     let left = known.in_ok-next.field-0.1 in
-    let (all, formed, nested) = known.loop-rest.invariant in
+    let (all, formed, nested, within) = known.loop-rest.invariant in
     let grown : known.borrow-push-2.new ≡ done ++ [ next ] = known.push-2.ensures.value in
+    let is_piece : known.piece.result ≡ some known.in_ok-next.field-0 = grind in
     (all
-      ∙ ap (λ it. written_all done ++ it) (known.piece-next.ensures.all known.in_ok-next.field-0 known.in_ok-next.is)
+      ∙ ap (λ it. written_all done ++ it) (known.piece.ensures.all known.in_ok-next.field-0 is_piece)
       ∙ sym (append_assoc (written_all done) (written next) left.now)
       ∙ ap (λ it. it ++ left.now) (sym (pieces-next done next) ∙ ap written_all (sym grown)),
       subst AreFormed (sym grown)
-        (each-next IsFormed done next formed (known.piece-next.ensures.formed known.in_ok-next.field-0 known.in_ok-next.is)),
+        (each-next IsFormed done next formed (known.piece.ensures.formed known.in_ok-next.field-0 is_piece)),
       λ later follows.
         let names = map (λ name. name.now) in
         let around = names known.loop-rest.open in
@@ -157,10 +160,13 @@ pieces-read-loop-rest-preserved known =
             (subst (λ is_started. Nested is_started (map (λ name. name.now) known.match-next.open) later) (sym moved.0)
               follows) in
         subst (Nested false []) (sym (ap (λ it. it ++ later) grown ∙ append_assoc done [ next ] later))
-          (nested (next ∷ later) (fits_here, ahead)))
+          (nested (next ∷ later) (fits_here, ahead)),
+      (let heavier : weight_of_all known.borrow-push-2.new ≡ weight_of_all done + weight next =
+          ap weight_of_all grown ∙ weights-next done next in
+        grind (heavier, within)))
 
-pub pieces-read-returns-clause-nested {𝓁} : pieces-read-returns-clause-nested-goal {𝓁}
-pieces-read-returns-clause-nested known pieces found =
+pub pieces-read_within-returns-clause-nested {𝓁} : pieces-read_within-returns-clause-nested-goal {𝓁}
+pieces-read_within-returns-clause-nested known pieces found =
     elim known.after-if-started.branch [
       | inl way ↦
           let same : known.loop-rest.pieces ≡ pieces = grind only (way.value-is, found) in

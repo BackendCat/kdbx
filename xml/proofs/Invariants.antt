@@ -1,11 +1,11 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.xml.crate.given use
-    cuts-split_at-given, cuts-split_while-given, pieces-read-given, pieces-tag-given, text-meaning-given,
+    cuts-split_at-given, cuts-split_while-given, pieces-read_within-given, pieces-tag-given, text-meaning-given,
     text-number-given, writing-write-given, writing-write_tag-given
 from Rattle.xml.specs use
-    AreAttributes, AreFormed, IsReadOn, Means, Nested, is_in, written_all, written_attributes
+    AreAttributes, AreFormed, IsReadOn, Means, Nested, is_in, weight_of_all, written_all, written_attributes
 from Rattle.xml.types use pieces-Piece as Piece
 from native.List use drop, get_elem?, length
 from std.Bool use false, true
@@ -30,18 +30,21 @@ cuts-split_at = record {
 abbrev pub pieces-tag {𝓁} : pieces-tag-given {𝓁, _}
 pieces-tag = record {
   loop-rest = λ now.
-      (now.after.now ≡ written_attributes now.attributes ++ now.rest.now) × AreAttributes now.attributes;
+      (now.after.now ≡ written_attributes now.attributes ++ now.rest.now)
+      × AreAttributes now.attributes
+      × (length now.attributes ≤ 1000);
   loop-rest-measure = λ now. length now.rest;
 }
 
-abbrev pub pieces-read {𝓁} : pieces-read-given {𝓁, _}
-pieces-read = record {
+abbrev pub pieces-read_within {𝓁} : pieces-read_within-given {𝓁, _}
+pieces-read_within = record {
   loop-rest = λ now.
       (now.text.now ≡ written_all now.pieces ++ now.rest.now)
       × AreFormed now.pieces
       × ((later : List Piece)
           → Nested now.started (map (λ name. name.now) now.open) later
-          → Nested false [] (now.pieces ++ later));
+          → Nested false [] (now.pieces ++ later))
+      × (now.left + weight_of_all now.pieces ≡ now.most);
   loop-rest-measure = λ now. length now.rest;
 }
 
