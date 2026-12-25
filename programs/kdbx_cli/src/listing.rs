@@ -1,7 +1,7 @@
 //! The lines that are printed for entries.
 
 use crate::shown::{contains, shown, shown_lines};
-use kdbx::{Entry, Vault};
+use kdbx::{Entry, EntryField, Vault};
 
 /// An entry as the list has it, without its earlier versions.
 #[derive(Clone, Copy)]
@@ -26,14 +26,19 @@ pub fn lines_of(vault: &Vault, rows: &[Row]) -> Vec<String> {
 pub fn has_text(vault: &Vault, entry: &Entry, text: &[u8]) -> bool {
     let in_fields = entry.fields.iter().any(|field| {
         let is_own_name = !matches!(field.name.as_slice(), b"Title" | b"UserName" | b"Password" | b"URL" | b"Notes");
-        (is_own_name && contains(&field.name, text)) || (!field.is_protected && contains(&field.value, text))
+        (is_own_name && contains(&field.name, text)) || (!is_hidden(field) && contains(&field.value, text))
     });
-    in_fields || contains(&path(vault, entry), text) || entry.attachments.iter().any(|attachment| contains(&attachment.name, text))
+    let mut names = group_names(vault, entry.group);
+    if let Title::Of(title) = title(entry) {
+        names.push(title);
+    }
+    in_fields || contains(&names.join(&b'/'), text) || entry.attachments.iter().any(|attachment| contains(&attachment.name, text))
 }
 
-/// Whether the list prints this title or this path for the entry.
+/// Whether the list prints this title or this path for the entry. An entry whose title is not printed has only its number.
 pub fn is_printed_as(vault: &Vault, entry: &Entry, text: &[u8]) -> bool {
-    shown(title(entry)).as_bytes() == text || shown(&path(vault, entry)).as_bytes() == text
+    let Title::Of(title) = title(entry) else { return false };
+    shown(title).as_bytes() == text || shown(&path(vault, entry)).as_bytes() == text
 }
 
 /// The groups whose path is printed as this text. The outermost group has no path, so it is not among them.
@@ -44,14 +49,35 @@ pub fn groups_at(vault: &Vault, text: &[u8]) -> Vec<usize> {
     (0..vault.groups.len()).filter(is_meant).collect()
 }
 
-fn title(entry: &Entry) -> &[u8] {
-    entry.fields.iter().find(|field| field.name == b"Title").map(|field| field.value.as_slice()).unwrap_or_default()
+/// Whether the value is only printed on demand. A password is one whatever the file says about it.
+fn is_hidden(field: &EntryField) -> bool {
+    field.is_protected || field.name == b"Password"
+}
+
+enum Title<'a> {
+    Of(&'a [u8]),
+    Hidden,
+    /// Programs differ in which of them they show.
+    Many,
+}
+
+fn title(entry: &Entry) -> Title<'_> {
+    let mut titles = entry.fields.iter().filter(|field| field.name == b"Title");
+    match (titles.next(), titles.next()) {
+        (None, _) => Title::Of(&[]),
+        (Some(field), None) => if is_hidden(field) { Title::Hidden } else { Title::Of(&field.value) },
+        _ => Title::Many,
+    }
 }
 
 /// The names of the groups and the title, with `/` between them. The outermost group is left out, as it has them all.
 fn path(vault: &Vault, entry: &Entry) -> Vec<u8> {
     let mut names = group_names(vault, entry.group);
-    names.push(title(entry));
+    names.push(match title(entry) {
+        Title::Of(title) => title,
+        Title::Hidden => b"(protected)",
+        Title::Many => b"(more than one title)",
+    });
     names.join(&b'/')
 }
 
@@ -110,7 +136,7 @@ fn contents(vault: &Vault, entry: &Entry, reveals: bool) -> Vec<String> {
     let mut lines = Vec::new();
     for field in &entry.fields {
         let name = shown(&field.name);
-        if field.is_protected && !reveals {
+        if is_hidden(field) && !reveals {
             let state = if field.value.is_empty() { "(empty)" } else { "(hidden, `--reveal` prints it)" };
             lines.push(format!("  {name}: {state}"));
             continue;

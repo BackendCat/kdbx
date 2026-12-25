@@ -14,15 +14,17 @@ usage: kdbx_cli list [OPTIONS] FILE
        kdbx_cli generate [--length N]
 
 FILE is a KeePass file of version 4.0 or 4.1.
-TEXT of `find` is looked for in paths, in all fields but the protected ones, and in the names of attachments. Capitals and
+TEXT of `find` is looked for in paths, in all fields but the hidden ones, and in the names of attachments. Capitals and
 small letters are the same, character by character.
 ENTRY is a title or a path, as `list` prints it, or `--number N` stands in its place, the number that `list` and `find`
 print. What follows `--` is no option.
+Protected fields and `Password` are hidden. An entry with a protected title has only its number, and so has one with two
+titles.
 
 options: --key-file PATH  the key file that belongs to the password
          --no-password    the file has no password, only a key file
          --number N       the entry with this number
-         --reveal         print protected values too, such as the password
+         --reveal         print hidden values too, such as the password
          --history        print the earlier versions of the entry too, and their earlier versions
          --group PATH     add the entry to this group, and not to the outermost one
          --password       change the password of the entry

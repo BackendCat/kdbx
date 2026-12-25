@@ -122,6 +122,33 @@ def values():
     fails("a version is no entry", ["show", FILE, "old"], NOT_FOUND, NO_ENTRY)
 
 
+def what_is_hidden():
+    """A password is hidden whatever its flag says, and a protected title is nowhere printed or found."""
+    stream = Stream(b"i" * 64)
+    save(entries(title("open") + string("Password", "needle-1"),
+                 string("Title", stream.protect(b"needle-2"), PROTECTED) + string("Notes", "of the second"),
+                 title("(protected)") + string("password", "in small letters"),
+                 title("needle-3") + title("needle-4") + string("Password", "") + string("Password", "needle-5")))
+    prints("the list", ["list", FILE], ["1  open", "2  (protected)", "3  (protected)", "4  (more than one title)"])
+    hidden = "(hidden, `--reveal` prints it)"
+    prints("a password without its flag", ["show", FILE, "open"], ["open", "  Title: open", f"  Password: {hidden}"])
+    prints("the same revealed", ["show", "--reveal", FILE, "open"], ["open", "  Title: open", "  Password: needle-1"])
+    prints("a protected title by its number", ["show", "--number", "2", FILE], ["(protected)", f"  Title: {hidden}", "  Notes: of the second"])
+    prints("a title that reads like the mark", ["show", FILE, "(protected)"], ["(protected)", "  Title: (protected)", "  password: in small letters"])
+    for number in 1, 2, 5:
+        fails(f"finding the hidden text {number}", ["find", FILE, f"needle-{number}"], NOT_FOUND, NO_ENTRY)
+    prints("finding one of two titles", ["find", FILE, "needle-4"], ["4  (more than one title)"])
+    prints("finding the mark", ["find", FILE, "(protected)"], ["3  (protected)"])
+    for name in "needle-2", "needle-3", "needle-4", "(more than one title)":
+        fails(f"no entry by {name}", ["show", FILE, name], NOT_FOUND, NO_ENTRY)
+    prints("two titles by number", ["show", "--number", "4", FILE], [
+        "(more than one title)", "  Title: needle-3", "  Title: needle-4", "  Password: (empty)", f"  Password: {hidden}",
+    ])
+    version = f"<History><Entry>{title('old')}{string('Password', 'needle-6')}</Entry></History>"
+    save(entries(title("now") + version))
+    prints("an old password", ["show", "--history", FILE, "now"], ["now", "  Title: now", "earlier version 1", "  Title: old", f"  Password: {hidden}"])
+
+
 def arguments():
     save(one(title("alpha")))
     usage = program("--help")[1]
@@ -221,6 +248,7 @@ names()
 printed_paths()
 finding()
 values()
+what_is_hidden()
 arguments()
 messages()
 terminal()
