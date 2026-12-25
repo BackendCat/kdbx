@@ -1,199 +1,19 @@
-"""Edits files, and compares each with what it has to be: the old tree of pykeepass, edited here by hand. KeePassXC reads
+"""Edits files, and compares each with what it has to be: the old tree of pykeepass, edited by hand. KeePassXC reads
 them too.
 
 Usage: edits.py
 """
 
-import base64
-import copy
 import random
-import re
 import shutil
 
 from checking import BUILT, WORK, check, dump, exported, opened, report, run, skip
-from lxml import etree
+from model import Model, difference, text_of
 from sealing import ARGON2D, CHACHA20, Stream, argon2_items, content, seal
 from trees import complete, document, everything, identity, string, times
 
 NOW = 1_800_000_000
 NEW_ID = bytes(range(16))
-TIMES = ["LastModificationTime", "CreationTime", "LastAccessTime", "ExpiryTime"]
-
-
-def time(now):
-    return base64.b64encode((now + 62_135_596_800).to_bytes(8, "little")).decode()
-
-
-def add(parent, name, text=None, **attributes):
-    child = etree.SubElement(parent, name, attributes)
-    child.text = text
-    return child
-
-
-def add_times(parent):
-    times = add(parent, "Times")
-    for name in TIMES:
-        add(times, name, time(NOW))
-    add(times, "Expires", "False")
-    add(times, "UsageCount", "0")
-    add(times, "LocationChanged", time(NOW))
-
-
-def add_field(parent, name, value, is_protected):
-    field = etree.Element("String")
-    add(field, "Key", name)
-    add(field, "Value", value, **({"Protected": "True"} if is_protected else {}))
-    others = parent.findall("String")
-    if others:
-        others[-1].addnext(field)
-    elif parent.find("History") is not None:
-        parent.find("History").addprevious(field)
-    else:
-        parent.append(field)
-
-
-class Model:
-    """The tree of a file, on which each edit is made by hand."""
-
-    def __init__(self, path):
-        vault = opened(path)
-        # The version 4.0 or 4.1 stands behind the signature.
-        self.minor = path.read_bytes()[8]
-        self.attached = [bytes(binary.data) for binary in vault.kdbx.body.payload.inner_header.get("binary", [])]
-        self.tree = vault.tree
-        self.meta = self.tree.find("Meta")
-
-    def entries(self):
-        return [it for it in self.tree.find("Root").iter("Entry") if next(it.iterancestors("Odd"), None) is None]
-
-    def entry(self, index):
-        return self.entries()[index]
-
-    def group(self, index):
-        return list(self.tree.find("Root").iter("Group"))[index]
-
-    def limit(self, name, usual):
-        number = int(self.meta.findtext(name, usual))
-        return float("inf") if number < 0 else number
-
-    def size(self, version):
-        """As KeePassXC 2.7 counts it."""
-        def length(text):
-            return len((text or "").encode())
-        usual = ["Title", "UserName", "Password", "URL", "Notes"]
-        size = sum(map(length, usual))
-        for field in version.findall("String"):
-            name = field.findtext("Key")
-            size += length(field.findtext("Value")) + (0 if name in usual else length(name))
-        files = {file.findtext("Key"): int(file.find("Value").get("Ref")) for file in version.findall("Binary")}
-        size += sum(length(name) + len(self.attached[number]) for name, number in files.items())
-        for tags in version.findall("Tags"):
-            size += sum(map(length, {tag.strip() for tag in re.split("[;,\t]", tags.text or "")}))
-        for association in version.findall("AutoType/Association"):
-            size += length(association.findtext("Window")) + length(association.findtext("KeystrokeSequence"))
-        items = {item.findtext("Key"): item.findtext("Value") for item in version.findall("CustomData/Item")}
-        items.pop("_LAST_MODIFIED", None)
-        if items:
-            size += 42 + sum(length(key) + length(value) for key, value in items.items())
-        return size
-
-    def set(self, index, fields):
-        entry = self.entry(index)
-        version = copy.deepcopy(entry)
-        version.tail = None
-        for history in version.findall("History"):
-            version.remove(history)
-        history = entry.find("History")
-        versions = ([] if history is None else history.findall("Entry")) + [version]
-        most, size = self.limit("HistoryMaxItems", 10), self.limit("HistoryMaxSize", 6291456)
-        kept = list(versions)
-        while kept and (len(kept) > most or sum(map(self.size, kept)) > size):
-            kept.pop(0)
-        for old in versions[:len(versions) - len(kept)]:
-            if old is not version:
-                history.remove(old)
-        if kept:
-            (add(entry, "History") if history is None else history).append(version)
-        for name, value, is_protected in fields:
-            own = [field for field in entry.findall("String") if field.findtext("Key") == name]
-            if own:
-                own[0].find("Value").text = value
-                if is_protected:
-                    own[0].find("Value").set("Protected", "True")
-            else:
-                add_field(entry, name, value, is_protected)
-        self.touch(entry, "LastModificationTime", "LastAccessTime")
-
-    def put_leaf(self, parent, name, text):
-        """A new one stands before the history if there is one."""
-        leaf = parent.find(name)
-        if leaf is None:
-            leaf = add(parent, name)
-            if parent.find("History") is not None:
-                parent.find("History").addprevious(leaf)
-        leaf.text = text
-        return leaf
-
-    def touch(self, entry, *names):
-        times = entry.find("Times")
-        if times is None:
-            times = self.put_leaf(entry, "Times", None)
-        for name in names:
-            self.put_leaf(times, name, time(NOW))
-
-    def put(self, entry, group):
-        others, inner = group.findall("Entry"), group.findall("Group")
-        if others:
-            others[-1].addnext(entry)
-        elif inner:
-            inner[0].addprevious(entry)
-        else:
-            group.append(entry)
-
-    def add(self, index, fields):
-        entry = etree.Element("Entry")
-        add(entry, "UUID", base64.b64encode(NEW_ID).decode())
-        add(entry, "IconID", "0")
-        add_times(entry)
-        for name, value, is_protected in fields:
-            field = add(entry, "String")
-            add(field, "Key", name)
-            add(field, "Value", value, **({"Protected": "True"} if is_protected else {}))
-        self.put(entry, self.group(index))
-
-    def move(self, index, group):
-        entry, group = self.entry(index), self.group(group)
-        if self.minor:
-            self.put_leaf(entry, "PreviousParentGroup", entry.getparent().findtext("UUID"))
-        self.touch(entry, "LastModificationTime", "LastAccessTime", "LocationChanged")
-        entry.getparent().remove(entry)
-        self.put(entry, group)
-
-    def add_group(self, parent, name, icon="48"):
-        group = add(self.group(parent), "Group")
-        add(group, "UUID", base64.b64encode(NEW_ID).decode())
-        add(group, "Name", name)
-        add(group, "IconID", icon)
-        add_times(group)
-        add(group, "IsExpanded", "True")
-
-    def rename(self, index, name):
-        group = self.group(index)
-        (add(group, "Name") if group.find("Name") is None else group.find("Name")).text = name
-
-    def recycle(self, index):
-        entry = self.entry(index)
-        wanted = self.meta.findtext("RecycleBinUUID")
-        found = [number for number, group in enumerate(self.tree.find("Root").iter("Group")) if wanted and group.findtext("UUID") == wanted]
-        if not found:
-            self.add_group(0, "Recycle Bin", "43")
-            for name, text in [("RecycleBinUUID", base64.b64encode(NEW_ID).decode()), ("RecycleBinChanged", time(NOW))]:
-                old = self.meta.find(name)
-                (add(self.meta, name) if old is None else old).text = text
-            found = [number for number, group in enumerate(self.tree.find("Root").iter("Group"))
-                     if group.findtext("UUID") == base64.b64encode(NEW_ID).decode()]
-        index = self.entries().index(entry)
-        self.move(index, found[0])
 
 
 def written(edit):
@@ -216,21 +36,6 @@ def written(edit):
     return " ".join(str(word) for word in [kind, *words])
 
 
-def text_of(tree):
-    """An element without a text and one with an empty text are the same."""
-    for element in tree.iter():
-        if element.text == "":
-            element.text = None
-    return etree.tostring(tree, method="c14n").decode().replace("><", ">\n<").splitlines()
-
-
-def difference(found, expected):
-    if found == expected:
-        return None
-    apart = next((place for place, pair in enumerate(zip(found, expected)) if pair[0] != pair[1]), min(len(found), len(expected)))
-    return found[apart - 2:apart + 3], expected[apart - 2:apart + 3]
-
-
 def edit(path, *edits):
     path.with_name(path.name + ".edits").write_text("".join(written(it) + "\n" for it in edits))
     return run(BUILT / "driver", "save", path, b"pass".hex(), "-")
@@ -242,7 +47,7 @@ def edited(name, payload, *edits, by_keepassxc=True, minor=1):
     if not check_done(name, edit(path, *edits)):
         return None
     new_path = path.with_name(path.name + ".new")
-    expected, found = Model(path), Model(new_path)
+    expected, found = Model(path, NOW, NEW_ID), Model(new_path)
     for kind, *parts in edits:
         getattr(expected, {"group": "add_group"}.get(kind, kind))(*parts)
     check(f"{name}: the tree", difference(text_of(found.tree), text_of(expected.tree)), None)
