@@ -5,7 +5,7 @@ ghost { from std.List use map };
 use super::cuts::{Class, behind, split_at, split_while};
 
 /// One piece of a document. All of its text is there, with the spaces, so nothing is lost in writing it.
-#[derive(Drop)]
+#[derive(Drop, PartialEq, Eq)]
 pub enum Piece<'a> {
     /// `<name ...>`
     Open(Tag<'a>),
@@ -23,7 +23,7 @@ pub enum Piece<'a> {
     Instruction(&'a [u8]),
 }
 
-#[derive(Drop)]
+#[derive(Drop, PartialEq, Eq)]
 pub struct Tag<'a> {
     pub name: &'a [u8],
     pub attributes: Vec<Attribute<'a>>,
@@ -32,7 +32,7 @@ pub struct Tag<'a> {
 }
 
 /// `gap name sign "value"`: `gap` is the space before the name, `sign` is `=` and the space around it.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Attribute<'a> {
     pub gap: &'a [u8],
     pub name: &'a [u8],

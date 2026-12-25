@@ -1,0 +1,74 @@
+//! Writes pieces as the text that they were read from.
+
+use super::pieces::{Attribute, Piece, Tag};
+
+/// The pieces one after another. For the pieces that `read` gives, this is the text that it was given.
+pub fn write(pieces: &[Piece<'_>]) -> Vec<u8>
+    ensures { result ≡ specs.written_all pieces.now }
+{
+    let mut text = Vec::new();
+    for piece in pieces {
+        write_piece(piece, &mut text);
+    }
+    text
+}
+
+pub fn write_piece(piece: &Piece<'_>, text: &mut Vec<u8>)
+    ensures { text.new ≡ text.old ++ specs.written piece.now }
+{
+    match piece {
+        Piece::Open(tag) => {
+            write_tag(tag, text);
+            text.extend_from_slice(b">");
+        }
+        Piece::Empty(tag) => {
+            write_tag(tag, text);
+            text.extend_from_slice(b"/>");
+        }
+        Piece::Close(name, gap) => {
+            text.extend_from_slice(b"</");
+            text.extend_from_slice(name);
+            text.extend_from_slice(gap);
+            text.extend_from_slice(b">");
+        }
+        Piece::Text(words) => text.extend_from_slice(words),
+        Piece::Comment(comment) => {
+            text.extend_from_slice(b"<!--");
+            text.extend_from_slice(comment);
+            text.extend_from_slice(b"-->");
+        }
+        Piece::Raw(raw) => {
+            text.extend_from_slice(b"<![CDATA[");
+            text.extend_from_slice(raw);
+            text.extend_from_slice(b"]]>");
+        }
+        Piece::Instruction(instruction) => {
+            text.extend_from_slice(b"<?");
+            text.extend_from_slice(instruction);
+            text.extend_from_slice(b"?>");
+        }
+    }
+}
+
+/// `<` and the tag, without its end.
+fn write_tag(tag: &Tag<'_>, text: &mut Vec<u8>)
+    ensures { text.new ≡ text.old ++ 60 ∷ specs.written_tag tag.now }
+{
+    text.extend_from_slice(b"<");
+    text.extend_from_slice(tag.name);
+    for &attribute in &tag.attributes {
+        write_attribute(attribute, text);
+    }
+    text.extend_from_slice(tag.gap);
+}
+
+fn write_attribute(it: Attribute<'_>, text: &mut Vec<u8>)
+    ensures { text.new ≡ text.old ++ specs.written_attribute it }
+{
+    text.extend_from_slice(it.gap);
+    text.extend_from_slice(it.name);
+    text.extend_from_slice(it.sign);
+    text.push(it.quote);
+    text.extend_from_slice(it.value);
+    text.push(it.quote);
+}

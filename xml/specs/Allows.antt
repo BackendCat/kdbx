@@ -1,18 +1,8 @@
--- What each function may do besides computing. The first entry holds for every function that has none of its own, so only
--- the ones below it touch the heap.
+-- What each function may do besides computing: use the heap.
 
 from Prim.Native.String use String
-from RattleDescriptions.Mode use Allowance, allocations, no_more
+from RattleDescriptions.Mode use Allowance, allocations
 from std.List use List, [], ◌∷◌
 
 abbrev pub allowances {𝓁} : List (String × Allowance {𝓁})
-allowances = [
-  ("", no_more),
-  ("pieces::read", allocations),
-  ("pieces::piece", allocations),
-  ("pieces::tag", allocations),
-  ("text::meaning", allocations),
-  ("text::next", allocations),
-  ("pieces::Tag::impl-Drop", allocations),
-  ("pieces::Piece::impl-Drop", allocations),
-]
+allowances = [ ("", allocations) ]

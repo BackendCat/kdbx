@@ -3,7 +3,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.xml.crate.given use
     cuts-split_at-given, cuts-split_while-given, pieces-read-given, pieces-tag-given, text-meaning-given,
-    text-number-given
+    text-number-given, writing-write-given, writing-write_tag-given
 from Rattle.xml.specs use
     AreAttributes, AreFormed, IsReadOn, Means, Nested, is_in, written_all, written_attributes
 from Rattle.xml.types use pieces-Piece as Piece
@@ -58,4 +58,16 @@ text-number = record {
       × ((value : ℕ)
           → IsReadOn now.base now.value now.symbol-iterator value
           → IsReadOn now.base 0 now.digits.now value);
+}
+
+abbrev pub writing-write {𝓁} : writing-write-given {𝓁, _}
+writing-write = record {
+  loop-piece = λ now. now.text ++ written_all now.piece-iterator ≡ written_all now.pieces.now;
+}
+
+abbrev pub writing-write_tag {𝓁} : writing-write_tag-given {𝓁, _}
+writing-write_tag = record {
+  loop-attribute = λ now.
+      now.text.old ++ written_attributes now.attribute-iterator
+      ≡ now.text-initial.old ++ written_attributes now.tag.now.attributes;
 }

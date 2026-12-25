@@ -9,7 +9,9 @@
 mod cuts;
 mod pieces;
 mod text;
+mod writing;
 
 pub use cuts::behind;
 pub use pieces::{Attribute, Piece, Tag, read};
 pub use text::{meaning, number};
+pub use writing::{write, write_piece};

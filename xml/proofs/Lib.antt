@@ -25,6 +25,7 @@ from std.Option use some, some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub mod Text
+pub mod Writing
 
 pub ruleset default_tactic = (with_elements, with_lists, append-nil, append_assoc)
 

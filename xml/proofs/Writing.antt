@@ -1,0 +1,52 @@
+-- Pieces written one after another.
+from RattleGenerated.Prelude use ThisTarget
+mod Writing ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
+from Rattle.xml.crate.needs use
+    writing-write-loop-piece-preserved-goal, writing-write-returns-goal,
+    writing-write_tag-loop-attribute-preserved-goal, writing-write_tag-returns-goal
+from Rattle.xml.specs use written, written_all, written_attribute, written_attributes
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub writing-write-loop-piece-preserved {𝓁} : writing-write-loop-piece-preserved-goal {𝓁}
+writing-write-loop-piece-preserved known =
+    let piece = known.in-Some.field-0.now in
+    let left = known.borrow-next.new in
+    let front : known.loop-piece.piece-iterator ≡ piece ∷ left = grind with_lists in
+    ap (λ it. it ++ written_all left) known.write_piece.ensures.value
+    ∙ append_assoc known.loop-piece.text (written piece) (written_all left)
+    ∙ ap (λ it. known.loop-piece.text ++ written_all it) (sym front)
+    ∙ known.loop-piece.invariant
+
+pub writing-write-returns {𝓁} : writing-write-returns-goal {𝓁}
+writing-write-returns known =
+    let none_left : known.loop-piece.piece-iterator ≡ [] = grind with_lists in
+    sym (append-nil known.loop-piece.text)
+    ∙ ap (λ it. known.loop-piece.text ++ written_all it) (sym none_left)
+    ∙ known.loop-piece.invariant
+
+pub writing-write_tag-loop-attribute-preserved {𝓁} : writing-write_tag-loop-attribute-preserved-goal {𝓁}
+writing-write_tag-loop-attribute-preserved known =
+    let one = known.in-Some.field-0.now in
+    let left = known.borrow-next.new in
+    let front : known.loop-attribute.attribute-iterator ≡ one ∷ left = grind with_lists in
+    ap (λ it. it ++ written_attributes left) known.write_attribute.ensures.value
+    ∙ append_assoc known.loop-attribute.text (written_attribute one) (written_attributes left)
+    ∙ ap (λ it. known.loop-attribute.text ++ written_attributes it) (sym front)
+    ∙ known.loop-attribute.invariant
+
+pub writing-write_tag-returns {𝓁} : writing-write_tag-returns-goal {𝓁}
+writing-write_tag-returns known =
+    let tag = known.args.tag.now in
+    let before = known.args.text.old in
+    let none_left : known.loop-attribute.attribute-iterator ≡ [] = grind with_lists in
+    let start : known.borrow-extend_from_slice-2.new ≡ before ++ 60 ∷ tag.name.now = grind (with_lists, append_assoc, append-nil) in
+    let all : known.loop-attribute.text ≡ (before ++ 60 ∷ tag.name.now) ++ written_attributes tag.attributes =
+      sym (append-nil known.loop-attribute.text)
+      ∙ ap (λ it. known.loop-attribute.text ++ written_attributes it) (sym none_left)
+      ∙ known.loop-attribute.invariant
+      ∙ ap (λ it. it ++ written_attributes tag.attributes) start in
+    let last : known.args.text.new ≡ known.loop-attribute.text ++ tag.gap.now = grind with_lists in
+    last ∙ ap (λ it. it ++ tag.gap.now) all ∙ simp append_assoc
