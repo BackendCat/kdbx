@@ -39,18 +39,18 @@ pub fn sized(text: &[u8]) -> Option<(&[u8], &[u8])>
     after.split_at_checked(u32::from_le_bytes(count) as usize)
 }
 
-/// The value of the only field with this id. An error if there is none, or more than one.
-pub fn only<'a>(fields: &[Field<'a>], id: u8) -> Result<&'a [u8], Error>
+/// The value of the only field with this id. If there is none, or more than one, `place` is damaged.
+pub fn only<'a>(fields: &[Field<'a>], id: u8, place: Place) -> Result<&'a [u8], Error>
     ensures { (value : _) → result ≡ Ok value → specs.values_of id fields.now ≡ [ value.now ] }
 {
     let mut found = None;
     for &field in fields {
         if field.id == id {
             if found.is_some() {
-                return Err(Error::Damaged(Place::Header));
+                return Err(Error::Damaged(place));
             }
             found = Some(field.value);
         }
     }
-    found.ok_or(Error::Damaged(Place::Header))
+    found.ok_or(Error::Damaged(place))
 }

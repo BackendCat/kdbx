@@ -5,7 +5,7 @@ from Rattle.container.crate.needs use
     dictionary-named-loop-item-preserved-goal, dictionary-named-returns-goal,
     dictionary-read_dictionary-loop-rest-preserved-goal, fields-read_fields-loop-rest-preserved-goal,
     fields-read_fields-returns-then-id-eq0-goal, fields-sized-returns-goal
-from Rattle.container.specs use IsEnded, NoneIsLast, Selects, end, held, other, sized, this, written_fields, written_items
+from Rattle.container.specs use IsEnded, NoneIsLast, Selects, end, held, other, sized, this, typed, written_fields, written_items
 from Rattle.container.specs.Lemmas.Steps use ended, fields-next, items-next, none_is_last-next, whole, written_fields-append, written_items-append
 from Rattle.container.types use dictionary-Item as Item, fields-Field as Field
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
@@ -64,15 +64,15 @@ fields-read_fields-returns-then-id-eq0 known parts found =
 
 pub dictionary-read_dictionary-loop-rest-preserved {𝓁} : dictionary-read_dictionary-loop-rest-preserved-goal {𝓁}
 dictionary-read_dictionary-loop-rest-preserved known =
-    let kind = known.element-value-field-0-field-0-3.value in
-    let after = known.in-Some-split_first_chunk.field-0.1.now in
+    let kind = known.element-value-field-0-field-0.value in
+    let after = known.in-Some.field-0.1.now in
     let one : known.loop-rest.rest.now ≡ kind ∷ after = grind with_elements in
     let item : Item = record { kind = kind; name = known.in_ok-name.field-0.0; value = known.in_ok-value.field-0.0 } in
-    subst (λ items. known.in-Some.field-0.1.now ≡ written_items items ++ known.in_ok-value.field-0.1.now) (sym known.push.ensures.value)
-      (items-next known.loop-rest.items item known.in-Some.field-0.1.now known.loop-rest.rest.now after
+    subst (λ items. known.in_ok-major.field-0.1.now ≡ written_items items ++ known.in_ok-value.field-0.1.now) (sym known.push.ensures.value)
+      (items-next known.loop-rest.items item known.in_ok-major.field-0.1.now known.loop-rest.rest.now after
         known.in_ok-name.field-0.1.now known.in_ok-value.field-0.1.now known.loop-rest.invariant one
-        (known.sized-name.ensures.value known.in_ok-name.field-0 known.in_ok-name.is).0
-        (known.sized-value.ensures.value known.in_ok-value.field-0 known.in_ok-value.is).0)
+        (known.sized.ensures.value known.in_ok-name.field-0 (grind only (known.ok_or-name.ensures.value, known.in_ok-name.is))).0
+        (known.sized-in-Some.ensures.value known.in_ok-value.field-0 (grind only (known.ok_or-value.ensures.value, known.in_ok-value.is))).0)
 
 pub dictionary-named-loop-item-preserved {𝓁} : dictionary-named-loop-item-preserved-goal {𝓁}
 dictionary-named-loop-item-preserved known values selected =
@@ -83,14 +83,14 @@ dictionary-named-loop-item-preserved known values selected =
       | inl way ↦
           let none_yet : known.loop-item.found ≡ none = grind only (way.is_some.ensures.value, way.if-is_some.is) in
           let same : item.name.now ≡ known.args.name.now = grind with_elements in
-          subst (λ found. Selects known.args.name.now known.args.items.now (held (λ it. it.now) found ++ values)) (sym way.found-is)
-            (subst (λ found. Selects known.args.name.now known.args.items.now (held (λ it. it.now) found ++ item.value.now ∷ values)) none_yet
-              (known.loop-item.invariant (item.value.now ∷ values)
-                (subst (λ items. Selects known.args.name.now items (item.value.now ∷ values)) (sym front)
+          subst (λ found. Selects known.args.name.now known.args.items.now (held typed found ++ values)) (sym way.found-is)
+            (subst (λ found. Selects known.args.name.now known.args.items.now (held typed found ++ typed item ∷ values)) none_yet
+              (known.loop-item.invariant (typed item ∷ values)
+                (subst (λ items. Selects known.args.name.now items (typed item ∷ values)) (sym front)
                   (this item left values same selected))))
       | inr way ↦
           let apart : item.name.now ≢ known.args.name.now = grind with_elements in
-          subst (λ found. Selects known.args.name.now known.args.items.now (held (λ it. it.now) found ++ values)) (sym way.found-is)
+          subst (λ found. Selects known.args.name.now known.args.items.now (held typed found ++ values)) (sym way.found-is)
             (known.loop-item.invariant values
               (subst (λ items. Selects known.args.name.now items values) (sym front) (other item left values apart selected)))
     ]
@@ -100,5 +100,5 @@ dictionary-named-returns known value found =
     let none_left : known.loop-item.item-iterator ≡ [] = grind with_lists in
     let same : known.loop-item.found ≡ value = grind only found in
     subst (Selects known.args.name.now known.args.items.now)
-      (append-nil (held (λ it. it.now) known.loop-item.found) ∙ ap (held (λ it. it.now)) same)
+      (append-nil (held typed known.loop-item.found) ∙ ap (held typed) same)
       (known.loop-item.invariant [] (subst (λ items. Selects known.args.name.now items []) (sym none_left) end))

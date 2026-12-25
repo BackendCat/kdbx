@@ -7,22 +7,23 @@ from Rattle.argon2.specs use argon2
 from Rattle.argon2.types use Cost, Kind
 from Rattle.chacha20.specs use chacha20
 from Rattle.container.types use
-    dictionary-Item as Item, fields-Field as Field, header-Header as Header, key_file-BYTE_ORDER_MARK as BYTE_ORDER_MARK,
+    dictionary-Item as Item, fields-Field as Field, header-Header as Header, key_file-BYTE_ORDER_MARK as BYTE_ORDER_MARK, key_file-START as START,
+   
     keys-Secret as Secret, settings-AES256 as AES256, settings-AES_KDF as AES_KDF, settings-ARGON2D as ARGON2D,
     settings-ARGON2ID as ARGON2ID, settings-CHACHA20 as CHACHA20, settings-Cipher as Cipher,
     settings-Derivation as Derivation, settings-Limits as Limits, settings-Settings as Settings
 from Rattle.core.specs.Numbers.Bits use little_endian
 from Rattle.core.specs.Text.Char use to_ascii_lowercase
-from Rattle.encoding.specs use to_base64, to_hex
+from Rattle.encoding.specs use AreBytes, to_base64, to_hex
 from Rattle.gzip.specs use IsMember
 from Rattle.kdf.specs.Hmac use hmac
 from Rattle.sha256.specs use sha256
 from Rattle.sha512.specs use sha512
-from Rattle.xml.specs use is_space, written_all
+from Rattle.xml.specs use Nested, is_space, written_all
 from Rattle.xml.types use pieces-Attribute as Attribute, pieces-Piece as Piece, pieces-Tag as Tag
 from native.Bool use eqb
 from native.List use drop, get_elem?, length, take
-from std.Bool use Bool, cond, false, true
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌, ◌⊎◌
 from std.Option use Option, none, some
@@ -62,24 +63,28 @@ abbrev pub written_items : List Item → List ℕ
 written_items [] = []
 written_items (first ∷ rest) = first.kind ∷ sized first.name.now ++ sized first.value.now ++ written_items rest
 
-abbrev pub written_dictionary : List Item → List ℕ
-written_dictionary items = [ 0, 1 ] ++ written_items items ++ [ 0 ]
+-- The version is `minor` and 1.
+abbrev pub written_dictionary : (minor : ℕ) → List Item → List ℕ
+written_dictionary minor items = [ minor, 1 ] ++ written_items items ++ [ 0 ]
 
--- `values` are those of all items with this name.
-pub data Selects (name : List ℕ) : (items : List Item) (values : List (List ℕ)) → Type 0 where
+abbrev pub typed : Item → ℕ × List ℕ
+typed item = (item.kind, item.value.now)
+
+-- `values` are those of all items with this name, each behind the number of its type.
+pub data Selects (name : List ℕ) : (items : List Item) (values : List (ℕ × List ℕ)) → Type 0 where
   end : Selects name [] []
-  this : (item : Item) (items : List Item) (values : List (List ℕ))
+  this : (item : Item) (items : List Item) (values : List (ℕ × List ℕ))
       → item.name.now ≡ name
       → Selects name items values
-      → Selects name (item ∷ items) (item.value.now ∷ values)
-  other : (item : Item) (items : List Item) (values : List (List ℕ))
+      → Selects name (item ∷ items) (typed item ∷ values)
+  other : (item : Item) (items : List Item) (values : List (ℕ × List ℕ))
       → item.name.now ≢ name
       → Selects name items values
       → Selects name (item ∷ items) values
 
-abbrev pub held : {A : Type 0} (bytes_of : A → List ℕ) → Option A → List (List ℕ)
+abbrev pub held : {A B : Type 0} (meaning : A → B) → Option A → List B
 held _ none = []
-held bytes_of (some value) = [ bytes_of value ]
+held meaning (some value) = [ meaning value ]
 
 -- ---- The header
 
@@ -111,21 +116,22 @@ argon2_id Kind.Id id = id ≡ ARGON2ID
 abbrev pub IsCost : (memory passes lanes : ℕ) → Cost → Type 0
 IsCost memory passes lanes cost = (cost.memory ≡ memory / 1024) × (cost.passes ≡ passes) × (cost.lanes ≡ lanes)
 
+-- The types: 0x42 for bytes, 4 for a number of four bytes, 5 for one of eight.
 abbrev pub Derives : (items : List Item) → Derivation → Type 0
 Derives items (Derivation.Aes seed rounds) =
-    Selects UUID items [ AES_KDF ]
-    × Selects [ 83 ] items [ seed.now ]
-    × Selects [ 82 ] items [ little_endian 8 rounds ]
-Derives items (Derivation.Argon2 kind salt cost) =
-    ((id : List ℕ) × Selects UUID items [ id ] × argon2_id kind id)
-    × Selects [ 86 ] items [ [ 0x13, 0, 0, 0 ] ]
+    Selects UUID items [ (0x42, AES_KDF) ]
+    × Selects [ 83 ] items [ (0x42, seed.now) ]
+    × Selects [ 82 ] items [ (5, little_endian 8 rounds) ]
+Derives items (Derivation.Argon2 kind salt memory cost) =
+    ((id : List ℕ) × Selects UUID items [ (0x42, id) ] × argon2_id kind id)
+    × Selects [ 86 ] items [ (4, [ 0x13, 0, 0, 0 ]) ]
     × Selects [ 75 ] items []
     × Selects [ 65 ] items []
-    × Selects [ 83 ] items [ salt.now ]
-    × ((memory passes lanes : ℕ)
-        × Selects [ 77 ] items [ little_endian 8 memory ]
-        × Selects [ 73 ] items [ little_endian 8 passes ]
-        × Selects [ 80 ] items [ little_endian 4 lanes ]
+    × Selects [ 83 ] items [ (0x42, salt.now) ]
+    × Selects [ 77 ] items [ (5, little_endian 8 memory) ]
+    × ((passes lanes : ℕ)
+        × Selects [ 73 ] items [ (5, little_endian 8 passes) ]
+        × Selects [ 80 ] items [ (4, little_endian 4 lanes) ]
         × IsCost memory passes lanes cost)
 
 abbrev pub Sets : List Field → Settings → Type 0
@@ -133,16 +139,19 @@ Sets fields it =
     ((id iv : List ℕ) × (values_of 2 fields ≡ [ id ]) × (values_of 7 fields ≡ [ iv ]) × IsCipher id iv it.cipher)
     × (values_of 3 fields ≡ [ packing it.is_packed ])
     × (values_of 4 fields ≡ [ it.seed.now ])
-    × ((items : List Item) × (values_of 11 fields ≡ [ written_dictionary items ]) × Derives items it.derivation)
+    × ((minor : ℕ) × ((items : List Item)
+        × (values_of 11 fields ≡ [ written_dictionary minor items ])
+        × Derives items it.derivation))
 
 -- ---- What a file may ask for
 
-abbrev pub IsCheap : Limits → Cost → Type 0
-IsCheap limits cost = (cost.memory * 1024 ≤ limits.memory) × (cost.memory * 1024 * cost.passes ≤ limits.mixing)
+-- `memory` is the number of bytes that the file names.
+abbrev pub IsCheap : Limits → (memory : ℕ) → Cost → Type 0
+IsCheap limits memory cost = (memory ≤ limits.memory) × (memory * cost.passes ≤ limits.mixing)
 
 abbrev pub IsWithin : Limits → Derivation → Type 0
 IsWithin limits (Derivation.Aes seed rounds) = rounds ≤ limits.rounds
-IsWithin limits (Derivation.Argon2 kind salt cost) = IsCheap limits cost
+IsWithin limits (Derivation.Argon2 kind salt memory cost) = IsCheap limits memory cost
 
 -- What Argon2 is defined for, RFC 9106, section 3.1.
 abbrev pub IsPossibleCost : Cost → Type 0
@@ -150,7 +159,7 @@ IsPossibleCost cost = (1 ≤ cost.passes) × (1 ≤ cost.lanes) × (cost.lanes <
 
 abbrev pub IsPossible : Derivation → Type 0
 IsPossible (Derivation.Aes seed rounds) = Unit {0}
-IsPossible (Derivation.Argon2 kind salt cost) = (length salt.now < 2 ^ 32) × IsPossibleCost cost
+IsPossible (Derivation.Argon2 kind salt memory cost) = (length salt.now < 2 ^ 32) × IsPossibleCost cost
 
 -- ---- Key files
 
@@ -165,43 +174,82 @@ abbrev pub without_spaces : List ℕ → List ℕ
 without_spaces [] = []
 without_spaces (byte ∷ rest) = cond (is_space byte) [] [ byte ] ++ without_spaces rest
 
-abbrev pub StartsWithText : List Piece → (text : List ℕ) → Type 0
-StartsWithText (Piece.Text it ∷ Piece.Close _ _ ∷ _) text = it.now ≡ text
-StartsWithText _ _ = ⊥
+abbrev pub behind_declaration : List Piece → List Piece
+behind_declaration (Piece.Instruction _ ∷ rest) = rest
+behind_declaration pieces = pieces
 
--- A start tag of this name, the text, and an end tag stand next to each other.
-abbrev pub HasElement : (pieces : List Piece) (name : List ℕ) (tag : Tag) (text : List ℕ) → Type 0
-HasElement pieces name tag text =
-    (tag.name.now ≡ name)
-    × ((i : ℕ) × (get_elem? pieces i ≡ some (Piece.Open tag))
-        × StartsWithText (drop (suc i) pieces) text)
+abbrev pub is_blank : Piece → Bool
+is_blank (Piece.Text text) = cond (eqb (length (without_spaces text.now)) 0) true false
+is_blank _ = false
+
+abbrev pub without_blanks : List Piece → List Piece
+without_blanks [] = []
+without_blanks (first ∷ rest) = cond (is_blank first) [] [ first ] ++ without_blanks rest
+
+abbrev pub IsEnd : Piece → Type 0
+IsEnd (Piece.Close _ _) = Unit {0}
+IsEnd _ = ⊥
 
 abbrev pub HasAttribute : (tag : Tag) (name value : List ℕ) → Type 0
 HasAttribute tag name value =
     (i : ℕ) × ((it : Attribute) × (get_elem? tag.attributes i ≡ some it) × (it.name.now ≡ name) × (it.value.now ≡ value))
 
 -- Version 1 has the key in Base64. Version 2 has it in hexadecimal digits, and the first four bytes of its SHA-256 beside it.
+abbrev pub IsKeyIn : (tag : Tag) (version written key : List ℕ) → Type 0
+IsKeyIn tag version written key =
+    ((rest : List ℕ) × (version ≡ [ 49, 46 ] ++ rest) × (to_base64 key ≡ without_spaces written))
+    ⊎ ((rest hash : List ℕ)
+        × (version ≡ [ 50, 46 ] ++ rest)
+        × HasDigits (without_spaces written) key
+        × HasAttribute tag [ 72, 97, 115, 104 ] hash
+        × HasDigits hash (take 4 (sha256 key)))
+
+-- `<KeyFile><Meta><Version>..</Version></Meta><Key><Data>..</Data></Key></KeyFile>`, with spaces between the tags. Which
+-- element an end tag ends is clear, as the tags of the document match.
 abbrev pub IsXmlKey : (pieces : List Piece) (key : List ℕ) → Type 0
 IsXmlKey pieces key =
-    (version_tag tag : Tag) × ((version digits : List ℕ)
-      × HasElement pieces [ 86, 101, 114, 115, 105, 111, 110 ] version_tag version
-      × HasElement pieces [ 68, 97, 116, 97 ] tag digits
-      × (((rest : List ℕ) × (version ≡ [ 49, 46 ] ++ rest) × (to_base64 key ≡ without_spaces digits))
-          ⊎ ((rest hash : List ℕ)
-              × (version ≡ [ 50, 46 ] ++ rest)
-              × HasDigits (without_spaces digits) key
-              × HasAttribute tag [ 72, 97, 115, 104 ] hash
-              × HasDigits hash (take 4 (sha256 key)))))
+    (file meta version_tag key_tag tag : Tag) × ((version written : List ℕ) × ((version_end meta_end data_end key_end file_end : Piece)
+      × (without_blanks (behind_declaration pieces)
+          ≡ [ Piece.Open file, Piece.Open meta, Piece.Open version_tag, Piece.Text (record { now = version }), version_end, meta_end,
+              Piece.Open key_tag, Piece.Open tag, Piece.Text (record { now = written }), data_end, key_end, file_end ])
+      × (IsEnd version_end × IsEnd meta_end × IsEnd data_end × IsEnd key_end × IsEnd file_end)
+      × (file.name.now ≡ [ 75, 101, 121, 70, 105, 108, 101 ])
+      × (meta.name.now ≡ [ 77, 101, 116, 97 ])
+      × (version_tag.name.now ≡ [ 86, 101, 114, 115, 105, 111, 110 ])
+      × (key_tag.name.now ≡ [ 75, 101, 121 ])
+      × (tag.name.now ≡ [ 68, 97, 116, 97 ])
+      × IsKeyIn tag version written key))
 
--- Which of these it is, is not stated: a file can be more than one of them.
+abbrev pub IsXmlFile : (file key : List ℕ) → Type 0
+IsXmlFile file key =
+    (pieces : List Piece)
+    × ((file ≡ written_all pieces) ⊎ (file ≡ BYTE_ORDER_MARK ++ written_all pieces))
+    × Nested false [] pieces
+    × IsXmlKey pieces key
+
+abbrev pub without_zeros : List ℕ → List ℕ
+without_zeros [] = []
+without_zeros (byte ∷ rest) = cond (eqb byte 0) [] [ byte ] ++ without_zeros rest
+
+abbrev pub starts_with : (text part : List ℕ) → Bool
+starts_with _ [] = true
+starts_with [] (_ ∷ _) = false
+starts_with (first ∷ text) (own ∷ part) = eqb first own && starts_with text part
+
+abbrev pub contains : (text part : List ℕ) → Bool
+contains [] part = starts_with [] part
+contains (first ∷ rest) part = starts_with (first ∷ rest) part || contains rest part
+
+abbrev pub HasNoDigits : (text : List ℕ) → Type 0
+HasNoDigits text = (key : List ℕ) → AreBytes key → length key ≡ 32 → HasDigits text key → ⊥
+
+-- For a key of 32 bytes these cases exclude each other. `START` is `<KeyFile`.
 abbrev pub IsKeyOf : (file key : List ℕ) → Type 0
 IsKeyOf file key =
-    ((pieces : List Piece)
-        × ((file ≡ written_all pieces) ⊎ (file ≡ BYTE_ORDER_MARK ++ written_all pieces))
-        × IsXmlKey pieces key)
-    ⊎ (key ≡ file)
-    ⊎ HasDigits file key
-    ⊎ (key ≡ sha256 file)
+    ((contains (without_zeros file) START ≡ true) × IsXmlFile file key)
+    ⊎ ((contains (without_zeros file) START ≡ false) × (length file ≡ 32) × (key ≡ file))
+    ⊎ ((contains (without_zeros file) START ≡ false) × (length file ≢ 32) × HasDigits file key)
+    ⊎ ((contains (without_zeros file) START ≡ false) × (length file ≢ 32) × HasNoDigits file × (key ≡ sha256 file))
 
 -- ---- Keys
 
@@ -211,7 +259,7 @@ password_part bytes_of (some it) = sha256 (bytes_of it)
 
 abbrev pub IsFilePart : {A : Type 0} (bytes_of : A → List ℕ) → Option A → (key : List ℕ) → Type 0
 IsFilePart _ none key = key ≡ []
-IsFilePart bytes_of (some file) key = IsKeyOf (bytes_of file) key
+IsFilePart bytes_of (some file) key = (length key ≡ 32) × AreBytes key × IsKeyOf (bytes_of file) key
 
 abbrev pub IsComposite : Secret → (key : List ℕ) → Type 0
 IsComposite secret key =
@@ -222,7 +270,7 @@ IsComposite secret key =
 abbrev pub transformed : Derivation → (composite : List ℕ) → List ℕ
 transformed (Derivation.Aes seed rounds) composite =
     sha256 (repeated seed.now rounds (take 16 composite) ++ repeated seed.now rounds (drop 16 composite))
-transformed (Derivation.Argon2 kind salt cost) composite = argon2 kind composite salt.now [] [] cost 32
+transformed (Derivation.Argon2 kind salt memory cost) composite = argon2 kind composite salt.now [] [] cost 32
 
 abbrev pub cipher_key : (seed transformed : List ℕ) → List ℕ
 cipher_key seed transformed = sha256 (seed ++ transformed)
@@ -258,11 +306,13 @@ abbrev pub IsPacked : (is_packed : Bool) (packed content : List ℕ) → Type 0
 IsPacked false packed content = packed ≡ content
 IsPacked true packed content = IsMember packed content
 
--- `file` is this header and this content under this secret, and nothing else is in it.
-abbrev pub Holds : (file : List ℕ) → Secret → Header → (content : List ℕ) → Type 0
-Holds file secret header content =
+-- `file` is this header and this content under this secret, and nothing else is in it. What it asks for is within the limits.
+abbrev pub Holds : (file : List ℕ) → Secret → Limits → Header → (content : List ℕ) → Type 0
+Holds file secret limits header content =
     (settings : Settings) × ((composite sealed text packed : List ℕ)
       × Sets header.fields settings
+      × IsWithin limits settings.derivation
+      × IsPossible settings.derivation
       × IsEnded header.fields
       × (header.minor ≤ 1)
       × IsComposite secret composite
@@ -273,4 +323,5 @@ Holds file secret header content =
           (file ≡ head ++ sha256 head ++ code codes (2 ^ 64 - 1) head ++ sealed)
           × IsSealed codes 0 sealed text
           × IsCiphertext settings.cipher (cipher_key seed key) packed text)
-      × IsPacked settings.is_packed packed content)
+      × IsPacked settings.is_packed packed content
+      × (length content ≤ limits.content))

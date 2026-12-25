@@ -82,10 +82,10 @@ fn protected_values(content: &Content<'_>, sealed: &[u8]) -> Result<Vec<u8>, Err
         (values : _) → result ≡ Ok values → specs.AreOpened content.now.fields sealed.now values
     }
 {
-    if only(&content.fields, STREAM)? != &[3, 0, 0, 0] {
+    if only(&content.fields, STREAM, Damage::Fields)? != &[3, 0, 0, 0] {
         return Err(Error::Unsupported(Feature::Stream));
     }
-    let hash = sha512(only(&content.fields, STREAM_KEY)?);
+    let hash = sha512(only(&content.fields, STREAM_KEY, Damage::Fields)?);
     let mut key = [0; 32];
     key.copy_from_slice(&hash[..32]);
     let mut nonce = [0; 12];

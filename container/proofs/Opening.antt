@@ -3,10 +3,9 @@ mod Opening ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌^◌, ◌≤◌
 from Rattle.container.crate.needs use
     blocks-read_blocks-blocks-preserved-goal, blocks-read_blocks-returns-then-is_empty-goal,
-    header-read_header-returns-goal, key_file-element-loop-rest-preserved-goal,
-    key_file-element-returns-then-eq-goal, keys-composite-returns-goal, open_container-returns-goal
+    header-read_header-returns-goal, keys-composite-returns-goal, open_container-returns-goal
 from Rattle.container.specs use
-    Holds, IsCiphertext, IsEnded, IsFilePart, IsSealed, Sets, StartsWithText, block_code, cipher_key, code, codes_key,
+    Holds, IsCiphertext, IsEnded, IsFilePart, IsSealed, Sets, block_code, cipher_key, code, codes_key,
     password_part, sized, transformed, written_fields, written_header
 from Rattle.container.specs.Lemmas.Steps use drop-next, front_is, last_block, next_block, whole
 from Rattle.container.types use Opened, header-Header as Header
@@ -52,30 +51,6 @@ header-read_header-returns known it found =
     subst (λ it. (file ≡ it.1.now ++ it.2.now) × (it.1.now ≡ written_header it.0) × IsEnded it.0.fields × (it.0.minor ≤ 1)) same
       (named ∙ ap (λ it. it ++ after.now) (sym is_head), is_head, ended, known.if-minor-gt1.is)
 
-pub key_file-element-loop-rest-preserved {𝓁} : key_file-element-loop-rest-preserved-goal {𝓁}
-key_file-element-loop-rest-preserved known =
-    let (i, so_far) = known.loop-rest.invariant in
-    (suc i, known.index-rest.ensures.value ∙ ap (drop 1) so_far ∙ drop-next i known.args.pieces.now)
-
-pub key_file-element-returns-then-eq {𝓁} : key_file-element-returns-then-eq-goal {𝓁}
-key_file-element-returns-then-eq known it found =
-    let pieces = known.args.pieces.now in
-    let rest = known.loop-rest.rest.now in
-    let tag = known.in-Open.field-0 in
-    let text = known.in-Text.field-0 in
-    let (i, so_far) = known.loop-rest.invariant in
-    let three : rest ≡ Piece.Open tag ∷ Piece.Text text ∷ Piece.Close known.in-Close.field-0 known.in-Close.field-1 ∷ drop 3 rest =
-      grind with_elements in
-    let here : get_elem? pieces i ≡ some (Piece.Open tag) =
-      sym (at_drop pieces i) ∙ ap (λ it. get_elem? it 0) (sym so_far ∙ three) in
-    let behind : drop (suc i) pieces ≡ Piece.Text text ∷ Piece.Close known.in-Close.field-0 known.in-Close.field-1 ∷ drop 3 rest =
-      sym (drop-next i pieces) ∙ ap (drop 1) (sym so_far ∙ three) in
-    let is_name : tag.name.now ≡ known.args.name.now = grind with_elements in
-    let same = some-injective _ _ found in
-    (ap (λ it. it.0.now.name.now) (sym same) ∙ is_name,
-      (i, here ∙ ap (λ it. some (Piece.Open it.0.now)) same,
-        subst (λ pieces. StartsWithText pieces it.1.now) (sym behind) (ap (λ it. it.1.now) same)))
-
 pub keys-composite-returns {𝓁} : keys-composite-returns-goal {𝓁}
 keys-composite-returns known key found =
     let secret = known.args.secret.now in
@@ -91,7 +66,7 @@ keys-composite-returns known key found =
           let joined : known.after-match-key_file.parts ≡ known.after-match-password.parts ++ own = grind with_lists in
           (own,
             subst (λ file. IsFilePart (λ it. it.now) file own) (sym way.in-Some-key_file.is)
-              (way.key_of.ensures.value own way.in_ok-key_of.is),
+              (grind lengths, grind with_elements, way.key_of.ensures.value own way.in_ok-key_of.is),
             is_key ∙ ap sha256 (joined ∙ ap (λ it. it ++ own) first))
       | inr way ↦
           ([], subst (λ file. IsFilePart (λ it. it.now) file []) (sym way.in-None-key_file.is) refl,
@@ -180,9 +155,10 @@ open_container-returns known it found =
     let is_text : known.deref-2.result.now ≡ text = grind with_elements in
     let sets = known.settings-settings.ensures.value settings known.in_ok-settings.is in
     let same : (let opened : Opened = record { header = header; content = content } in opened) ≡ it = grind only found in
-    subst (λ it. Holds file secret it.header it.content) same
+    subst (λ it. Holds file secret known.args.limits.now it.header it.content) same
       (settings, (composite, sealed.now, text, packed,
         subst (λ fields. Sets fields settings) is_fields sets.0,
+        sets.1, sets.2,
         ended, minor,
         known.composite.ensures.value composite known.in_ok-composite.is,
         (parts,
@@ -191,4 +167,5 @@ open_container-returns known it found =
           subst (λ key. IsCiphertext settings.cipher key packed text) is_cipher
             (subst (IsCiphertext settings.cipher known.keys-keys.result.cipher packed) is_text
               (known.decrypted-packed.ensures.value packed known.in_ok-packed.is))),
-        (known.unpacked-content.ensures.value content known.in_ok-content.is).0))
+        (known.unpacked-content.ensures.value content known.in_ok-content.is).0,
+        (known.unpacked-content.ensures.value content known.in_ok-content.is).1))

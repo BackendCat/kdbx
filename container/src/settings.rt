@@ -1,11 +1,13 @@
 //! What the header's fields say of the ciphers, the packing and the key derivation.
 
-use super::dictionary::{Item, named, read_dictionary};
+use super::dictionary::{BYTES, Item, LONG_NUMBER, NUMBER, named, read_dictionary};
 use super::errors::{Error, Excess, Feature, Place};
 use super::fields::{Field, only};
 use argon2::{Cost, Kind};
 
-/// The most that a file may ask for. A file that asks for more is refused before that work starts.
+/// The most that a file may ask for. What the key costs is known from the header, so a file that asks for more is refused
+/// before that work starts. How long the content is gets known only when it is decrypted: more than allowed is not unpacked.
+/// These are no bounds on the memory of the process, which also holds the file and what is made of the content.
 #[derive(Clone, Copy)]
 pub struct Limits {
     /// Argon2's memory in bytes.
@@ -19,7 +21,7 @@ pub struct Limits {
 }
 
 impl Limits {
-    /// For files of one person: far above what KeePass programs write by themselves, and a minute or so of work at most.
+    /// For files of one person: far above what KeePass programs write by themselves.
     pub const USUAL: Limits =
         Limits { memory: 1 << 30, mixing: 1 << 35, rounds: 100_000_000, content: 1 << 29 };
 }
@@ -41,7 +43,8 @@ pub enum Cipher<'a> {
 #[derive(Clone, Copy)]
 pub enum Derivation<'a> {
     Aes { seed: &'a [u8; 32], rounds: u64 },
-    Argon2 { kind: Kind, salt: &'a [u8], cost: Cost },
+    /// `memory` is in bytes, as the file has it, and `cost` has it in KiB.
+    Argon2 { kind: Kind, salt: &'a [u8], memory: u64, cost: Cost },
 }
 
 const DAMAGED: Error = Error::Damaged(Place::Header);
@@ -60,11 +63,17 @@ pub fn settings<'a>(fields: &[Field<'a>], limits: &Limits) -> Result<Settings<'a
             → specs.Sets fields.now it × specs.IsWithin limits.now it.derivation × specs.IsPossible it.derivation
     }
 {
-    let cipher = cipher(only(fields, 2)?, only(fields, 7)?)?;
-    let is_packed = is_packed(only(fields, 3)?)?;
-    let seed = array(only(fields, 4)?)?;
-    let derivation = derivation(only(fields, 11)?, limits)?;
+    let cipher = cipher(field(fields, 2)?, field(fields, 7)?)?;
+    let is_packed = is_packed(field(fields, 3)?)?;
+    let seed = array(field(fields, 4)?)?;
+    let derivation = derivation(field(fields, 11)?, limits)?;
     Ok(Settings { cipher, is_packed, seed, derivation })
+}
+
+fn field<'a>(fields: &[Field<'a>], id: u8) -> Result<&'a [u8], Error>
+    ensures { (value : _) → result ≡ Ok value → specs.values_of id fields.now ≡ [ value.now ] }
+{
+    only(fields, id, Place::Header)
 }
 
 fn cipher<'a>(id: &[u8], iv: &'a [u8]) -> Result<Cipher<'a>, Error>
@@ -91,24 +100,24 @@ fn is_packed(value: &[u8]) -> Result<bool, Error>
 fn derivation<'a>(dictionary: &'a [u8], limits: &Limits) -> Result<Derivation<'a>, Error>
     ensures {
         (it : _) → result ≡ Ok it
-            → ((items : _) × (dictionary.now ≡ specs.written_dictionary items) × specs.Derives items it)
+            → ((minor items : _) × (dictionary.now ≡ specs.written_dictionary minor items) × specs.Derives items it)
                 × specs.IsWithin limits.now it × specs.IsPossible it
     }
 {
-    let items = read_dictionary(dictionary).ok_or(DAMAGED)?;
-    let id = needed(&items, b"$UUID")?;
+    let items = read_dictionary(dictionary)?;
+    let id = needed(&items, b"$UUID", BYTES)?;
     if id == &AES_KDF { aes(&items, limits) } else { argon2(&items, id, limits) }
 }
 
 fn aes<'a>(items: &[Item<'a>], limits: &Limits) -> Result<Derivation<'a>, Error>
-    requires { specs.Selects specs.UUID items.now [ types.settings-AES_KDF ] }
+    requires { specs.Selects specs.UUID items.now [ (0x42, types.settings-AES_KDF) ] }
     ensures {
         (it : _) → result ≡ Ok it
             → specs.Derives items.now it × specs.IsWithin limits.now it × specs.IsPossible it
     }
 {
-    let seed = array(needed(items, b"S")?)?;
-    let rounds = u64::from_le_bytes(*array(needed(items, b"R")?)?);
+    let seed = array(needed(items, b"S", BYTES)?)?;
+    let rounds = u64::from_le_bytes(*array(needed(items, b"R", LONG_NUMBER)?)?);
     if rounds > limits.rounds {
         return Err(Error::TooCostly(Excess::Rounds));
     }
@@ -116,7 +125,7 @@ fn aes<'a>(items: &[Item<'a>], limits: &Limits) -> Result<Derivation<'a>, Error>
 }
 
 fn argon2<'a>(items: &[Item<'a>], id: &[u8], limits: &Limits) -> Result<Derivation<'a>, Error>
-    requires { specs.Selects specs.UUID items.now [ id.now ] }
+    requires { specs.Selects specs.UUID items.now [ (0x42, id.now) ] }
     ensures {
         (it : _) → result ≡ Ok it
             → specs.Derives items.now it × specs.IsWithin limits.now it × specs.IsPossible it
@@ -129,26 +138,26 @@ fn argon2<'a>(items: &[Item<'a>], id: &[u8], limits: &Limits) -> Result<Derivati
     } else {
         return Err(Error::Unsupported(Feature::Derivation))
     };
-    let version = needed(items, b"V")?;
+    let version = needed(items, b"V", NUMBER)?;
     if version != &[0x13, 0, 0, 0] || named(items, b"K")?.is_some() || named(items, b"A")?.is_some() {
         return Err(Error::Unsupported(Feature::Argon2));
     }
 
-    let salt = needed(items, b"S")?;
-    let memory = u64::from_le_bytes(*array(needed(items, b"M")?)?);
-    let passes = u64::from_le_bytes(*array(needed(items, b"I")?)?);
-    let lanes = u32::from_le_bytes(*array(needed(items, b"P")?)?);
+    let salt = needed(items, b"S", BYTES)?;
+    let memory = u64::from_le_bytes(*array(needed(items, b"M", LONG_NUMBER)?)?);
+    let passes = u64::from_le_bytes(*array(needed(items, b"I", LONG_NUMBER)?)?);
+    let lanes = u32::from_le_bytes(*array(needed(items, b"P", NUMBER)?)?);
     if salt.len() >= 1 << 32 {
         return Err(DAMAGED);
     }
-    Ok(Derivation::Argon2 { kind, salt, cost: cost(memory, passes, lanes, limits)? })
+    Ok(Derivation::Argon2 { kind, salt, memory, cost: cost(memory, passes, lanes, limits)? })
 }
 
 /// Argon2 takes its memory in KiB.
 fn cost(memory: u64, passes: u64, lanes: u32, limits: &Limits) -> Result<Cost, Error>
     ensures {
         (it : _) → result ≡ Ok it
-            → specs.IsCost memory passes lanes it × specs.IsCheap limits.now it × specs.IsPossibleCost it
+            → specs.IsCost memory passes lanes it × specs.IsCheap limits.now memory it × specs.IsPossibleCost it
     }
 {
     let kib = memory / 1024;
@@ -164,10 +173,12 @@ fn cost(memory: u64, passes: u64, lanes: u32, limits: &Limits) -> Result<Cost, E
     Ok(Cost { memory: kib as u32, passes: passes as u32, lanes })
 }
 
-fn needed<'a>(items: &[Item<'a>], name: &[u8]) -> Result<&'a [u8], Error>
-    ensures { (value : _) → result ≡ Ok value → specs.Selects name.now items.now [ value.now ] }
+/// The value of the only item with this name. It has to be of the type that the format gives it.
+fn needed<'a>(items: &[Item<'a>], name: &[u8], kind: u8) -> Result<&'a [u8], Error>
+    ensures { (value : _) → result ≡ Ok value → specs.Selects name.now items.now [ (kind, value.now) ] }
 {
-    named(items, name)?.ok_or(DAMAGED)
+    let item = named(items, name)?.ok_or(DAMAGED)?;
+    if item.kind == kind { Ok(item.value) } else { Err(DAMAGED) }
 }
 
 /// The value as so many bytes. An error if it has another length.

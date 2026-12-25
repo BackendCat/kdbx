@@ -1,0 +1,44 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌
+from Rattle.container.specs use contains, starts_with
+from Rattle.encoding.specs use to_hex
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub starts_with-front : (part rest : List ℕ) → starts_with (part ++ rest) part ≡ true
+starts_with-front [] rest = refl
+starts_with-front (first ∷ part) rest = grind (starts_with-front part rest)
+
+pub starts_with-rest : (text part : List ℕ) → starts_with text part ≡ true → (rest : List ℕ) × (text ≡ part ++ rest)
+starts_with-rest text [] _ = (text, refl)
+starts_with-rest [] (own ∷ part) is = absurd (grind only is)
+starts_with-rest (first ∷ text) (own ∷ part) is =
+    let same : first ≡ own = grind only is in
+    let (rest, parts) = starts_with-rest text part (grind only is) in
+    (rest, λ i. same i ∷ parts i)
+
+pub starts_with-not : (text part : List ℕ) → ((rest : List ℕ) → text ≢ part ++ rest) → starts_with text part ≡ false
+starts_with-not text part apart = decide (starts_with text part) refl
+  where
+    decide : (found : Bool) → starts_with text part ≡ found → starts_with text part ≡ false
+    decide false is = is
+    decide true is = let (rest, parts) = starts_with-rest text part is in absurd (apart rest parts)
+
+pub contains-here : (text part rest : List ℕ) → text ≢ [] → text ≡ part ++ rest → contains text part ≡ true
+contains-here [] part rest some_left _ = absurd (some_left refl)
+contains-here (first ∷ text) part rest _ parts =
+    let here : starts_with (first ∷ text) part ≡ true =
+      ap (λ it. starts_with it part) parts ∙ starts_with-front part rest in
+    ap (λ it. it || contains text part) here
+
+pub contains-next : (first : ℕ) (text part : List ℕ)
+    → ((rest : List ℕ) → (first ∷ text) ≢ part ++ rest) → contains (first ∷ text) part ≡ contains text part
+contains-next first text part apart = ap (λ it. it || contains text part) (starts_with-not (first ∷ text) part apart)
+
+pub length-to_hex : (bytes : List ℕ) → length (to_hex bytes) ≡ 2 * length bytes
+unfolding to_hex
+length-to_hex [] = refl
+length-to_hex (byte ∷ rest) = omega (length-to_hex rest)

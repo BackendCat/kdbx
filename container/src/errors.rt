@@ -11,7 +11,7 @@ pub enum Error {
     Damaged(Place),
     /// The password or the key file is not the right one. Or somebody changed the header and its hash together.
     WrongKey,
-    /// The key file is one of KeePass, and it is damaged or of a version that this crate doesn't read.
+    /// The key file is one of KeePass, and it is damaged, of an unknown version, or not of the form that KeePass writes.
     KeyFile,
     TooCostly(Excess),
 }
@@ -24,7 +24,9 @@ pub enum Feature {
     /// Argon2 of version 0x10, or with a secret or associated data.
     Argon2,
     Compression,
-    /// A gzip header with optional fields.
+    /// A dictionary of another major version than 1.
+    Dictionary,
+    /// A gzip header with flags.
     Gzip,
     /// Another cipher than ChaCha20 for the protected values.
     Stream,

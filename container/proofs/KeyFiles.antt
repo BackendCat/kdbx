@@ -1,0 +1,57 @@
+-- Key files.
+from RattleGenerated.Prelude use ThisTarget
+mod KeyFiles ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌*◌
+from Rattle.container.crate.needs use
+    key_file-contains-loop-rest-preserved-goal, key_file-contains-returns-then-is_some-goal,
+    key_file-from_digits-returns-clause-none-goal
+from Rattle.container.specs use contains
+from Rattle.container.specs.Lemmas.Search use contains-here, contains-next, length-to_hex
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from native.List use drop, length, lengths
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+first_apart : (xs : List ℕ) → xs ≢ [] → (first : ℕ) × (xs ≡ first ∷ drop 1 xs)
+first_apart [] some_left = absurd (some_left refl)
+first_apart (x ∷ xs) some_left = (x, refl)
+
+found_one : {A : Type 0} (result : Option A) → result ≢ none → (it : A) × (result ≡ some it)
+found_one none some_left = absurd (some_left refl)
+found_one (some it) _ = (it, refl)
+
+pub key_file-contains-returns-then-is_some {𝓁} : key_file-contains-returns-then-is_some-goal {𝓁}
+key_file-contains-returns-then-is_some known =
+    let rest = known.loop-rest.rest.now in
+    let part = known.args.part.now in
+    let some_left : rest ≢ [] = grind (lengths, known.is_empty.ensures.value, known.loop-rest-test.is) in
+    let found : contains rest part ≡ true =
+      let (behind, is) = found_one known.behind.result
+        (λ is. absurd (grind only (is, known.is_some.ensures.value, known.if-is_some.is))) in
+      contains-here rest part behind.now some_left (known.behind.ensures.found behind is) in
+    sym (known.loop-rest.invariant ∙ found)
+
+pub key_file-contains-loop-rest-preserved {𝓁} : key_file-contains-loop-rest-preserved-goal {𝓁}
+key_file-contains-loop-rest-preserved known =
+    let rest = known.loop-rest.rest.now in
+    let part = known.args.part.now in
+    let some_left : rest ≢ [] = grind (lengths, known.is_empty.ensures.value, known.loop-rest-test.is) in
+    let nothing : known.behind.result ≡ none = grind only (known.is_some.ensures.value, known.if-is_some.is) in
+    let (first, front) = first_apart rest some_left in
+    known.loop-rest.invariant ∙ ap (λ it. contains it part) front
+      ∙ contains-next first (drop 1 rest) part
+          (λ behind parts. known.behind.ensures.none nothing behind (front ∙ parts))
+      ∙ ap (λ it. contains it part) (sym known.index-rest.ensures.value)
+
+pub key_file-from_digits-returns-clause-none {𝓁} : key_file-from_digits-returns-clause-none-goal {𝓁}
+key_file-from_digits-returns-clause-none known nothing key are_bytes many digits =
+    let own = known.in_ok-key.field-0 in
+    let same : 2 * length own ≡ 2 * length key =
+      sym (length-to_hex own) ∙ ap length (known.from_hex-key.ensures.read own known.in_ok-key.is ∙ grind with_elements ∙ sym digits)
+        ∙ length-to_hex key in
+    let right : length own ≡ 32 = omega (same, many) in
+    absurd (grind (with_elements, right, nothing))

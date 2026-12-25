@@ -15,13 +15,13 @@ const POLYNOMIAL: u32 = 0xEDB88320;
 pub enum GzipError {
     /// This is no gzip member, or its content is not what its check value was made from.
     Damaged,
-    /// The header has optional fields or names another method than deflate.
+    /// The header has flags, or names another method than deflate.
     Unsupported,
     /// The trailer names more bytes than the caller allows.
     TooLarge,
 }
 
-/// What `packed` unpacks to. `packed` has to be one member and nothing else, with no optional fields in its header.
+/// What `packed` unpacks to. `packed` has to be one member and nothing else, with no flags in its header.
 ///
 /// `most` is checked before anything is unpacked, and never is more than the length in the trailer written.
 pub fn unpack(packed: &[u8], most: usize) -> Result<Vec<u8>, GzipError>

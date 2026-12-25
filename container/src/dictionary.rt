@@ -1,45 +1,58 @@
 //! The parameters of a key derivation: named values in one field of the header.
 
-use super::errors::{Error, Place};
+use super::errors::{Error, Feature, Place};
 use super::fields::sized;
+
+/// The types of values that a key derivation has: a number of four bytes, one of eight, and bytes.
+pub const NUMBER: u8 = 0x04;
+pub const LONG_NUMBER: u8 = 0x05;
+pub const BYTES: u8 = 0x42;
+
+const DAMAGED: Error = Error::Damaged(Place::Header);
 
 #[derive(Clone, Copy)]
 pub struct Item<'a> {
-    /// What type the value has. The names decide that already, so nothing here depends on it.
+    /// What type the value has.
     pub kind: u8,
     pub name: &'a [u8],
     pub value: &'a [u8],
 }
 
-pub fn read_dictionary(text: &[u8]) -> Option<Vec<Item<'_>>>
-    ensures { (items : _) → result ≡ Some items → text.now ≡ specs.written_dictionary items }
+/// The items of a dictionary of version 1. A higher minor version adds only what an older reader may pass over.
+pub fn read_dictionary(text: &[u8]) -> Result<Vec<Item<'_>>, Error>
+    ensures {
+        (items : _) → result ≡ Ok items → (minor : ℕ) × (text.now ≡ specs.written_dictionary minor items)
+    }
 {
-    let Some((&[0, 1], after)) = text.split_first_chunk::<2>() else { return None };
+    let (&[_, major], after) = text.split_first_chunk::<2>().ok_or(DAMAGED)?;
+    if major != 1 {
+        return Err(Error::Unsupported(Feature::Dictionary));
+    }
     let mut items = Vec::new();
     let mut rest = after;
     while let Some((&[kind], after)) = rest.split_first_chunk::<1>() {
         if kind == 0 {
-            return if after.is_empty() { Some(items) } else { None };
+            return if after.is_empty() { Ok(items) } else { Err(DAMAGED) };
         }
-        let (name, after) = sized(after)?;
-        let (value, after) = sized(after)?;
+        let (name, after) = sized(after).ok_or(DAMAGED)?;
+        let (value, after) = sized(after).ok_or(DAMAGED)?;
         items.push(Item { kind, name, value });
         rest = after;
     }
-    None
+    Err(DAMAGED)
 }
 
-/// The value of the only item with this name. `None` if there is no such item, an error if there is more than one.
-pub fn named<'a>(items: &[Item<'a>], name: &[u8]) -> Result<Option<&'a [u8]>, Error>
-    ensures { (value : _) → result ≡ Ok value → specs.Selects name.now items.now (specs.held (λ it. it.now) value) }
+/// The only item with this name. `None` if there is no such item, an error if there is more than one.
+pub fn named<'a>(items: &[Item<'a>], name: &[u8]) -> Result<Option<Item<'a>>, Error>
+    ensures { (found : _) → result ≡ Ok found → specs.Selects name.now items.now (specs.held specs.typed found) }
 {
     let mut found = None;
     for &item in items {
         if item.name == name {
             if found.is_some() {
-                return Err(Error::Damaged(Place::Header));
+                return Err(DAMAGED);
             }
-            found = Some(item.value);
+            found = Some(item);
         }
     }
     Ok(found)

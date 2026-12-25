@@ -3,9 +3,11 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
 from Rattle.container.crate.given use
     blocks-read_blocks-given, dictionary-named-given, dictionary-read_dictionary-given, fields-only-given,
-    fields-read_fields-given, key_file-element-given, key_file-lowered-given, key_file-without_spaces-given
+    fields-read_fields-given, key_file-contains-given, key_file-lowered-given,
+    key_file-next-given, key_file-without_spaces-given, key_file-without_zeros-given
 from Rattle.container.specs use
-    IsSealed, NoneIsLast, Selects, held, lowered, values_of, without_spaces, written_fields, written_items
+    IsSealed, NoneIsLast, Selects, contains, held, lowered, typed, values_of, without_blanks, without_spaces, without_zeros,
+    written_fields, written_items
 from native.List use drop, length
 from std.List use List, ◌++◌, ◌∷◌
 from std.Path use ◌≡◌
@@ -30,9 +32,9 @@ dictionary-read_dictionary = record {
 
 abbrev pub dictionary-named {𝓁} : dictionary-named-given {𝓁, _}
 dictionary-named = record {
-  loop-item = λ now. (values : List (List ℕ))
+  loop-item = λ now. (values : List (ℕ × List ℕ))
       → Selects now.name.now now.item-iterator values
-      → Selects now.name.now now.items.now (held (λ it. it.now) now.found ++ values);
+      → Selects now.name.now now.items.now (held typed now.found ++ values);
 }
 
 abbrev pub blocks-read_blocks {𝓁} : blocks-read_blocks-given {𝓁, _}
@@ -45,10 +47,21 @@ blocks-read_blocks = record {
   blocks-measure = λ now. length now.rest;
 }
 
-abbrev pub key_file-element {𝓁} : key_file-element-given {𝓁, _}
-key_file-element = record {
-  loop-rest = λ now. (i : ℕ) × (now.rest.now ≡ drop i now.pieces.now);
+abbrev pub key_file-next {𝓁} : key_file-next-given {𝓁, _}
+key_file-next = record {
+  loop-rest = λ now. without_blanks now.pieces.now ≡ without_blanks now.rest.now;
   loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub key_file-contains {𝓁} : key_file-contains-given {𝓁, _}
+key_file-contains = record {
+  loop-rest = λ now. contains now.text.now now.part.now ≡ contains now.rest.now now.part.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub key_file-without_zeros {𝓁} : key_file-without_zeros-given {𝓁, _}
+key_file-without_zeros = record {
+  loop-byte = λ now. now.kept ++ without_zeros now.byte-iterator ≡ without_zeros now.text.now;
 }
 
 abbrev pub key_file-lowered {𝓁} : key_file-lowered-given {𝓁, _}

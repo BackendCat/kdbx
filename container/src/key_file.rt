@@ -1,5 +1,7 @@
 //! The 32 bytes that a key file stands for.
 
+ghost { from Rattle.xml.types use pieces-Piece as AnyPiece };
+
 use super::errors::Error;
 use encoding::{from_base64, from_hex, to_hex};
 use sha256::sha256;
@@ -7,19 +9,17 @@ use xml::{Attribute, Piece, Tag, behind};
 
 const BYTE_ORDER_MARK: [u8; 3] = *b"\xef\xbb\xbf";
 
-/// KeePass's own files, versions 1 and 2, are XML. In any other file 32 bytes are the key, 64 hexadecimal digits are its
-/// digits, and else the key is the file's SHA-256.
+/// How the outermost element of a key file of KeePass starts.
+const START: [u8; 8] = *b"<KeyFile";
+
+/// A file with `<KeyFile` in it, in UTF-8 or UTF-16, is one of KeePass's own. It has to be in UTF-8 and of the form that
+/// KeePass writes, version 1 or 2. Of any other file, 32 bytes are the key, 64 hexadecimal digits are its digits, and else
+/// the key is the file's SHA-256.
 pub fn key_of(file: &[u8]) -> Result<[u8; 32], Error>
     ensures { (key : _) → result ≡ Ok key → specs.IsKeyOf file.now key }
 {
-    let text = match behind(file, &BYTE_ORDER_MARK) {
-        Some(text) => text,
-        None => file,
-    };
-    if let Some(pieces) = xml::read(text) {
-        if is_key_file(&pieces) {
-            return from_xml(&pieces).ok_or(Error::KeyFile);
-        }
+    if contains(&without_zeros(file), &START) {
+        return from_xml(file).ok_or(Error::KeyFile);
     }
 
     if let Some(key) = file.as_array::<32>() {
@@ -31,24 +31,65 @@ pub fn key_of(file: &[u8]) -> Result<[u8; 32], Error>
     }
 }
 
-/// Whether the outermost element has the name that KeePass gives it.
-fn is_key_file(pieces: &[Piece<'_>]) -> bool {
-    for piece in pieces {
-        if let Piece::Open(tag) = piece {
-            return tag.name == b"KeyFile";
+/// UTF-16 has a zero byte beside each ASCII character, and no text in UTF-8 has one.
+fn without_zeros(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.without_zeros text.now }
+{
+    let mut kept = Vec::with_capacity(text.len());
+    for &byte in text {
+        if byte != 0 {
+            kept.push(byte);
         }
     }
-    false
+    kept
 }
 
-fn from_xml(pieces: &[Piece<'_>]) -> Option<[u8; 32]>
+fn contains(text: &[u8], part: &[u8]) -> bool
+    ensures { result ≡ specs.contains text.now part.now }
+{
+    let mut rest = text;
+    while !rest.is_empty() {
+        if behind(rest, part).is_some() {
+            return true;
+        }
+        rest = &rest[1..];
+    }
+    part.is_empty()
+}
+
+fn from_xml(file: &[u8]) -> Option<[u8; 32]>
+    ensures { (key : _) → result ≡ Some key → specs.IsXmlFile file.now key }
+{
+    let text = match behind(file, &BYTE_ORDER_MARK) {
+        Some(text) => text,
+        None => file,
+    };
+    let pieces = xml::read(text)?;
+    from_pieces(&pieces)
+}
+
+fn from_pieces(pieces: &[Piece<'_>]) -> Option<[u8; 32]>
     ensures { (key : _) → result ≡ Some key → specs.IsXmlKey pieces.now key }
 {
-    let (_, version) = element(pieces, b"Version")?;
-    let (tag, data) = element(pieces, b"Data")?;
+    let (_, rest) = start(behind_declaration(pieces), b"KeyFile")?;
+    let (_, rest) = start(rest, b"Meta")?;
+    let (_, rest) = start(rest, b"Version")?;
+    let (version, rest) = text(rest)?;
+    let (_, rest) = start(end(end(rest)?)?, b"Key")?;
+    let (tag, rest) = start(rest, b"Data")?;
+    let (data, rest) = text(rest)?;
+    if next(end(end(end(rest)?)?)?).is_some() {
+        return None;
+    }
+    key_in(tag, version, data)
+}
+
+/// The key that the element `Data` has, with this start tag and this text.
+fn key_in(tag: &Tag<'_>, version: &[u8], data: &[u8]) -> Option<[u8; 32]>
+    ensures { (key : _) → result ≡ Some key → specs.IsKeyIn tag.now version.now data.now key }
+{
     let digits = without_spaces(data);
-    let is_first = behind(version, b"1.").is_some();
-    if is_first {
+    if behind(version, b"1.").is_some() {
         let key = from_base64(&digits)?;
         return key.as_array::<32>().copied();
     }
@@ -62,20 +103,69 @@ fn from_xml(pieces: &[Piece<'_>]) -> Option<[u8; 32]>
     if lowered(hash) == check { Some(key) } else { None }
 }
 
-/// The first element of this name that holds a text and nothing else: its start tag and the text.
-fn element<'p, 'a>(pieces: &'p [Piece<'a>], name: &[u8]) -> Option<(&'p Tag<'a>, &'a [u8])>
-    ensures { (it : _) → result ≡ Some it → specs.HasElement pieces.now name.now it.0.now it.1.now }
+fn behind_declaration<'p, 'a>(pieces: &'p [Piece<'a>]) -> &'p [Piece<'a>]
+    ensures { result.now ≡ specs.behind_declaration pieces.now }
+{
+    match pieces.split_first() {
+        Some((Piece::Instruction(_), rest)) => rest,
+        _ => pieces,
+    }
+}
+
+/// The first piece that is no space between elements, and the pieces behind it.
+fn next<'p, 'a>(pieces: &'p [Piece<'a>]) -> Option<(&'p Piece<'a>, &'p [Piece<'a>])>
+    ensures some { (it : _) → result ≡ Some it → specs.without_blanks pieces.now ≡ it.0.now ∷ specs.without_blanks it.1.now }
+    ensures none { result ≡ None → specs.without_blanks pieces.now ≡ [] }
 {
     let mut rest = pieces;
-    while let Some((three, _)) = rest.split_first_chunk::<3>() {
-        if let (Piece::Open(tag), Piece::Text(text), Piece::Close(_, _)) = (&three[0], &three[1], &three[2]) {
-            if tag.name == name {
-                return Some((tag, *text));
-            }
+    while let Some((first, after)) = rest.split_first() {
+        if !is_blank(first) {
+            return Some((first, after));
         }
-        rest = &rest[1..];
+        rest = after;
     }
     None
+}
+
+fn is_blank(piece: &Piece<'_>) -> bool
+    ensures { result ≡ specs.is_blank piece.now }
+{
+    match piece {
+        Piece::Text(text) => without_spaces(text).is_empty(),
+        _ => false,
+    }
+}
+
+fn start<'p, 'a>(pieces: &'p [Piece<'a>], name: &[u8]) -> Option<(&'p Tag<'a>, &'p [Piece<'a>])>
+    ensures {
+        (it : _) → result ≡ Some it
+            → (specs.without_blanks pieces.now ≡ AnyPiece.Open it.0.now ∷ specs.without_blanks it.1.now)
+                × (it.0.now.name.now ≡ name.now)
+    }
+{
+    let (first, rest) = next(pieces)?;
+    let Piece::Open(tag) = first else { return None };
+    if tag.name == name { Some((tag, rest)) } else { None }
+}
+
+fn text<'p, 'a>(pieces: &'p [Piece<'a>]) -> Option<(&'a [u8], &'p [Piece<'a>])>
+    ensures {
+        (it : _) → result ≡ Some it → specs.without_blanks pieces.now ≡ AnyPiece.Text it.0 ∷ specs.without_blanks it.1.now
+    }
+{
+    let (first, rest) = next(pieces)?;
+    let Piece::Text(text) = first else { return None };
+    Some((*text, rest))
+}
+
+fn end<'p, 'a>(pieces: &'p [Piece<'a>]) -> Option<&'p [Piece<'a>]>
+    ensures {
+        (rest : _) → result ≡ Some rest
+            → (end : _) × specs.IsEnd end × (specs.without_blanks pieces.now ≡ end ∷ specs.without_blanks rest.now)
+    }
+{
+    let (first, rest) = next(pieces)?;
+    if let Piece::Close(..) = first { Some(rest) } else { None }
 }
 
 fn attribute<'a>(tag: &Tag<'a>, name: &[u8]) -> Option<&'a [u8]>
@@ -91,7 +181,8 @@ fn attribute<'a>(tag: &Tag<'a>, name: &[u8]) -> Option<&'a [u8]>
 }
 
 fn from_digits(text: &[u8]) -> Option<[u8; 32]>
-    ensures { (key : _) → result ≡ Some key → specs.HasDigits text.now key }
+    ensures some { (key : _) → result ≡ Some key → specs.HasDigits text.now key }
+    ensures none { result ≡ None → specs.HasNoDigits text.now }
 {
     let key = from_hex(&lowered(text))?;
     key.as_array::<32>().copied()

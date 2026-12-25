@@ -38,9 +38,10 @@ pub struct Opened<'a> {
     pub content: Vec<u8>,
 }
 
-/// Opens the file. Nothing is decrypted before its authentication code is found right.
+/// Opens the file. Nothing is decrypted before its authentication code is found right, and no key is derived before its cost
+/// is found within `limits`.
 pub fn open_container<'a>(file: &'a [u8], secret: &Secret, limits: &Limits) -> Result<Opened<'a>, Error>
-    ensures { (it : _) → result ≡ Ok it → specs.Holds file.now secret.now it.header it.content }
+    ensures { (it : _) → result ≡ Ok it → specs.Holds file.now secret.now limits.now it.header it.content }
 {
     let damaged = Error::Damaged(Place::Header);
     let (header, head, after) = read_header(file)?;

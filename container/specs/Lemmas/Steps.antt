@@ -1,6 +1,6 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌
 from Rattle.container.specs use
-    IsEnded, IsSealed, NoneIsLast, Selects, StartsWithText, block, block_code, last, sized, values_of, written_fields, written_items
+    IsEnded, IsSealed, NoneIsLast, Selects, block, block_code, last, sized, values_of, written_fields, written_items
 from Rattle.container.types use dictionary-Item as Item, fields-Field as Field
 from native.List use drop, length, length-append, take, take-append-drop
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌

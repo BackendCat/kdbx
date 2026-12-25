@@ -42,7 +42,7 @@ pub fn transformed(derivation: &Derivation, composite: &[u8; 32]) -> [u8; 32]
 {
     match *derivation {
         Derivation::Aes { seed, rounds } => sha256(&aes256_repeated(seed, composite, rounds)),
-        Derivation::Argon2 { kind, salt, cost } => {
+        Derivation::Argon2 { kind, salt, cost, .. } => {
             let inputs = Inputs { password: composite, salt, secret: &[], associated: &[] };
             let hash = argon2(kind, inputs, cost, 32);
             let mut key = [0; 32];
