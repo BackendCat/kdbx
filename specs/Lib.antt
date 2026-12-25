@@ -1,0 +1,134 @@
+-- What the content of a KeePass file is, and what its document says. A reader has to trust this file, and `container/specs`,
+-- which says what a file is.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
+from Rattle.chacha20.specs use chacha20
+from Rattle.container.specs use IsEnded, values_of, written_fields
+from Rattle.container.types use fields-Field as Field
+from Rattle.encoding.specs use to_base64
+from Rattle.kdbx.types use content-Content as Content, events-Event as Event, events-Value as Value
+from Rattle.sha512.specs use sha512
+from Rattle.xml.specs use AllIn, AreFormed, Means, Nested, written_all
+from Rattle.xml.types use cuts-Class as Class, pieces-Attribute as Attribute, pieces-Piece as Piece, pieces-Tag as Tag
+from native.List use drop, length, take
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- What each function may do besides computing: also to be read and trusted.
+pub mod Allows
+-- Theorems about the definitions below. AnTT checks them, so a reader can skip their proofs.
+pub mod Lemmas
+
+-- `text` is these fields and this document, and nothing else is in it. Each piece is well formed, and the tags match.
+abbrev pub IsContent : (text : List ℕ) → Content → Type 0
+IsContent text it =
+    (text ≡ written_fields it.fields ++ written_all it.pieces)
+    × IsEnded it.fields
+    × AreFormed it.pieces
+    × Nested false [] it.pieces
+
+-- ---- Attributes
+
+-- `values` are those of all attributes with this name.
+pub data Selects (name : List ℕ) : (attributes : List Attribute) (values : List (List ℕ)) → Type 0 where
+  none_left : Selects name [] []
+  this : (first : Attribute) (rest : List Attribute) (values : List (List ℕ))
+      → first.name.now ≡ name
+      → Selects name rest values
+      → Selects name (first ∷ rest) (first.value.now ∷ values)
+  other : (first : Attribute) (rest : List Attribute) (values : List (List ℕ))
+      → first.name.now ≢ name
+      → Selects name rest values
+      → Selects name (first ∷ rest) values
+
+abbrev pub held : {A : Type 0} (bytes_of : A → List ℕ) → Option A → List (List ℕ)
+held _ none = []
+held bytes_of (some value) = [ bytes_of value ]
+
+abbrev pub Protected : List ℕ
+Protected = [ 80, 114, 111, 116, 101, 99, 116, 101, 100 ]
+
+-- `Protected="True"`, and else no such attribute or `Protected="False"`.
+abbrev pub Says : List Attribute → (is_protected : Bool) → Type 0
+Says attributes true = Selects Protected attributes [ [ 84, 114, 117, 101 ] ]
+Says attributes false = Selects Protected attributes [] ⊎ Selects Protected attributes [ [ 70, 97, 108, 115, 101 ] ]
+
+-- ---- The document as events
+
+abbrev pub IsBlank : (text : List ℕ) → Type 0
+IsBlank text = AllIn Class.Space text
+
+-- Comments, instructions and blank text say nothing.
+abbrev pub IsPassed : Piece → Type 0
+IsPassed (Piece.Comment _) = Unit {0}
+IsPassed (Piece.Instruction _) = Unit {0}
+IsPassed (Piece.Text text) = IsBlank text.now
+IsPassed _ = ⊥
+
+abbrev pub Ends : Piece → Event → Type 0
+Ends (Piece.Close name _) (Event.End it) = it ≡ name
+Ends _ _ = ⊥
+
+-- A text or none, and the end tag.
+abbrev pub IsOnlyText : List Piece → (text : List ℕ) → Type 0
+IsOnlyText (Piece.Close _ _ ∷ []) text = text ≡ []
+IsOnlyText (Piece.Text it ∷ Piece.Close _ _ ∷ []) text = text ≡ it.now
+IsOnlyText _ _ = ⊥
+
+-- What an element with this start tag and this text holds. If it is protected, then its encrypted bytes are `own`, and
+-- `offset` bytes of other values are before them.
+abbrev pub HasValue : Tag → (offset : ℕ) (text : List ℕ) → Value → (own : List ℕ) → Type 0
+HasValue tag offset text (Value.Plain meant) own = Says tag.attributes false × Means text meant × (own ≡ [])
+HasValue tag offset text (Value.Protected start end) own =
+    Says tag.attributes true × (to_base64 own ≡ text) × (start ≡ offset) × (end ≡ offset + length own)
+
+-- `events` are what the pieces say, in their order, and `sealed` are the encrypted bytes of all protected values in theirs.
+pub data Reads : (offset : ℕ) → List Piece → List Event → (sealed : List ℕ) → Type 0 where
+  nothing : (offset : ℕ) → Reads offset [] [] []
+  passed : (offset : ℕ) (piece : Piece) (pieces : List Piece) (events : List Event) (sealed : List ℕ)
+      → IsPassed piece
+      → Reads offset pieces events sealed
+      → Reads offset (piece ∷ pieces) events sealed
+  start : (offset : ℕ) (tag : Tag) (pieces : List Piece) (events : List Event) (sealed : List ℕ)
+      → Says tag.attributes false
+      → Reads offset pieces events sealed
+      → Reads offset (Piece.Open tag ∷ pieces) (Event.Start tag.name ∷ events) sealed
+  finish : (offset : ℕ) (piece : Piece) (event : Event) (pieces : List Piece) (events : List Event) (sealed : List ℕ)
+      → Ends piece event
+      → Reads offset pieces events sealed
+      → Reads offset (piece ∷ pieces) (event ∷ events) sealed
+  empty_leaf : (offset : ℕ) (tag : Tag) (value : Value) (own : List ℕ)
+      (pieces : List Piece) (events : List Event) (sealed : List ℕ)
+      → HasValue tag offset [] value own
+      → Reads (offset + length own) pieces events sealed
+      → Reads offset (Piece.Empty tag ∷ pieces) (Event.Leaf (record { now = tag }) value ∷ events) (own ++ sealed)
+  leaf : (offset : ℕ) (tag : Tag) (front : List Piece) (text : List ℕ) (value : Value) (own : List ℕ)
+      (pieces : List Piece) (events : List Event) (sealed : List ℕ)
+      → IsOnlyText front text
+      → HasValue tag offset text value own
+      → Reads (offset + length own) pieces events sealed
+      → Reads offset (Piece.Open tag ∷ (front ++ pieces)) (Event.Leaf (record { now = tag }) value ∷ events) (own ++ sealed)
+
+-- What one step of a reader adds, whatever the rest says.
+abbrev pub Steps :
+    (offset : ℕ) (pieces rest : List Piece) (events_before events_after : List Event) (sealed_before sealed_after : List ℕ)
+    → Type 0
+Steps offset pieces rest events_before events_after sealed_before sealed_after =
+    (added : List Event) × ((own : List ℕ)
+      × (events_after ≡ events_before ++ added)
+      × (sealed_after ≡ sealed_before ++ own)
+      × ((events : List Event) (sealed : List ℕ)
+          → Reads (offset + length own) rest events sealed
+          → Reads offset pieces (added ++ events) (own ++ sealed)))
+
+-- ---- Protected values
+
+-- The fields name ChaCha20 (3) and a key. Its SHA-512 has the cipher's key and nonce. The stream goes on from value to value.
+abbrev pub AreOpened : List Field → (sealed values : List ℕ) → Type 0
+AreOpened fields sealed values =
+    (values_of 1 fields ≡ [ [ 3, 0, 0, 0 ] ])
+    × ((key : List ℕ) × (values_of 2 fields ≡ [ key ])
+        × (values ≡ chacha20 (take 32 (sha512 key)) (take 12 (drop 32 (sha512 key))) sealed))

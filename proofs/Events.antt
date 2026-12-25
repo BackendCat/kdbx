@@ -1,0 +1,187 @@
+-- The document as events.
+from RattleGenerated.Prelude use ThisTarget
+mod Events ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.chacha20.specs use chacha20
+from Rattle.container.specs use values_of
+from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.kdbx.crate.needs use
+    events-attribute-loop-it-preserved-goal, events-attribute-returns-goal, events-next-returns-goal,
+    events-next-returns-in-Some-goal, events-only_text-returns-goal, events-only_text-returns-in-Close-goal,
+    events-read_events-returns-goal, vault-protected_values-returns-goal
+from Rattle.kdbx.specs use
+    AreOpened, IsOnlyText, Reads, Says, Selects, Steps, empty_leaf, finish, held, leaf, none_left, nothing, other, passed, start,
+    this
+from Rattle.kdbx.specs.Lemmas.Steps use event_step, passed_step, shorter
+from Rattle.kdbx.types use events-Event as Event
+from Rattle.sha512.specs use sha512
+from Rattle.xml.types use pieces-Piece as Piece
+from RattleGenerated.Prelude use Ok
+from native.List use drop, drop-take, length, length-append, lengths, take
+from std.Bool use false
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌
+from std.Option use none, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub events-read_events-returns {𝓁} : events-read_events-returns-goal {𝓁}
+events-read_events-returns known it found =
+    let pieces = known.args.pieces.now in
+    let none_left : known.loop-rest.rest.now ≡ [] = grind (lengths, known.loop-rest-test.is, known.is_empty.ensures.value) in
+    let same : (known.loop-rest.events, known.loop-rest.sealed) ≡ it = grind only found in
+    let all : Reads 0 pieces (known.loop-rest.events ++ []) (known.loop-rest.sealed ++ []) =
+      known.loop-rest.invariant [] []
+        (subst (λ rest. Reads (length known.loop-rest.sealed) rest [] []) (sym none_left)
+          (nothing (length known.loop-rest.sealed))) in
+    subst (λ it. Reads 0 pieces it.0 it.1) ((λ i. (append-nil known.loop-rest.events i, append-nil known.loop-rest.sealed i)) ∙ same) all
+
+pub events-only_text-returns-in-Close {𝓁} : events-only_text-returns-in-Close-goal {𝓁}
+events-only_text-returns-in-Close known it found =
+    let (first, after) = known.in_ok-first.field-0 in
+    let close = Piece.Close known.in-Close.field-0 known.in-Close.field-1 in
+    let front : known.args.pieces.now ≡ first.now ∷ after.now = grind in
+    let same = some-injective _ _ found in
+    ([ close ], front ∙ (λ i. known.in-Close.is i ∷ (same i).1.now), ap (λ it. it.0.now) (sym same))
+
+pub events-only_text-returns {𝓁} : events-only_text-returns-goal {𝓁}
+events-only_text-returns known it found =
+    let (first, middle) = known.in_ok-first.field-0 in
+    let (second, after) = known.in_ok-second.field-0 in
+    elim known.after-match-second.branch [
+      | inl way ↦
+          let close = Piece.Close way.in-Close-second.field-0 way.in-Close-second.field-1 in
+          let one : known.args.pieces.now ≡ first.now ∷ middle.now = grind in
+          let two : middle.now ≡ second.now ∷ after.now = grind in
+          let same = some-injective _ _ (sym way.value-is ∙ found) in
+          ([ Piece.Text known.in-Text.field-0, close ],
+            one ∙ (λ i. known.in-Text.is i ∷ (two ∙ (λ j. way.in-Close-second.is j ∷ (same j).1.now)) i),
+            ap (λ it. it.0.now) (sym same))
+      | inr way ↦ absurd (grind only (way.value-is, found))
+    ]
+
+pub events-attribute-loop-it-preserved {𝓁} : events-attribute-loop-it-preserved-goal {𝓁}
+events-attribute-loop-it-preserved known values selected =
+    let name = known.args.name.now in
+    let all = known.args.tag.now.attributes in
+    let item = known.in-Some.field-0.now in
+    let left = known.borrow-next.new in
+    let front : known.loop-it.it-iterator ≡ item ∷ left = grind with_lists in
+    elim known.if-eq.branch [
+      | inl way ↦
+          let none_yet : known.loop-it.found ≡ none = grind only (way.is_some.ensures.value, way.if-is_some.is) in
+          let same : item.name.now ≡ name = grind with_elements in
+          subst (λ found. Selects name all (held (λ it. it.now) found ++ values)) (sym way.found-is)
+            (subst (λ found. Selects name all (held (λ it. it.now) found ++ item.value.now ∷ values)) none_yet
+              (known.loop-it.invariant (item.value.now ∷ values)
+                (subst (λ items. Selects name items (item.value.now ∷ values)) (sym front)
+                  (this item left values same selected))))
+      | inr way ↦
+          let apart : item.name.now ≢ name = grind with_elements in
+          subst (λ found. Selects name all (held (λ it. it.now) found ++ values)) (sym way.found-is)
+            (known.loop-it.invariant values
+              (subst (λ items. Selects name items values) (sym front) (other item left values apart selected)))
+    ]
+
+pub events-attribute-returns {𝓁} : events-attribute-returns-goal {𝓁}
+events-attribute-returns known value found =
+    let name = known.args.name.now in
+    let ended : known.loop-it.it-iterator ≡ [] = grind with_lists in
+    let same : known.loop-it.found ≡ value = grind only found in
+    subst (Selects name known.args.tag.now.attributes)
+      (append-nil (held (λ it. it.now) known.loop-it.found) ∙ ap (held (λ it. it.now)) same)
+      (known.loop-it.invariant [] (subst (λ items. Selects name items []) (sym ended) none_left))
+
+pub vault-protected_values-returns {𝓁} : vault-protected_values-returns-goal {𝓁}
+vault-protected_values-returns known values found =
+    let fields = known.args.content.now.fields in
+    let key = known.in_ok-only-2.field-0.now in
+    let hash = known.sha512-hash.result in
+    let is_stream : known.in_ok-only.field-0.now ≡ [ 3, 0, 0, 0 ] = grind with_elements in
+    let is_fields : known.deref.result.now ≡ fields = grind with_elements in
+    let is_fields_too : known.deref-2.result.now ≡ fields = grind with_elements in
+    let one : values_of 1 fields ≡ [ [ 3, 0, 0, 0 ] ] =
+      sym (ap (values_of 1) is_fields) ∙ known.only.ensures.value known.in_ok-only.field-0 known.in_ok-only.is
+      ∙ ap (λ it. [ it ]) is_stream in
+    let two : values_of 2 fields ≡ [ key ] =
+      sym (ap (values_of 2) is_fields_too) ∙ known.only-2.ensures.value known.in_ok-only-2.field-0 known.in_ok-only-2.is in
+    let is_key : known.borrow-copy_from_slice.new ≡ take 32 (sha512 key) =
+      known.copy_from_slice.ensures.value ∙ known.index.ensures.value ∙ ap (take 32) known.sha512-hash.ensures.value in
+    let is_nonce : known.borrow-copy_from_slice-2.new ≡ take 12 (drop 32 (sha512 key)) =
+      known.copy_from_slice-2.ensures.value ∙ known.index-2.ensures.value ∙ drop-take 32 44 hash
+      ∙ ap (λ it. take 12 (drop 32 it)) known.sha512-hash.ensures.value in
+    (one, (key, two, sym (grind only found) ∙ known.chacha20.ensures.value ∙ (λ i. chacha20 (is_key i) (is_nonce i) known.args.sealed.now)))
+
+pub events-next-returns-in-Some {𝓁} : events-next-returns-in-Some-goal {𝓁}
+events-next-returns-in-Some known rest found =
+    let pieces = known.args.pieces.now in
+    let offset = length known.args.sealed.old in
+    let tag = known.in-Open.field-0 in
+    let (text, behind) = known.in-Some.field-0 in
+    let value = known.in_ok-value-2.field-0 in
+    let (own, sealed_is, has) = known.value-value-in-Some.ensures.value value known.in_ok-value-2.is in
+    let (front, after_is, only) = known.only_text.ensures.value known.in-Some.field-0 known.in-Some.is in
+    let same : behind ≡ rest = grind only found in
+    let whole : pieces ≡ Piece.Open tag ∷ (front ++ rest.now) =
+      drop_next pieces 0 known.element-pieces.is
+      ∙ (λ i. known.in-Open.is i ∷ (sym known.index-after.ensures.value ∙ after_is ∙ ap (λ it. front ++ it.now) same) i) in
+    let short : length rest.now < length pieces = omega (ap length whole, length-append front rest.now) in
+    (short, ([ Event.Leaf (record { now = tag }) value ], (own, known.push-in-Some.ensures.value, sealed_is,
+      λ events sealed reads.
+        subst (λ it. Reads offset it (Event.Leaf (record { now = tag }) value ∷ events) (own ++ sealed)) (sym whole)
+          (leaf offset tag front text.now value own rest.now events sealed only has reads))))
+
+pub events-next-returns {𝓁} : events-next-returns-goal {𝓁}
+events-next-returns known rest found =
+    let pieces = known.args.pieces.now in
+    let after = known.index-after.result.now in
+    let offset = length known.args.sealed.old in
+    let start_is : pieces ≡ known.element-pieces.value ∷ after =
+      drop_next pieces 0 known.element-pieces.is ∙ ap (λ it. known.element-pieces.value ∷ it) (sym known.index-after.ensures.value) in
+    elim known.match-pieces.branch [
+      | inl way ↦
+          let same : known.index-after.result ≡ rest = grind only (way.value-is, found) in
+          passed_step offset pieces rest.now known.args.events.old known.args.events.new known.args.sealed.old known.args.sealed.new
+            (Piece.Comment way.in-Comment.field-0) (start_is ∙ λ i. way.in-Comment.is i ∷ (same i).now) tt way.end-events way.end-sealed
+      | inr (inl way) ↦
+          let same : known.index-after.result ≡ rest = grind only (way.value-is, found) in
+          passed_step offset pieces rest.now known.args.events.old known.args.events.new known.args.sealed.old known.args.sealed.new
+            (Piece.Instruction way.in-Instruction.field-0) (start_is ∙ λ i. way.in-Instruction.is i ∷ (same i).now) tt
+            way.end-events way.end-sealed
+      | inr (inr (inl way)) ↦ absurd (grind only (way.value-is, found))
+      | inr (inr (inr (inl way))) ↦
+          elim way.if-is_blank.branch [
+            | inl here ↦
+                let same : known.index-after.result ≡ rest = grind only (here.value-is, way.value-is, found) in
+                passed_step offset pieces rest.now known.args.events.old known.args.events.new known.args.sealed.old
+                  known.args.sealed.new (Piece.Text way.in-Text.field-0) (start_is ∙ λ i. way.in-Text.is i ∷ (same i).now)
+                  (way.is_blank.ensures.value here.if-is_blank.is) way.end-events way.end-sealed
+            | inr here ↦ absurd (grind only (here.value-is, way.value-is, found))
+          ]
+      | inr (inr (inr (inr (inl way)))) ↦
+          let same : known.index-after.result ≡ rest = grind only (way.value-is, found) in
+          let close = Piece.Close way.in-Close.field-0 way.in-Close.field-1 in
+          event_step offset pieces rest.now known.args.events.old known.args.events.new known.args.sealed.old known.args.sealed.new
+            close (Event.End way.in-Close.field-0) (start_is ∙ λ i. way.in-Close.is i ∷ (same i).now) way.push.ensures.value
+            way.end-sealed (λ events sealed. finish offset close (Event.End way.in-Close.field-0) rest.now events sealed refl)
+      | inr (inr (inr (inr (inr (inl way))))) ↦
+          let same : known.index-after.result ≡ rest = grind only (way.value-is, found) in
+          let tag = way.in-Empty.field-0 in
+          let value = way.in_ok-value.field-0 in
+          let (own, sealed_is, has) = way.value-value.ensures.value value way.in_ok-value.is in
+          let whole : pieces ≡ Piece.Empty tag ∷ rest.now = start_is ∙ λ i. way.in-Empty.is i ∷ (same i).now in
+          (shorter pieces rest.now (Piece.Empty tag) whole,
+            ([ Event.Leaf (record { now = tag }) value ], (own, way.push-in-Empty.ensures.value, sealed_is,
+              λ events sealed reads.
+                subst (λ it. Reads offset it (Event.Leaf (record { now = tag }) value ∷ events) (own ++ sealed)) (sym whole)
+                  (empty_leaf offset tag value own rest.now events sealed has reads))))
+      | inr (inr (inr (inr (inr (inr way))))) ↦
+          let same : known.index-after.result ≡ rest = grind only (way.value-is, found) in
+          let tag = way.in-Open.field-0 in
+          let says : Says tag.attributes false =
+            way.is_protected.ensures.value false (way.in_ok-is_protected.is ∙ ap Ok way.if-is_protected.is) in
+          event_step offset pieces rest.now known.args.events.old known.args.events.new known.args.sealed.old known.args.sealed.new
+            (Piece.Open tag) (Event.Start tag.name) (start_is ∙ λ i. way.in-Open.is i ∷ (same i).now)
+            way.push-in-Open.ensures.value way.end-sealed
+            (λ events sealed. start offset tag rest.now events sealed says)
+    ]

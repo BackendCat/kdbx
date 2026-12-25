@@ -1,0 +1,16 @@
+//! Reads KeePass files, KDBX 4.0 and 4.1, and keeps everything that is in them.
+//!
+//! `open` checks and decrypts a file. `read_content` takes its content apart into fields and the pieces of its document, and
+//! these are the content, byte for byte. `read_vault` is a view of them: groups, entries and attachments, without what it
+//! does not know.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod content;
+mod events;
+mod vault;
+
+pub use container::{Error, Excess, Feature, Field, Header, Limits, Opened, Place, Secret, open_container as open};
+pub use content::{Content, read_content};
+pub use vault::{Attachment, Entry, EntryField, Group, Vault, read_vault};

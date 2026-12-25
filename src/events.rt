@@ -1,0 +1,152 @@
+//! The document as a list of elements that start and end, and of elements that hold a text and nothing else.
+
+use container::{Error, Feature, Place};
+use encoding::from_base64;
+use xml::{Piece, Tag, meaning};
+
+#[derive(Drop)]
+pub enum Event<'a> {
+    Start(&'a [u8]),
+    End(&'a [u8]),
+    Leaf(&'a Tag<'a>, Value),
+}
+
+#[derive(Drop)]
+pub enum Value {
+    Plain(Vec<u8>),
+    /// Where the value is among all protected values, put together in the order of the document.
+    Protected { start: usize, end: usize },
+}
+
+/// The events, and the encrypted bytes of all protected values, one behind the other.
+pub fn read_events<'a>(pieces: &'a [Piece<'a>]) -> Result<(Vec<Event<'a>>, Vec<u8>), Error>
+    ensures { (it : _) → result ≡ Ok it → specs.Reads 0 pieces.now it.0 it.1 }
+{
+    let mut events = Vec::new();
+    let mut sealed = Vec::new();
+    let mut rest = pieces;
+    while !rest.is_empty() {
+        rest = next(rest, &mut events, &mut sealed)?;
+    }
+    Ok((events, sealed))
+}
+
+/// Adds what the front of `pieces` is, and gives what is behind that front.
+fn next<'a>(pieces: &'a [Piece<'a>], events: &mut Vec<Event<'a>>, sealed: &mut Vec<u8>) -> Result<&'a [Piece<'a>], Error>
+    requires { 0 < length pieces.now }
+    ensures {
+        (rest : _) → result ≡ Ok rest
+            → (length rest.now < length pieces.now)
+                × specs.Steps (length sealed.old) pieces.now rest.now events.old events.new sealed.old sealed.new
+    }
+{
+    let after = &pieces[1..];
+    match &pieces[0] {
+        Piece::Comment(_) => Ok(after),
+        Piece::Instruction(_) => Ok(after),
+        Piece::Raw(_) => Err(Error::Unsupported(Feature::MixedText)),
+        Piece::Text(text) => if is_blank(text) { Ok(after) } else { Err(Error::Unsupported(Feature::MixedText)) },
+        Piece::Close(name, _) => {
+            events.push(Event::End(name));
+            Ok(after)
+        }
+        Piece::Empty(tag) => {
+            let value = value(tag, &[], sealed)?;
+            events.push(Event::Leaf(tag, value));
+            Ok(after)
+        }
+        Piece::Open(tag) => {
+            if let Some((text, behind)) = only_text(after) {
+                let value = value(tag, text, sealed)?;
+                events.push(Event::Leaf(tag, value));
+                return Ok(behind);
+            }
+            if is_protected(tag)? {
+                return Err(Error::Damaged(Place::Protected));
+            }
+            events.push(Event::Start(tag.name));
+            Ok(after)
+        }
+    }
+}
+
+/// The text up to the end tag, if there are no elements before it, and what is behind the end tag.
+fn only_text<'a>(pieces: &'a [Piece<'a>]) -> Option<(&'a [u8], &'a [Piece<'a>])>
+    ensures {
+        (it : _) → result ≡ Some it
+            → (front : _) × (pieces.now ≡ front ++ it.1.now) × specs.IsOnlyText front it.0.now
+    }
+{
+    let (first, after) = pieces.split_first()?;
+    if let Piece::Close(_, _) = first {
+        return Some((&[], after));
+    }
+    let Piece::Text(text) = first else { return None };
+    let (second, after) = after.split_first()?;
+    if let Piece::Close(_, _) = second { Some((text, after)) } else { None }
+}
+
+/// What an element with this start tag holds. An encrypted value is added to `sealed`.
+fn value(tag: &Tag<'_>, text: &[u8], sealed: &mut Vec<u8>) -> Result<Value, Error>
+    ensures {
+        (it : _) → result ≡ Ok it
+            → (own : List ℕ) × (sealed.new ≡ sealed.old ++ own)
+                × specs.HasValue tag.now (length sealed.old) text.now it own
+    }
+{
+    if !is_protected(tag)? {
+        return match meaning(text) {
+            Some(meant) => Ok(Value::Plain(meant)),
+            None => Err(Error::Damaged(Place::Document)),
+        };
+    }
+    let own = from_base64(text).ok_or(Error::Damaged(Place::Protected))?;
+    let start = sealed.len();
+    sealed.extend_from_slice(&own);
+    Ok(Value::Protected { start, end: sealed.len() })
+}
+
+/// Whether the tag says `Protected="True"`. An error if it says neither that nor `Protected="False"`, or says it twice.
+fn is_protected(tag: &Tag<'_>) -> Result<bool, Error>
+    ensures { (it : _) → result ≡ Ok it → specs.Says tag.now.attributes it }
+{
+    match attribute(tag, b"Protected")? {
+        None => Ok(false),
+        Some(value) => {
+            if value == b"True" {
+                return Ok(true);
+            }
+            if value == b"False" { Ok(false) } else { Err(Error::Damaged(Place::Protected)) }
+        }
+    }
+}
+
+/// The value of the only attribute of this name. An error if there are more.
+pub fn attribute<'a>(tag: &Tag<'a>, name: &[u8]) -> Result<Option<&'a [u8]>, Error>
+    ensures {
+        (value : _) → result ≡ Ok value
+            → specs.Selects name.now tag.now.attributes (specs.held (λ it. it.now) value)
+    }
+{
+    let mut found = None;
+    for &it in &tag.attributes {
+        if it.name == name {
+            if found.is_some() {
+                return Err(Error::Damaged(Place::Document));
+            }
+            found = Some(it.value);
+        }
+    }
+    Ok(found)
+}
+
+fn is_blank(text: &[u8]) -> bool
+    ensures { result ≡ true → specs.IsBlank text.now }
+{
+    for &byte in text {
+        if !matches!(byte, b' ' | b'\n' | b'\r' | b'\t') {
+            return false;
+        }
+    }
+    true
+}

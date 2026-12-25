@@ -1,0 +1,28 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from Rattle.kdbx.crate.given use events-attribute-given, events-is_blank-given, events-read_events-given
+from Rattle.kdbx.specs use IsBlank, Reads, Selects, held
+from Rattle.kdbx.types use events-Event as Event
+from native.List use length
+from std.List use List, ◌++◌
+
+abbrev pub events-read_events {𝓁} : events-read_events-given {𝓁, _}
+events-read_events = record {
+  loop-rest = λ now. (events : List Event) (sealed : List ℕ)
+      → Reads (length now.sealed) now.rest.now events sealed
+      → Reads 0 now.pieces.now (now.events ++ events) (now.sealed ++ sealed);
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub events-attribute {𝓁} : events-attribute-given {𝓁, _}
+events-attribute = record {
+  loop-it = λ now. (values : List (List ℕ))
+      → Selects now.name.now now.it-iterator values
+      → Selects now.name.now now.tag.now.attributes (held (λ it. it.now) now.found ++ values);
+}
+
+abbrev pub events-is_blank {𝓁} : events-is_blank-given {𝓁, _}
+events-is_blank = record {
+  loop-byte = λ now. IsBlank now.byte-iterator → IsBlank now.text.now;
+}
