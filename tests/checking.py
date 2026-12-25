@@ -1,11 +1,14 @@
 """What the test scripts share: the folder that they write into, the two programs, the counts, and how others read a file."""
 
+import array
 import atexit
+import fcntl
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import termios
 from pathlib import Path
 
 from lxml import etree
@@ -47,6 +50,13 @@ def run(*arguments, typed=b"", timeout=600):
     done = subprocess.run([str(argument) for argument in arguments], input=typed, capture_output=True, env=ENVIRONMENT,
                           cwd=WORK, timeout=timeout)
     return done.returncode, done.stdout.decode(), done.stderr.decode()
+
+
+def wait_until_it_has_read(pipe):
+    """Until all of its input so far is taken. The program has read the file before that."""
+    left = array.array("i", [1])
+    while left[0]:
+        fcntl.ioctl(pipe, termios.FIONREAD, left)
 
 
 def saved_by_keepassxc(*arguments, typed):

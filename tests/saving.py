@@ -11,11 +11,12 @@ import resource
 import shutil
 import signal
 import stat
+import struct
 import subprocess
 import time
 
 import tracing
-from checking import BUILT, ENVIRONMENT, WORK, check, dump, report, run, skip
+from checking import BUILT, ENVIRONMENT, WORK, check, dump, report, run, skip, wait_until_it_has_read
 from sealing import Stream, content, seal
 from trees import complete
 
@@ -29,7 +30,12 @@ EXCHANGE = 2  # `RENAME_EXCHANGE`
 TYPED = b"pass\nsecret of it\n"
 
 BACKUP_NAME = re.escape(FILE.name) + r"\.20\d{6}-\d{6}(-\d+)?\.bak"
-CHANGED = re.escape(f". The file as it was: {FOLDER}/") + BACKUP_NAME + "\n"
+HIDDEN_NAME = re.escape(f".{FILE.name}.saving-") + "[0-9a-f]{32}"
+
+
+def says(what, output):
+    """Whether the output has what was done to which entry, and the name of the old file."""
+    return bool(re.fullmatch(re.escape(f"{what}\nthe file as it was: {FOLDER}/") + BACKUP_NAME + "\n", output))
 
 
 def fresh_folder():
@@ -74,7 +80,7 @@ def shown(*arguments):
 def commands():
     fresh_folder()
     status, output, error = program(*ADD)
-    check("add", (status, bool(re.fullmatch("the entry was added" + CHANGED, output)), error), (0, True, ""))
+    check("add", (status, says("the entry was added: New one", output), error), (0, True, ""))
     check("the added entry", shown(FILE, "New one"),
           ["New one", "  Title: New one", "  UserName: me", "  URL: https://x.example", "  Password: secret of it", "  Notes: "])
     check("the backup is the old file", backups() == [OLD], True)
@@ -82,7 +88,7 @@ def commands():
 
     before = FILE.read_bytes()
     status, output, error = program("edit", "--title", "Newer", "--password", FILE, "New one", typed=b"pass\nanother\n")
-    check("edit", (status, bool(re.fullmatch("the entry was changed" + CHANGED, output)), error), (0, True, ""))
+    check("edit", (status, says("the entry was changed: New one", output), error), (0, True, ""))
     check("the edited entry", shown("--history", FILE, "Newer"), [
         "Newer", "  Title: Newer", "  UserName: me", "  URL: https://x.example", "  Password: another", "  Notes: ",
         "earlier version 1", "  Title: New one", "  UserName: me", "  URL: https://x.example", "  Password: secret of it", "  Notes: "])
@@ -90,15 +96,18 @@ def commands():
 
     for again in (["edit", "--title", "Newer", FILE, "Newer"], ["edit", "--password", FILE, "Newer"], ["edit", "--user-name", "me", FILE, "Newer"]):
         before = {path.name: path.lstat().st_mtime_ns for path in FOLDER.iterdir()}
-        check(f"nothing new: {again[1]}", program(*again, typed=b"pass\nanother\n"), (0, "already so, so nothing was written\n", ""))
+        check(f"nothing new: {again[1]}", program(*again, typed=b"pass\nanother\n"), (0, "already so, so nothing was written: Newer\n", ""))
         check(f"nothing new: {again[1]}: nothing is written", {path.name: path.lstat().st_mtime_ns for path in FOLDER.iterdir()}, before)
 
-    check("in a group", program("add", "--group", "Работа/Deep", "--generate", "--length", "33", FILE, "Deeper", typed=b"pass\n")[0], 0)
+    status, output, _ = program("add", "--group", "Работа/Deep", "--generate", "--length", "33", FILE, "Deep\ter", typed=b"pass\n")
+    check("in a group", (status, says(r"the entry was added: Работа/Deep/Deep\u{9}er", output)), (0, True))
+    status, output, _ = program("edit", "--title", "Deeper", "--number", "6", FILE, r"Deep\u{9}er", typed=b"pass\n")
+    check("a number and its title", (status, says(r"the entry was changed: Работа/Deep/Deep\u{9}er", output)), (0, True))
     fields = "\n".join(shown(FILE, "Работа/Deep/Deeper"))
     check("a password drawn at random", bool(re.search(r"^  Password: [\w-]{33}$", fields, re.ASCII | re.MULTILINE)), True)
     check("a number", program("edit", "--url", "", "--number", "2", FILE, typed=b"pass\n")[0], 0)
     status, output, error = program("remove", FILE, "Почта", typed=b"pass\n")
-    check("remove", (status, bool(re.fullmatch("the entry was moved to the recycle bin" + CHANGED, output)), error), (0, True, ""))
+    check("remove", (status, says("the entry was moved to the recycle bin: Почта", output), error), (0, True, ""))
     listed = program("list", FILE, typed=b"pass\n")[1].splitlines()
     check("the list afterwards", [line[3:] for line in listed],
           ["Bank", "Newer", "Работа/Server", "Работа/Deep/Deep one", "Работа/Deep/Deeper", "Recycle Bin/Old one", "Recycle Bin/Почта"])
@@ -114,6 +123,10 @@ def commands():
     refused("a character in a password", ["add", FILE, "x"], "a character that the file can't hold", typed=b"pass\na\x07\n")
     refused("a wrong password", ["add", FILE, "x"], "is wrong", typed=b"other\nx\n", status=3)
     refused("no new password", ["add", FILE, "x"], "the new password can't be read", typed=b"pass\n")
+    for end in (b"\n", b"\r\n"):
+        refused("an empty new password", ["add", FILE, "x"], "the new password is empty", typed=b"pass\n" + end)
+        refused("an empty password for an entry", ["edit", "--password", FILE, "Bank"], "the new password is empty", typed=b"pass\n" + end)
+    refused("a number that is another entry", ["remove", "--number", "1", FILE, "Newer"], "the entry with the number 1 is another one: Bank", status=1)
 
 
 def generating():
@@ -132,16 +145,20 @@ def generating():
 def who_else():
     fresh_folder()
     LOCK.write_bytes(b"")
-    refused("KeePassXC has it open", ADD, "KeePassXC has this file open")
+    refused("KeePassXC has it open", ADD, "KeePassXC or KeePass has this file open")
     LOCK.unlink()
     LOCK.symlink_to("nothing")
-    refused("a lock that is a link", ADD, "KeePassXC has this file open")
+    refused("a lock that is a link", ADD, "KeePassXC or KeePass has this file open")
     LOCK.unlink()
+    lock_of_keepass = FOLDER / (FILE.name + ".lock")
+    lock_of_keepass.write_bytes(b"")
+    refused("KeePass has it open", ADD, f"{lock_of_keepass} is there")
+    lock_of_keepass.unlink()
 
     # It waits for the second line of its input, and meanwhile somebody else writes the file.
     for name, meanwhile, message in [
         ("changed meanwhile", lambda: FILE.write_bytes(OLD + b"x"), "meanwhile, so it was left as it is"),
-        ("opened meanwhile", lambda: LOCK.write_bytes(b""), "KeePassXC has this file open"),
+        ("opened meanwhile", lambda: LOCK.write_bytes(b""), "KeePassXC or KeePass has this file open"),
         ("gone meanwhile", FILE.unlink, "No such file"),
     ]:
         fresh_folder()
@@ -149,7 +166,7 @@ def who_else():
                               env=ENVIRONMENT) as process:
             process.stdin.write(b"pass\n")
             process.stdin.flush()
-            wait_until_it_reads(process.pid)
+            wait_until_it_has_read(process.stdin)
             meanwhile()
             left = names()
             output, error = process.communicate(b"new\n", timeout=60)
@@ -161,14 +178,6 @@ def who_else():
     fcntl.flock(folder, fcntl.LOCK_EX)
     refused("another save at the same time", ADD, "this folder is locked")
     os.close(folder)
-
-
-def wait_until_it_reads(process):
-    """Until the process waits for its input. It has read the file by then."""
-    while True:
-        call = open(f"/proc/{process}/syscall").read().split()
-        if call[0] == "0" and call[1] == "0x0":
-            return
 
 
 def kinds_of_files():
@@ -187,7 +196,7 @@ def kinds_of_files():
     check("the link stays, and its file is changed", (link.is_symlink(), backups() == [OLD], others()), (True, True, []))
     lock = WORK / ".link.kdbx.lock"
     lock.touch()
-    refused("a lock beside the link", ["add", link, "x"], "KeePassXC has this file open")
+    refused("a lock beside the link", ["add", link, "x"], "KeePassXC or KeePass has this file open")
     lock.unlink()
 
     fresh_folder()
@@ -199,6 +208,144 @@ def kinds_of_files():
     if os.getuid():
         refused("a folder that can't be written", ADD, "Permission denied")
     FOLDER.chmod(0o700)
+
+
+ACCESS, FOR_NEW_FILES = "system.posix_acl_access", "system.posix_acl_default"
+NOBODY = 65534
+
+
+def access_list(own, group, others, *named, most=7):
+    """As Linux keeps it. `named` are other users and what they may do, and `most` is the mask."""
+    none = 2**32 - 1
+    entries = [(1, own, none), *((2, may, user) for user, may in named), (4, group, none), (16, most, none), (32, others, none)]
+    return struct.pack("<I", 2) + b"".join(struct.pack("<HHI", *entry) for entry in entries)
+
+
+def list_of(path):
+    try:
+        return os.getxattr(path, ACCESS)
+    except OSError as error:
+        if error.errno not in (errno.ENODATA, errno.EOPNOTSUPP):
+            raise
+
+
+def may(path):
+    """What the group, others and each named user may do."""
+    mode, own_list = path.stat().st_mode, list_of(path)
+    if own_list is None:
+        return {"group": mode >> 3 & 7, "others": mode & 7}
+    entries = list(struct.iter_unpack("<HHI", own_list[4:]))
+    [most] = [may for kind, may, _ in entries if kind == 16]
+    of = {4: "group", 32: "others"}
+    return {of.get(kind, user): may if kind == 32 else may & most for kind, may, user in entries if kind in (2, 4, 32)}
+
+
+def lets_in(new, old):
+    """Who may do more with the new file than with the old one."""
+    return [who for who in {**new, **old} if new.get(who, new["others"]) & ~old.get(who, old["others"])]
+
+
+def rights():
+    """The new file and the backup have the rights that the file had, and nobody has more at any moment."""
+    named = access_list(6, 0, 0, (NOBODY, 6), most=6)
+    but_nobody = access_list(6, 4, 4, (NOBODY, 0))
+    others = (NOBODY - 1, 7)
+    fresh_folder()
+    try:
+        os.setxattr(FILE, ACCESS, named)
+    except OSError as error:
+        return skip("access lists", f"{FOLDER} is on a file system without them: {error}")
+    for name, own_list, mode in [("a user more", named, None), ("a user less", but_nobody, None), ("no list", None, 0o660), ("private", None, 0o600)]:
+        for for_new in (None, access_list(7, 7, 7, others)):
+            fresh_folder()
+            if for_new:
+                os.setxattr(FOLDER, FOR_NEW_FILES, for_new)
+            if own_list:
+                os.setxattr(FILE, ACCESS, own_list)
+            else:
+                FILE.chmod(mode)
+            before = list_of(FILE), FILE.stat().st_mode
+            allowed, more = may(FILE), []
+
+            def visit(_, call, __):
+                for made in FOLDER.iterdir():
+                    if lets_in(may(made), allowed):
+                        more.append((call, made.name, may(made)))
+
+            name_here = f"{name}, {'a list for new files' if for_new else 'none for new files'}"
+            check(f"{name_here}: saved", tracing.trace([PROGRAM, *ADD], TYPED, WORK, visit), 0)
+            check(f"{name_here}: nobody more at any moment", more, [])
+            check(f"{name_here}: both files", [(list_of(path), path.stat().st_mode) for path in FOLDER.iterdir()], [before, before])
+
+    for call in ("fgetxattr", "fsetxattr", "fchmod"):
+        for error in (errno.EIO, errno.EPERM, errno.EOPNOTSUPP):
+            if (call, error) == ("fgetxattr", errno.EOPNOTSUPP):
+                continue
+            fresh_folder()
+            os.setxattr(FILE, ACCESS, named)
+            status = tracing.trace([PROGRAM, *ADD], TYPED, WORK, lambda _, it, __: error if it == call else None)
+            check(f"{errno.errorcode[error]} of {call}: nothing changed", (status, names(), FILE.read_bytes() == OLD, list_of(FILE) == named),
+                  (2, [FILE.name], True, True))
+    fresh_folder()
+    without = lambda _, call, __: errno.EOPNOTSUPP if call in ("fgetxattr", "fremovexattr") else None
+    check("a file system without lists", (tracing.trace([PROGRAM, *ADD], TYPED, WORK, without), backups() == [OLD]), (0, True))
+
+    def closed_meanwhile(_, call, __):
+        if call == "fsync":
+            FILE.chmod(0o600)
+
+    fresh_folder()
+    FILE.chmod(0o640)
+    status = tracing.trace([PROGRAM, *ADD], TYPED, WORK, closed_meanwhile)
+    check("closed to the group meanwhile", (status, names(), FILE.read_bytes() == OLD, "others may do another thing" in (WORK / "error").read_text()),
+          (2, [FILE.name], True, True))
+
+
+def group():
+    """The group stays, or the save is refused."""
+    mine = [it for it in os.getgroups() if it != os.getgid()]
+    if not mine:
+        return skip("a file of another group", "this user is in one group only")
+    fresh_folder()
+    os.chown(FILE, -1, mine[0])
+    FILE.chmod(0o660)
+    status = tracing.trace([PROGRAM, *ADD], TYPED, WORK, lambda _, call, __: errno.EPERM if call == "fchown" else None)
+    check("a group that can't be given", (status, names(), FILE.read_bytes() == OLD), (2, [FILE.name], True))
+    check("a file of another group", program(*ADD)[0], 0)
+    check("the group stays", [(path.stat().st_gid, stat.S_IMODE(path.stat().st_mode)) for path in FOLDER.iterdir()], [(mine[0], 0o660)] * 2)
+
+
+def left_over():
+    """A save names the hidden files that earlier ones left, and nothing else."""
+    fresh_folder()
+    status = tracing.trace([PROGRAM, *ADD], TYPED, WORK, lambda _, call, __: tracing.KILL if call == "renameat2" else None)
+    [left] = others()
+    check("a save that was cut short", (status, bool(re.fullmatch(HIDDEN_NAME, left))), (None, True))
+    for other in (f"{left}0", left[:-1], left[1:], left.replace("my", "your"), left[:-1] + "x"):
+        (FOLDER / other).write_bytes(b"")
+    before = others()
+    status, output, error = program(*ADD)
+    check("the next save names it", (status, says("the entry was added: New one", output), error),
+          (0, True, f"note: an earlier save was cut short and left {FOLDER}/{left}. `--help` says what to do with it\n"))
+    check("and leaves it there", others(), before)
+    check("a look does not name it", program("list", FILE, typed=b"pass\n")[2], "")
+
+
+def order_for_the_disk():
+    """The new file is on the disk before it gets the name, and the names are before the program says that it is done. Nobody can
+    see a power cut from here, but without this order one could lose both files."""
+    fresh_folder()
+    calls = []
+    tracing.trace([PROGRAM, *ADD], TYPED, WORK, lambda _, call, about: calls.append((call, about)))
+    kinds = [call for call, _ in calls]
+    folder = calls[kinds.index("flock")][1]
+    [first, second] = [place for place, call in enumerate(kinds) if call == "fsync"]
+    new = calls[first][1]
+    writes = [place for place, (call, about) in enumerate(calls) if call == "write" and about == new]
+    renames = [place for place, call in enumerate(kinds) if call == "renameat2"]
+    told = [place for place, (call, about) in enumerate(calls) if call == "write" and about == 1]
+    check("written, on the disk, two new names, on the disk, told", (writes and max(writes) < first, first < min(renames), len(renames),
+          max(renames) < second, calls[second][1] == folder, second < min(told)), (True, True, 2, True, True, True))
 
 
 def what_a_save_could_harm():
@@ -454,9 +601,12 @@ def every_call():
                     check(f"{name}: a whole file", dump(FILE), old_view if state == "old" else new_view)
                 if is_killed:
                     counts[state] += 1
-                    check(f"{name}: what is left", [it for it in others() if not re.fullmatch(r"\.my vault\.kdbx\.saving-[0-9a-f]{32}", it)], [])
+                    check(f"{name}: what is left", [it for it in others() if not re.fullmatch(HIDDEN_NAME, it)], [])
                     if state != "none":
-                        check(f"{name}: a save afterwards", program(*ADD)[0], 0)
+                        left = others()
+                        status, _, told = program(*ADD)
+                        check(f"{name}: a save afterwards", status, 0)
+                        check(f"{name}: it names what is left", [it for it in left if it not in told], [])
                 else:
                     told = (WORK / "error").read_text()
                     check(f"{name}: what is left is named, {told!r}", [it for it in others() if it not in told], [])
@@ -474,6 +624,10 @@ commands()
 generating()
 who_else()
 kinds_of_files()
+rights()
+group()
+left_over()
+order_for_the_disk()
 what_a_save_could_harm()
 another_save_at_any_moment()
 writers_in_progress()

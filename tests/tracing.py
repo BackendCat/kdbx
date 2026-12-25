@@ -8,9 +8,10 @@ import signal
 TRACE_ME, GET_REGISTERS, SET_REGISTERS, GO_TO_CALL, SET_OPTIONS = 0, 12, 13, 24, 0x4200
 KILL_WITH_TRACER = 0x100000
 STOPS_OF_CALLS = 1
-RESULT, NUMBER, FLAGS = 10, 15, 9  # `rax`, `orig_rax` and `r8` in `struct user_regs_struct`
+RESULT, NUMBER, FIRST, FIFTH = 10, 15, 14, 9  # `rax`, `orig_rax`, `rdi` and `r8` in `struct user_regs_struct`
 CALLS = {1: "write", 3: "close", 74: "fsync", 82: "rename", 87: "unlink", 91: "fchmod", 257: "openat", 0: "read",
-         73: "flock", 264: "renameat", 316: "renameat2", 263: "unlinkat"}
+         73: "flock", 264: "renameat", 316: "renameat2", 263: "unlinkat", 93: "fchown",
+         157: "prctl", 190: "fsetxattr", 193: "fgetxattr", 199: "fremovexattr"}
 
 libc = ctypes.CDLL(None, use_errno=True)
 libc.ptrace.argtypes = [ctypes.c_long, ctypes.c_long, ctypes.c_void_p, ctypes.c_void_p]
@@ -44,8 +45,9 @@ KILL = -1
 
 def trace(arguments, typed, folder, visit):
     """Runs the program, and asks `visit` before each of its system calls: with how many came before, the name of the call and
-    its fifth argument, the flags of `renameat2`. After `None` the call is made, after an error it isn't and gives that error,
-    and after `KILL` the program is gone. Gives the status, or `None` for a program that was killed."""
+    what it is about, which is the flags of `renameat2`, and for others their first argument, often a file's number. After
+    `None` the call is made, after an error it isn't and gives that error, and after `KILL` the program is gone. Gives the
+    status, or `None` for a program that was killed."""
     process = start([str(argument) for argument in arguments], typed, folder)
     registers = (ctypes.c_ulonglong * 27)()
     count, enters, error = 0, True, None
@@ -62,7 +64,8 @@ def trace(arguments, typed, folder, visit):
             continue
         ptrace(GET_REGISTERS, process, None, registers)
         if enters:
-            error = visit(count, CALLS.get(registers[NUMBER], str(registers[NUMBER])), registers[FLAGS])
+            call = CALLS.get(registers[NUMBER], str(registers[NUMBER]))
+            error = visit(count, call, registers[FIFTH if call == "renameat2" else FIRST])
             count += 1
             if error == KILL:
                 os.kill(process, signal.SIGKILL)

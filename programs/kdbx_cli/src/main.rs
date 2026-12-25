@@ -4,6 +4,7 @@ mod arguments;
 mod listing;
 mod password;
 mod renaming;
+mod rights;
 mod saving;
 mod shown;
 mod words;
@@ -12,15 +13,19 @@ use arguments::{Call, NewPassword, Request, Selector, Task, USAGE, Values, reque
 use kdbx::{
     Document, EntryField, Error, Fresh, Limits, Secret, Vault, new_id, open, read_content, read_vault,
 };
-use listing::{Row, details, groups_at, has_text, is_label, is_printed_as, lines_of, rows};
+use listing::{Row, details, groups_at, has_text, is_label, is_printed_as, lines_of, named, path, printed_path, references, rows};
 use password::{generated, new_password, password};
 use saving::{Target, Trouble, shown_path};
 use std::env;
 use std::io::{self, BufWriter, Write};
+use std::os::linux;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::SystemTime;
 use words::in_words;
+
+/// Linux's number for the setting that says whether a crash of this process may leave a file of its memory.
+const SET_DUMPABLE: u32 = 4;
 
 const NOT_FOUND: u8 = 1;
 const NOT_DONE: u8 = 2;
@@ -56,6 +61,10 @@ impl From<Trouble> for Failure {
 }
 
 fn main() -> ExitCode {
+    // Before a password is in memory. It also keeps the user's other programs from reading that.
+    if linux::prctl_set_dumpable(SET_DUMPABLE, 0) != 0 {
+        note("the system doesn't let this program switch off core files, so a crash could write passwords to the disk");
+    }
     let result = match request(env::args_os().skip(1).collect()) {
         Some(Request::Help) => print(&[USAGE.to_string()]),
         Some(Request::Generate { length }) => generated(length).map_err(Failure::from).and_then(|it| print(&[text(&it)])),
@@ -102,7 +111,9 @@ fn look(task: &Task, file: &[u8], secret: &Secret) -> Result<(), Failure> {
         }
         Task::Show { entry, reveals, with_history } => {
             let row = the_row(&vault, rows, entry)?;
-            print(&details(&vault, row.index, *reveals, *with_history))
+            print(&details(&vault, row.index, *reveals, *with_history))?;
+            references(&vault, row.index, *with_history).iter().for_each(|line| note(line));
+            Ok(())
         }
         _ => print(&lines_of(&vault, &rows)),
     }
@@ -113,10 +124,12 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
     let opened = open(&target.old, secret, &Limits::USUAL)?;
     let content = read_content(&opened.content)?;
     let document = Document::from_content(&content)?;
+    // The document has its own copy, and both are large.
+    drop(content);
     let vault = document.view()?;
     let rows = rows(&vault);
 
-    let (changed, what) = match task {
+    let (changed, what, path) = match task {
         Task::Add { group, title, values } => {
             let group = match group {
                 Some(path) => the_group(&vault, path)?,
@@ -129,30 +142,41 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
                     fields.push(EntryField { name: name.to_vec(), value: Vec::new(), is_protected: document.protects(name)? });
                 }
             }
-            (document.add_entry(group, fields, &new()?, now()?)?, "the entry was added")
+            let path = path(&vault, group, &fields);
+            (document.add_entry(group, fields, &new()?, now()?)?, "the entry was added", path)
         }
         Task::Edit { entry, title, values } => {
             let row = the_row(&vault, rows, entry)?;
             let has = &vault.entries[row.index].fields;
+            let path = printed_path(&vault, &vault.entries[row.index]);
             let fields = new_fields(&document, has, title.as_ref(), values)?;
             if fields.iter().all(|field| is_there(has, field)) {
                 // Another version of the same would push an older one out of the history.
-                return print(&["already so, so nothing was written".to_string()]);
+                return print(&[format!("already so, so nothing was written: {path}")]);
             }
-            (document.set_fields(row.index, fields, &document.history_limits()?, now()?)?, "the entry was changed")
+            (document.set_fields(row.index, fields, &document.history_limits()?, now()?)?, "the entry was changed", path)
         }
         Task::Remove(entry) => {
             let row = the_row(&vault, rows, entry)?;
-            (document.recycle(row.index, b"Recycle Bin", &new()?, opened.header.minor, now()?)?, "the entry was moved to the recycle bin")
+            let changed = document.recycle(row.index, b"Recycle Bin", &new()?, opened.header.minor, now()?)?;
+            (changed, "the entry was moved to the recycle bin", printed_path(&vault, &vault.entries[row.index]))
         }
         _ => return Ok(()),
     };
 
+    drop(vault);
+
     let fresh = Fresh::draw().map_err(|_| no_randomness())?;
     let file = changed.seal(&opened.header, secret, &Limits::USUAL, fresh)?;
-    let backup = target.replace(&file, now()?, |written| check(written, &changed, secret))?;
-    let line = format!("{what}. The file as it was: {}", shown_path(&backup));
-    print(&[line]).map_err(|failure| Failure::from(format!("the file is changed, but {}", failure.message)))
+    let saved = target.replace(&file, now()?, |written| check(written, &changed, secret))?;
+    let printed = print(&[format!("{what}: {path}"), format!("the file as it was: {}", shown_path(&saved.backup))]);
+    match saved.left_over {
+        Ok(paths) => paths.iter().for_each(|path| {
+            note(&format!("an earlier save was cut short and left {}. `--help` says what to do with it", shown_path(path)));
+        }),
+        Err(error) => note(&format!("whether an earlier save left a hidden file can't be seen: {error}")),
+    }
+    printed.map_err(|failure| Failure::from(format!("the file is changed, but {}", failure.message)))
 }
 
 /// Opens what was written, as the next program will, and compares it with what was to be written.
@@ -217,28 +241,40 @@ fn the_group(vault: &Vault, path: &[u8]) -> Result<usize, Failure> {
 }
 
 fn the_row(vault: &Vault, mut rows: Vec<Row>, selector: &Selector) -> Result<Row, Failure> {
-    match selector {
-        Selector::Number(number) => rows.retain(|row| row.number == *number),
-        Selector::Printed(text) => rows.retain(|row| is_printed_as(vault, &vault.entries[row.index], text)),
+    let failure = |message: String| Failure { message, status: NOT_FOUND };
+    if let Some(number) = selector.number {
+        rows.retain(|row| row.number == number);
+    }
+    if let Some(text) = &selector.text {
+        if let (Some(number), [row]) = (selector.number, rows.as_slice()) {
+            let entry = &vault.entries[row.index];
+            if !is_printed_as(vault, entry, text) {
+                return Err(failure(format!("the entry with the number {number} is another one: {}", printed_path(vault, entry))));
+            }
+        } else {
+            rows = named(vault, &rows, text);
+            if is_label(text) {
+                return Err(failure("this stands for a title that is not printed. Take the entry with `--number N`".to_string()));
+            }
+        }
     }
     match rows.as_slice() {
-        [] => match selector {
-            Selector::Printed(text) if is_label(text) => Err(Failure {
-                message: "this stands for a title that is not printed. Take the entry with `--number N`".to_string(),
-                status: NOT_FOUND,
-            }),
-            _ => Err(nothing_found()),
-        },
+        [] => Err(nothing_found()),
         [row] => Ok(*row),
         _ => {
             let lines = lines_of(vault, &rows).join("\n");
-            Err(Failure { message: format!("more than one entry is meant. Take one with `--number N`:\n{lines}"), status: NOT_FOUND })
+            Err(failure(format!("more than one entry is meant. Take one with `--number N`:\n{lines}")))
         }
     }
 }
 
 fn nothing_found() -> Failure {
     Failure { message: "there is no such entry".to_string(), status: NOT_FOUND }
+}
+
+/// For a person, beside the output, which a script may read. Whoever doesn't read it loses nothing that the status says.
+fn note(text: &str) {
+    let _ = writeln!(io::stderr(), "note: {text}");
 }
 
 fn text(bytes: &[u8]) -> String {

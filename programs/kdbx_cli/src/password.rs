@@ -16,10 +16,14 @@ pub fn password() -> Result<Vec<u8>, String> {
     line("password: ").map_err(|error| format!("the password can't be read: {error}"))
 }
 
-/// The next line of the input, for an entry. Somebody at a terminal has to type it twice.
+/// The next line of the input, for an entry. Somebody at a terminal has to type it twice. An empty line is refused: in a script
+/// it is a variable that nobody has set.
 pub fn new_password() -> Result<Vec<u8>, String> {
     let read = |prompt: &str| line(prompt).map_err(|error| format!("the new password can't be read: {error}"));
     let password = read("new password for the entry: ")?;
+    if password.is_empty() {
+        return Err("the new password is empty. Nothing was changed".to_string());
+    }
     if io::stdin().is_terminal() && read("the same again: ")? != password {
         return Err("these two are not the same. Nothing was changed".to_string());
     }

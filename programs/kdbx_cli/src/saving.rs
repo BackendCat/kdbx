@@ -7,19 +7,23 @@
 //! should be, a person reads what each name holds.
 
 use crate::renaming::{Renamed, exchange, rename_new};
+use crate::rights::Rights;
 use crate::shown::shown;
 use kdbx::new_id;
 use std::ffi::OsString;
 use std::fs::{self, File, Metadata, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind, Write};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, fchown};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 /// The owner may write.
 const WRITABLE: u32 = 0o200;
 /// How many saves of one file in one second find a name for their backup.
 const MOST_NAMES: u32 = 1000;
+
+/// What stands behind the file's name in that of the new file, before 32 hexadecimal digits.
+const SAVING: &str = ".saving-";
 
 const THIS_CHANGE: &str = "this change";
 const AS_OPENED: &str = "the file as it was opened";
@@ -38,22 +42,36 @@ impl From<String> for Trouble {
     }
 }
 
+/// What there is beside the file after a save.
+pub struct Saved {
+    /// The file as it was.
+    pub backup: PathBuf,
+    /// The hidden files of earlier saves that were cut short.
+    pub left_over: io::Result<Vec<PathBuf>>,
+}
+
 /// A file that is going to be changed.
 pub struct Target {
     /// Without links, so that the file is changed and not a link to it.
     path: PathBuf,
     folder: PathBuf,
-    /// KeePassXC keeps one of these while it has the database open: beside the file, or beside the link to it.
-    locks: [PathBuf; 2],
+    /// While they have the database open, KeePassXC keeps `.FILE.lock` and KeePass can keep `FILE.lock`: beside the file, or beside
+    /// the link to it.
+    locks: [PathBuf; 4],
     pub old: Vec<u8>,
 }
 
 impl Target {
-    /// Reads the file, if it can be changed and KeePassXC doesn't have it open.
+    /// Reads the file, if it can be changed and no other program has it open.
     pub fn read(path: &Path, key_path: Option<&Path>) -> Result<Target, String> {
         let real_path = fs::canonicalize(path).map_err(|error| at(path, &error))?;
         let folder = real_path.parent().ok_or("this is a folder")?.to_path_buf();
-        let locks = [beside(&real_path, ".", ".lock"), beside(path, ".", ".lock")];
+        let locks = [
+            beside(&real_path, ".", ".lock"),
+            beside(path, ".", ".lock"),
+            beside(&real_path, "", ".lock"),
+            beside(path, "", ".lock"),
+        ];
         let mut target = Target { path: real_path, folder, locks, old: Vec::new() };
 
         let status = target.changeable()?;
@@ -67,9 +85,9 @@ impl Target {
         Ok(target)
     }
 
-    /// Puts a new file in the place of the old one, and gives the name that the old one has then. `check` says what is wrong
+    /// Puts a new file in the place of the old one, and tells which name the old one has then. `check` says what is wrong
     /// with the new one, once it is written and read again. `now` is in seconds since 1970.
-    pub fn replace(&self, new: &[u8], now: u64, check: impl FnOnce(&[u8]) -> Result<(), String>) -> Result<PathBuf, Trouble> {
+    pub fn replace(&self, new: &[u8], now: u64, check: impl FnOnce(&[u8]) -> Result<(), String>) -> Result<Saved, Trouble> {
         let folder = File::open(&self.folder).map_err(|error| at(&self.folder, &error))?;
         // This keeps out another save by this program. Others don't look at it.
         match folder.try_lock() {
@@ -81,12 +99,13 @@ impl Target {
         }
         let id = new_id().map_err(|_| "the system gives no random bytes".to_string())?;
         let digits: String = id.iter().map(|byte| format!("{byte:02x}")).collect();
-        let made = beside(&self.path, ".", &format!(".saving-{digits}"));
+        let made = beside(&self.path, ".", &format!("{SAVING}{digits}"));
 
-        let status = self.changeable()?;
-        let file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&made).map_err(|error| at(&made, &error))?;
+        self.changeable()?;
+        let rights = self.rights()?;
+        let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&made).map_err(|error| at(&made, &error))?;
         let own = identity(&file.metadata().map_err(|error| format!("{}. This empty file is left over", at(&made, &error)))?);
-        let is_ready = write_whole(file, new, &status).map_err(|error| at(&made, &error)).and_then(|()| {
+        let is_ready = write_whole(&mut file, new, &rights).map_err(|error| at(&made, &error)).and_then(|()| {
             if fs::read(&made).map_err(|error| at(&made, &error))? != new {
                 return Err("the new file reads otherwise than it was written, so it was not used".to_string());
             }
@@ -95,6 +114,10 @@ impl Target {
             self.refuse_if_open()?;
             if fs::read(&self.path).map_err(|error| at(&self.path, &error))? != self.old {
                 return Err(format!("{} changed meanwhile, so it was left as it is", shown_path(&self.path)));
+            }
+            let given = Rights::of(&file).map_err(|error| at(&made, &error))?;
+            if given != rights || self.rights()? != rights {
+                return Err(format!("others may do another thing with the new file than with {}, so it was not used", shown_path(&self.path)));
             }
             exchange(&made, &self.path).map_err(|error| failed("the exchange of the two files", &self.path, &error))
         });
@@ -114,7 +137,25 @@ impl Target {
             errors.extend(rename_new(&made, &self.path).and_then(or_taken).err().map(|error| failed("naming the new file", &self.path, &error)));
         }
         errors.extend(folder.sync_all().err().map(|error| failed("waiting for the disk", &self.folder, &error)));
-        self.look_again(&made, backup, new, errors)
+        let backup = self.look_again(&made, backup, new, errors)?;
+        Ok(Saved { backup, left_over: self.left_over() })
+    }
+
+    /// The hidden files of saves by this program that were cut short. While the folder is locked, no such save is running.
+    fn left_over(&self) -> io::Result<Vec<PathBuf>> {
+        let start = beside(&self.path, ".", SAVING);
+        let start = start.file_name().unwrap_or_default().as_bytes();
+        let mut paths = Vec::new();
+        for entry in fs::read_dir(&self.folder)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let digits = name.as_bytes().strip_prefix(start).unwrap_or_default();
+            if digits.len() == 32 && digits.iter().all(u8::is_ascii_hexdigit) {
+                paths.push(entry.path());
+            }
+        }
+        paths.sort();
+        Ok(paths)
     }
 
     /// Gives a file the first name for a backup that nothing has.
@@ -156,6 +197,10 @@ impl Target {
         Err(Trouble::Unclear(errors.join("\n")))
     }
 
+    fn rights(&self) -> Result<Rights, String> {
+        File::open(&self.path).and_then(|file| Rights::of(&file)).map_err(|error| at(&self.path, &error))
+    }
+
     /// The status of the file, if a save changes all of it that there is, and its owner lets it be changed.
     fn changeable(&self) -> Result<Metadata, String> {
         let status = fs::symlink_metadata(&self.path).map_err(|error| at(&self.path, &error))?;
@@ -172,7 +217,7 @@ impl Target {
         Ok(status)
     }
 
-    /// KeePassXC would write over a change, or not see it.
+    /// The other program would write over a change, or not see it.
     fn refuse_if_open(&self) -> Result<(), String> {
         for lock in &self.locks {
             match fs::symlink_metadata(lock) {
@@ -180,7 +225,7 @@ impl Target {
                 Err(error) => return Err(at(lock, &error)),
                 Ok(_) => {
                     return Err(format!(
-                        "KeePassXC has this file open, or it crashed: {} is there. Lock or close it there first",
+                        "KeePassXC or KeePass has this file open, or it crashed: {} is there. Lock or close it there first",
                         shown_path(lock)
                     ));
                 }
@@ -242,13 +287,9 @@ fn identity(status: &Metadata) -> (u64, u64) {
     (status.dev(), status.ino())
 }
 
-/// Nobody else may read the file until it has the owner and the mode of the old one. Waits for the disk.
-fn write_whole(mut file: File, bytes: &[u8], old: &Metadata) -> io::Result<()> {
-    let own = file.metadata()?;
-    if (own.uid(), own.gid()) != (old.uid(), old.gid()) {
-        fchown(&file, Some(old.uid()), Some(old.gid()))?;
-    }
-    file.set_permissions(old.permissions())?;
+/// Gives the new file the rights of the old one while it is empty, and waits until it is on the disk.
+fn write_whole(file: &mut File, bytes: &[u8], rights: &Rights) -> io::Result<()> {
+    rights.give(file)?;
     file.write_all(bytes)?;
     file.sync_all()
 }

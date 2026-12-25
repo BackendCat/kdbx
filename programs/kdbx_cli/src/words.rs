@@ -7,10 +7,12 @@ pub fn in_words(error: Error) -> String {
     let words = match error {
         Error::NotKeePass => "this is no KeePass file",
         Error::Version { major, minor } => {
-            return format!("this is a KeePass file of version {major}.{minor}. Only 4.0 and 4.1 can be read");
+            let way = if major < 4 { ". KeePassXC can save it as KDBX 4: in its database settings, under encryption" } else { "" };
+            return format!("this is a KeePass file of version {major}.{minor}. Only 4.0 and 4.1 can be read{way}");
         }
         Error::WrongKey => {
-            "the password or the key file is wrong. (Or somebody changed the start of the file so that it looks whole.)"
+            "the password or the key file is wrong, or the file needs a hardware key too, which can't be used here. \
+             (Or somebody changed the start of the file so that it looks whole.)"
         }
         Error::KeyFile => {
             "the key file is XML, but it is damaged, of an unknown version, or written in a way that KeePass does not use"
@@ -65,6 +67,7 @@ pub fn in_words(error: Error) -> String {
                 Excess::Mixing => "Argon2 over more than 32 GiB for its key",
                 Excess::Rounds => "more than 100 million rounds of AES for its key",
                 Excess::Content => "more than 512 MiB for its content",
+                Excess::Pieces => "more than 16,777,216 pieces for its document, which would take many GiB of memory",
             };
             return format!("the file asks for {what}, which is refused");
         }

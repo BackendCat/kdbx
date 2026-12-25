@@ -3,14 +3,19 @@
 Usage: program.py
 """
 
+import errno
+import fcntl
 import os
 import pty
+import resource
 import select
+import shutil
 import subprocess
 import termios
 
 import sealing
-from checking import BUILT, ENVIRONMENT, WORK, check, report, run
+import tracing
+from checking import BUILT, ENVIRONMENT, WORK, check, report, run, wait_until_it_has_read
 from expected import one, string, title
 from sealing import Stream, content, seal
 
@@ -54,6 +59,9 @@ def names():
           "more than one entry is meant. Take one with `--number N`:\n1  Mail\n2  Mail")
     for number, (name, note) in enumerate([("Mail", "first"), ("Mail", "second"), ("1", "third"), ("2", "fourth")], 1):
         prints(f"the number {number}", ["show", "--number", number, FILE], [name, f"  Title: {name}", f"  Notes: {note}"])
+    prints("a number and its title", ["show", "--number", "2", FILE, "Mail"], ["Mail", "  Title: Mail", "  Notes: second"])
+    fails("a number and another title", ["show", "--number", "3", FILE, "Mail"], NOT_FOUND, "the entry with the number 3 is another one: 1")
+    fails("no number for a title", ["show", "--number", "9", FILE, "Mail"], NOT_FOUND, NO_ENTRY)
     prints("a title that is a number", ["show", FILE, "1"], ["1", "  Title: 1", "  Notes: third"])
     fails("a number that is no title", ["show", FILE, "3"], NOT_FOUND, NO_ENTRY)
     for number in ("0", "5", "18446744073709551615"):
@@ -82,6 +90,15 @@ def printed_paths():
     fails("a path of two entries", ["show", FILE, "a/b/c"], NOT_FOUND,
           "more than one entry is meant. Take one with `--number N`:\n2  a/b/c\n3  a/b/c")
     prints("a title in a group", ["show", FILE, "b/c"], ["a/b/c", "  Title: b/c"])
+
+    # What is left after an entry was removed and added again.
+    noted = lambda name, note: f"<Entry>{title(name)}{string('Notes', note)}</Entry>"
+    inside = group("Recycle Bin", noted("Mail", "old")) + noted("Mail", "new") + group("x", noted("y", "in a group"))
+    save(f"<KeePassFile><Root>{group('Root', inside + noted('x/y', 'by its title'))}</Root></KeePassFile>")
+    prints("a path before a title", ["show", FILE, "Mail"], ["Mail", "  Title: Mail", "  Notes: new"])
+    prints("the other one by its path", ["show", FILE, "Recycle Bin/Mail"], ["Recycle Bin/Mail", "  Title: Mail", "  Notes: old"])
+    fails("a path of two", ["show", FILE, "x/y"], NOT_FOUND,
+          "more than one entry is meant. Take one with `--number N`:\n3  x/y\n4  x/y")
 
 
 def finding():
@@ -151,6 +168,45 @@ def what_is_hidden():
     prints("an old password", ["show", "--history", FILE, "now"], ["now", "  Title: now", "earlier version 1", "  Title: old", f"  Password: {hidden}"])
 
 
+def references():
+    """A value that stands for another one is no password. Whoever reads the output gets it as it is, and a person is told."""
+    stream = Stream(b"i" * 64)
+    save(entries(title("mail") + string("UserName", "{ref:u@t:other} me") + string("Password", stream.protect(b"{REF:P@I:46C9B1FF}"), PROTECTED)
+                 + string("Notes", "{REF:}, {REF:X@I:1}, {TITLE}, REF:P@I:1") + f"<History><Entry>{string('Password', '{REF:P@T:x}')}</Entry></History>",
+                 title("plain") + string("Password", "{REFUSED}")))
+    says = lambda what: f"note: {what} is no value of its own: it refers to another entry by {{REF:...}}, which is not looked up here\n"
+    both = says("UserName") + says("Password")
+    lines = ["mail", "  Title: mail", "  UserName: {ref:u@t:other} me", "  Password: {REF:P@I:46C9B1FF}", "  Notes: {REF:}, {REF:X@I:1}, {TITLE}, REF:P@I:1",
+             "earlier versions: 1, which `--history` prints"]
+    check("references", program("show", "--reveal", FILE, "mail"), (DONE, "".join(line + "\n" for line in lines), both))
+    check("a hidden reference", program("show", FILE, "mail")[2], both)
+    check("one of an earlier version", program("show", "--history", FILE, "mail")[2], both + says("earlier version 1: Password"))
+    check("no reference", program("show", FILE, "plain")[2], "")
+
+
+def no_core_file():
+    """The kernel keeps what belongs to a process from its own user if it writes no core file of it."""
+    save(one(title("alpha")))
+    with subprocess.Popen([PROGRAM, "list", FILE], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=ENVIRONMENT) as process:
+        process.stdin.write(b"pa")
+        process.stdin.flush()
+        wait_until_it_has_read(process.stdin)
+        try:
+            is_kept = not open(f"/proc/{process.pid}/environ", "rb").read()
+        except PermissionError:
+            is_kept = True
+        check("the memory of the program is its own", is_kept or os.getuid() == 0, True)
+        check("and it works", (process.communicate(b"ss\n")[0], process.returncode), (b"1  alpha\n", DONE))
+
+    calls = []
+    status = tracing.trace([PROGRAM, "list", FILE], b"pass\n", WORK, lambda _, call, about: calls.append((call, about)))
+    first = calls.index(("prctl", 4)) if ("prctl", 4) in calls else len(calls)  # `PR_SET_DUMPABLE`
+    check("before it opens or reads anything", (status, {call for call, _ in calls[:first]} & {"openat", "read"}), (DONE, set()))
+    status = tracing.trace([PROGRAM, "list", FILE], b"pass\n", WORK, lambda _, call, about: errno.EPERM if (call, about) == ("prctl", 4) else None)
+    check("if it can't, it says so and goes on", (status, (WORK / "output").read_text(), "could write passwords to the disk" in (WORK / "error").read_text()),
+          (DONE, "1  alpha\n", True))
+
+
 def arguments():
     save(one(title("alpha")))
     usage = program("--help")[1]
@@ -158,7 +214,7 @@ def arguments():
     check("help behind other options", program("list", "--reveal", "--help"), (DONE, usage, ""))
     for wrong in [
         [], ["list"], ["list", FILE, "x"], ["list", "--history", FILE], ["list", "--number", "1", FILE], ["find", FILE],
-        ["find", "--reveal", FILE, "x"], ["show", FILE], ["show", "--number", "1", FILE, "x"], ["show", "--number", "x", FILE],
+        ["find", "--reveal", FILE, "x"], ["show", FILE], ["show", "--number", "x", FILE],
         ["show", "--number", "-1", FILE], ["show", "--number"], ["--key-file"], ["list", "--no-password", FILE],
         ["list", "--unknown", FILE], ["other", FILE], ["show", FILE, "a", "b"], ["list", "--", "--help"],
     ]:
@@ -202,7 +258,50 @@ def messages():
         fails(name, ["list", FILE], NOT_DONE, message)
     save(one(title("alpha")))
     fails("a wrong password", ["list", FILE], WRONG_KEY,
-          "the password or the key file is wrong. (Or somebody changed the start of the file so that it looks whole.)", typed=b"Pass\n")
+          "the password or the key file is wrong, or the file needs a hardware key too, which can't be used here. (Or somebody changed the start of the file so that it looks whole.)", typed=b"Pass\n")
+
+
+    for major, minor, way in [(3, 1, ". KeePassXC can save it as KDBX 4: in its database settings, under encryption"), (4, 2, ""), (5, 0, "")]:
+        save(one(title("alpha")), major=major, minor=minor)
+        fails(f"version {major}.{minor}", ["list", FILE], NOT_DONE, f"this is a KeePass file of version {major}.{minor}. Only 4.0 and 4.1 can be read{way}")
+
+
+def wrapper():
+    """It finds the program beside itself, also if it is called by a link from another folder."""
+    save(one(title("alpha")))
+    folder, others = WORK / "a program", WORK / "bin"
+    folder.mkdir()
+    others.mkdir()
+    shutil.copy(PROGRAM, folder / "kdbx_cli")
+    shutil.copy(WRAPPER, folder / "kdbx.sh")
+    (others / "kdbx").symlink_to("../a program/kdbx.sh")
+    for name, way in [("itself", folder / "kdbx.sh"), ("a link", others / "kdbx")]:
+        check(f"the wrapper by {name}", run(way, "list", FILE, typed=b"pass\n"), (DONE, "1  alpha\n", ""))
+
+
+def stopped_in_a_terminal():
+    """After Ctrl+C or Ctrl+\\ at the password, the terminal shows again what is typed."""
+    save(one(title("alpha")))
+    for name, key in [("Ctrl+C", b"\x03"), ("Ctrl+\\", b"\x1c")]:
+        master, slave = pty.openpty()
+        before = termios.tcgetattr(slave)
+
+        def take_terminal():
+            os.setsid()
+            fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+            resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+
+        with subprocess.Popen([WRAPPER, "list", FILE], stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              env=ENVIRONMENT | {"KDBX_CLI": str(PROGRAM)}, preexec_fn=take_terminal) as process:
+            shown = b""
+            while not shown.endswith(b"password: "):
+                shown += os.read(process.stderr.fileno(), 1)
+            is_hidden = not termios.tcgetattr(slave)[3] & termios.ECHO
+            os.write(master, key)
+            process.communicate(timeout=60)
+        check(f"{name} at the password", (is_hidden, process.returncode != DONE, termios.tcgetattr(slave) == before), (True, True, True))
+        os.close(master)
+        os.close(slave)
 
 
 def terminal():
@@ -229,18 +328,25 @@ def terminal():
 
 
 def new_password_in_a_terminal():
-    for second, status, message in [(b"new\n", DONE, b""), (b"other\n", NOT_DONE, b"these two are not the same. Nothing was changed\n")]:
+    asked = [(b"password: ", b"pass\n"), (b"new password for the entry: ", b"new\n"), (b"the same again: ", b"new\n")]
+    another = [*asked[:2], (b"the same again: ", b"other\n")]
+    empty = [asked[0], (b"new password for the entry: ", b"\n")]
+    for name, answers, status, message in [
+        ("the same twice", asked, DONE, b""),
+        ("two different ones", another, NOT_DONE, b"these two are not the same. Nothing was changed\n"),
+        ("an empty one", empty, NOT_DONE, b"the new password is empty. Nothing was changed\n"),
+    ]:
         save(one(title("alpha")))
         master, slave = pty.openpty()
         with subprocess.Popen([WRAPPER, "edit", "--password", FILE, "alpha"], stdin=slave, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, env=ENVIRONMENT | {"KDBX_CLI": str(PROGRAM)}) as process:
-            for prompt, answer in [(b"password: ", b"pass\n"), (b"new password for the entry: ", b"new\n"), (b"the same again: ", second)]:
+            for prompt, answer in answers:
                 shown = b""
                 while not shown.endswith(prompt):
                     shown += os.read(process.stderr.fileno(), 1)
                 os.write(master, answer)
             _, error = process.communicate(timeout=60)
-        check(f"a new password, then {second}", (process.returncode, error.lstrip(b"\n")), (status, message))
+        check(f"a new password, {name}", (process.returncode, error.lstrip(b"\n")), (status, message))
         os.close(master)
         os.close(slave)
     save(one(title("alpha")))
@@ -251,8 +357,12 @@ printed_paths()
 finding()
 values()
 what_is_hidden()
+references()
+no_core_file()
 arguments()
 messages()
+wrapper()
+stopped_in_a_terminal()
 terminal()
 new_password_in_a_terminal()
 report("the program")

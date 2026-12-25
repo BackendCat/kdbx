@@ -177,6 +177,7 @@ fn name(error: Error) -> String {
             Excess::Mixing => "mixing",
             Excess::Rounds => "rounds",
             Excess::Content => "content",
+            Excess::Pieces => "pieces",
         }),
     }
 }

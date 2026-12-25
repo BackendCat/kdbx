@@ -16,14 +16,17 @@ usage: kdbx_cli list [OPTIONS] FILE
 FILE is a KeePass file of version 4.0 or 4.1.
 TEXT of `find` is looked for in paths, in all fields but the hidden ones, and in the names of attachments. Capitals and
 small letters are the same, character by character.
-ENTRY is a title or a path, as `list` prints it, or `--number N` stands in its place, the number that `list` and `find`
-print. What follows `--` is no option.
+ENTRY is a title or a path, as `list` prints it. A path of exactly one entry goes before a title. `--number N`, the number that
+`list` and `find` print, can stand in its place, or beside it, and then both have to fit. Numbers are good until the next change
+of the file. What follows `--` is no option.
 Protected fields and `Password` are hidden. An entry with a protected title has only its number, and so has one with two
 titles. `(protected)` and `(more than one title)` stand for these, so a title that ends in one of them needs its number too.
+`show` says on the standard error if a value only refers to another entry, by {REF:...}. It does not say if an entry has expired.
+An entry was removed if its path begins with the recycle bin.
 
 options: --key-file PATH  the key file that belongs to the password
          --no-password    the file has no password, only a key file
-         --number N       the entry with this number
+         --number N       the entry with this number, and with this title or path if that is given too
          --reveal         print hidden values too, such as the password
          --history        print the earlier versions of the entry too, and their earlier versions
          --group PATH     add the entry to this group, and not to the outermost one
@@ -32,25 +35,27 @@ options: --key-file PATH  the key file that belongs to the password
          --length N       draw this many characters, 20 if it isn't said. Each is one of 64: letters, digits, `-` and `_`
          --help           print this
 
-The password of the file is the first line of the input, and a new one of an entry is the next line. No password is taken
-as an argument, since other programs can see those. A terminal has to hide what is typed: `kdbx.sh` beside this program
-sees to that.
+The password of the file is the first line of the input, and a new one of an entry is the next line, which can't be empty. No
+password is taken as an argument, since other programs can see those. A terminal has to hide what is typed: `kdbx.sh` beside
+this program sees to that.
 
 `add`, `edit` and `remove` write a new file, open it again and compare, and only then give it the name of the old one. The old
-file stays beside it, as FILE.20261225-062001.bak with the time of the save in UTC. No save replaces or removes such a file,
-so old versions and old passwords are there until you delete them. `edit` keeps the entry as it was among its earlier
+file stays beside it, as FILE.20261225-062001.bak with the time of the save in UTC. No save replaces or removes such a file, so
+old versions and old passwords are there until you delete them. Each opens with the password that FILE had then. If that got
+out, a new one protects neither these files nor their copies in a cloud. `edit` keeps the entry as it was among its earlier
 versions, as many as the file wants, and writes nothing if all is so already. `remove` moves the entry to the recycle bin.
 
 Close all other editors of the file and pause what syncs it, before you change it. Two saves at the same time can go unseen,
 even with status 0. With status 4, or after a save that was cut short, keep copies of FILE, of each FILE.*.bak and of each
 hidden .FILE.saving-..., before you try again. The hidden one can be this change, the old file, a save of another program, or
 only a part of a file. Open the copies, and see which has the latest entries. If FILE is gone, give a copy of that one the name.
+A save names the hidden files that earlier ones left, and leaves them there: delete them when you have what you need.
 
 Control characters are printed as \\u{...}, and then a backslash as two. In paths and names a backslash is always printed as
 two, in values only behind the word `escaped`.
 
 ends with 0  it was done
-          1  nothing was found, or more than one entry
+          1  nothing was found, more than one entry, or one that has another number
           2  nothing was saved, and the standard error says why. Only if that says `the file is changed, but`, the save
              was done and its message could not be printed: don't repeat it
           3  the password or the key file is wrong
@@ -97,12 +102,12 @@ pub enum NewPassword {
     Generated { length: usize },
 }
 
-/// How the user names an entry.
-pub enum Selector {
-    /// A title or a path, as they are printed.
-    Printed(Vec<u8>),
+/// How the user names an entry: in one of these ways, or in both, which have to fit.
+pub struct Selector {
     /// Counted from 1 in the list.
-    Number(usize),
+    pub number: Option<usize>,
+    /// A title or a path, as they are printed.
+    pub text: Option<Vec<u8>>,
 }
 
 /// The options, each of which only some commands take. What a command takes out is `None` or `false` afterwards.
@@ -127,13 +132,9 @@ impl Options {
         !has_text && !has_flag && self.number.is_none() && self.length.is_none()
     }
 
-    /// The entry by its number or by this text, but not by both.
     fn selector(&mut self, text: &mut Option<Vec<u8>>) -> Option<Selector> {
-        match (self.number.take(), text.take()) {
-            (Some(number), None) => Some(Selector::Number(number)),
-            (None, Some(text)) => Some(Selector::Printed(text)),
-            _ => None,
-        }
+        let selector = Selector { number: self.number.take(), text: text.take() };
+        if selector.number.is_some() || selector.text.is_some() { Some(selector) } else { None }
     }
 
     fn length(&mut self) -> Option<usize> {
