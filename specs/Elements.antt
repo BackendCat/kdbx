@@ -1,0 +1,107 @@
+-- The pieces of new elements, as an edit writes them. A reader has to trust this file too.
+
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.encoding.specs use to_base64
+from Rattle.kdbx.types use
+    places-ACCESSED as ACCESSED, places-CREATED as CREATED, places-ENTRY as ENTRY, places-EXPIRES as EXPIRES,
+    places-EXPIRY as EXPIRY, places-FIELD as FIELD, places-GROUP as GROUP, places-ICON as ICON, places-ID as ID,
+    places-IS_EXPANDED as IS_EXPANDED, places-KEY as KEY, places-MODIFIED as MODIFIED, places-MOVED as MOVED,
+    places-NAME as NAME, places-TIMES as TIMES, places-USE_COUNT as USE_COUNT, places-VALUE as VALUE,
+    vault-EntryField as EntryField
+from Rattle.kdbx.specs use Protected
+from Rattle.xml.types use pieces-Attribute as Attribute, pieces-Piece as Piece, pieces-Tag as Tag
+from native.Bool use eqb
+from std.Bool use Bool, cond
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- `<name attributes>` and `</name>`
+abbrev pub start : (name : List ℕ) → List Attribute → Piece
+start name attributes =
+    Piece.Open (record { name = record { now = name }; attributes = attributes; gap = record { now = [] } })
+
+abbrev pub end : (name : List ℕ) → Piece
+end name = Piece.Close (record { now = name }) (record { now = [] })
+
+abbrev pub element : (name : List ℕ) → (inside : List Piece) → List Piece
+element name inside = start name [] ∷ (inside ++ [ end name ])
+
+-- An empty text is no piece.
+abbrev pub words : (text : List ℕ) → List Piece
+words [] = []
+words (byte ∷ text) = [ Piece.Text (record { now = byte ∷ text }) ]
+
+abbrev pub leaf : (name text : List ℕ) → List Piece
+leaf name text = element name (words text)
+
+-- ---- Texts
+
+-- `&`, `<`, `>` and a return get their entities: `&amp;`, `&lt;`, `&gt;` and `&#xD;`.
+abbrev pub escaped_byte : ℕ → List ℕ
+escaped_byte byte =
+    cond (eqb byte 38) [ 38, 97, 109, 112, 59 ]
+      (cond (eqb byte 60) [ 38, 108, 116, 59 ]
+        (cond (eqb byte 62) [ 38, 103, 116, 59 ]
+          (cond (eqb byte 13) [ 38, 35, 120, 68, 59 ] [ byte ])))
+
+abbrev pub escaped : (text : List ℕ) → List ℕ
+escaped [] = []
+escaped (byte ∷ text) = escaped_byte byte ++ escaped text
+
+-- A protected value lies open in a document, as its bytes in Base64.
+abbrev pub value_text : (is_protected : Bool) (value : List ℕ) → List ℕ
+value_text is_protected value = cond is_protected (to_base64 value) (escaped value)
+
+-- `now` is in seconds since 1970, and a file counts them from the year 1.
+abbrev pub time_text : (now : ℕ) → List ℕ
+time_text now = to_base64 (little_endian 8 (now + 62135596800))
+
+-- ---- A field, an entry and a group
+
+-- `Protected="True"`
+abbrev pub protected_mark : Attribute
+protected_mark = record {
+  gap = record { now = [ 32 ] };
+  name = record { now = Protected };
+  sign = record { now = [ 61 ] };
+  quote = 34;
+  value = record { now = [ 84, 114, 117, 101 ] };
+}
+
+abbrev pub field_pieces : EntryField → List Piece
+field_pieces field =
+    element FIELD
+      (leaf KEY (escaped field.name)
+        ++ start VALUE (cond field.is_protected [ protected_mark ] [])
+          ∷ (words (value_text field.is_protected field.value) ++ [ end VALUE ]))
+
+abbrev pub fields_pieces : List EntryField → List Piece
+fields_pieces [] = []
+fields_pieces (field ∷ fields) = field_pieces field ++ fields_pieces fields
+
+-- It never expires: `Expires` is `False`, and `UsageCount` is 0.
+abbrev pub times_pieces : (now : ℕ) → List Piece
+times_pieces now =
+    element TIMES
+      (leaf MODIFIED (time_text now)
+        ++ leaf CREATED (time_text now)
+        ++ leaf ACCESSED (time_text now)
+        ++ leaf EXPIRY (time_text now)
+        ++ leaf EXPIRES [ 70, 97, 108, 115, 101 ]
+        ++ leaf USE_COUNT [ 48 ]
+        ++ leaf MOVED (time_text now))
+
+-- An entry with these fields, the icon 0 and nothing else.
+abbrev pub entry_pieces : List EntryField → (id : List ℕ) (now : ℕ) → List Piece
+entry_pieces fields id now =
+    element ENTRY (leaf ID (to_base64 id) ++ leaf ICON [ 48 ] ++ times_pieces now ++ fields_pieces fields)
+
+-- An empty group. `IsExpanded` is `True`.
+abbrev pub group_pieces : (name icon id : List ℕ) (now : ℕ) → List Piece
+group_pieces name icon id now =
+    element GROUP
+      (leaf ID (to_base64 id)
+        ++ leaf NAME (escaped name)
+        ++ leaf ICON icon
+        ++ times_pieces now
+        ++ leaf IS_EXPANDED [ 84, 114, 117, 101 ])

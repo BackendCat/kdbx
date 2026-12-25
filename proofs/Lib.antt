@@ -8,5 +8,6 @@ pub mod Document
 pub mod Edits
 pub mod Events
 pub mod Vault
+pub mod Writing
 
 pub ruleset default_tactic = (with_elements, append-nil, append_assoc)

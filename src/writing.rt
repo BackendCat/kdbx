@@ -1,6 +1,12 @@
 //! The text of new elements.
 
-use super::places::{ENTRY, FIELD, GROUP, ID, KEY, MODIFIED, MOVED, NAME, TIMES, VALUE};
+ghost { from Rattle.kdbx.specs.Elements use element, entry_pieces, escaped, escaped_byte, field_pieces, group_pieces, leaf, time_text, times_pieces, value_text };
+ghost { from Rattle.xml.specs use written_all };
+
+use super::places::{
+    ACCESSED, CREATED, ENTRY, EXPIRES, EXPIRY, FIELD, GROUP, ICON, ID, IS_EXPANDED, KEY, MODIFIED, MOVED, NAME, TIMES,
+    USE_COUNT,
+};
 use super::vault::EntryField;
 use container::Error;
 use encoding::to_base64;
@@ -9,78 +15,107 @@ use encoding::to_base64;
 const YEAR_1970: u64 = 62_135_596_800;
 
 /// A text between tags that stands for this one. An error if it isn't UTF-8 or has a character that XML has no way to write.
-pub fn escaped(text: &[u8]) -> Result<Vec<u8>, Error> {
+pub fn escaped(text: &[u8]) -> Result<Vec<u8>, Error>
+    ensures { (written : _) → result ≡ Ok written → written ≡ escaped text.now }
+{
+    let characters = str::from_utf8(text).map_err(|_| Error::Character)?;
+    if characters.contains('\u{fffe}') || characters.contains('\u{ffff}') {
+        return Err(Error::Character);
+    }
     let mut written = Vec::new();
-    let text = str::from_utf8(text).map_err(|_| Error::Character)?;
-    for character in text.chars() {
-        match character {
-            '&' => written.extend_from_slice(b"&amp;"),
-            '<' => written.extend_from_slice(b"&lt;"),
-            '>' => written.extend_from_slice(b"&gt;"),
-            // A bare one would be read as the end of a line.
-            '\r' => written.extend_from_slice(b"&#xD;"),
-            '\t' | '\n' => written.push(character as u8),
-            '\0'..'\u{20}' | '\u{fffe}' | '\u{ffff}' => return Err(Error::Character),
-            _ => written.extend_from_slice(character.encode_utf8(&mut [0; 4]).as_bytes()),
+    for &byte in text {
+        if byte < b' ' && byte != b'\t' && byte != b'\n' && byte != b'\r' {
+            return Err(Error::Character);
         }
+        add_escaped(byte, &mut written);
     }
     Ok(written)
 }
 
+fn add_escaped(byte: u8, written: &mut Vec<u8>)
+    ensures { written.new ≡ written.old ++ escaped_byte byte }
+{
+    match byte {
+        b'&' => written.extend_from_slice(b"&amp;"),
+        b'<' => written.extend_from_slice(b"&lt;"),
+        b'>' => written.extend_from_slice(b"&gt;"),
+        // A bare one would be read as the end of a line.
+        b'\r' => written.extend_from_slice(b"&#xD;"),
+        _ => written.push(byte),
+    }
+}
+
 /// The text of a value. A protected one lies open in a document, as its bytes in Base64.
-pub fn value(text: &[u8], is_protected: bool) -> Result<Vec<u8>, Error> {
+pub fn value(text: &[u8], is_protected: bool) -> Result<Vec<u8>, Error>
+    ensures { (written : _) → result ≡ Ok written → written ≡ value_text is_protected text.now }
+{
     let written = escaped(text)?;
     if is_protected { Ok(to_base64(text)) } else { Ok(written) }
 }
 
 /// A time as version 4 writes it. `now` is in seconds since 1970.
-pub fn time(now: u64) -> Vec<u8> {
-    to_base64(&now.saturating_add(YEAR_1970).to_le_bytes())
+pub fn time(now: u64) -> Result<Vec<u8>, Error>
+    ensures { (written : _) → result ≡ Ok written → written ≡ time_text now }
+{
+    let seconds = now.checked_add(YEAR_1970).ok_or(Error::Unwritable)?;
+    Ok(to_base64(&seconds.to_le_bytes()))
 }
 
-/// `<name>text</name>`
-pub fn element(name: &[u8], text: &[u8]) -> Vec<u8> {
+/// `<name>`, what is inside, and `</name>`.
+pub fn element(name: &[u8], inside: &[u8]) -> Vec<u8>
+    ensures { (pieces : _) → inside.now ≡ written_all pieces → result ≡ written_all (element name.now pieces) }
+{
     let mut written = Vec::new();
     written.extend_from_slice(b"<");
     written.extend_from_slice(name);
     written.extend_from_slice(b">");
-    written.extend_from_slice(text);
+    written.extend_from_slice(inside);
     written.extend_from_slice(b"</");
     written.extend_from_slice(name);
     written.extend_from_slice(b">");
     written
 }
 
-pub fn field(field: &EntryField) -> Result<Vec<u8>, Error> {
-    let mut inside = element(&KEY, &escaped(&field.name)?);
+/// An element that holds a text and nothing else.
+pub fn leaf(name: &[u8], text: &[u8]) -> Vec<u8>
+    ensures { result ≡ written_all (leaf name.now text.now) }
+{
+    element(name, text)
+}
+
+pub fn field(field: &EntryField) -> Result<Vec<u8>, Error>
+    ensures { (written : _) → result ≡ Ok written → written ≡ written_all (field_pieces field.now) }
+{
+    let mut inside = leaf(&KEY, &escaped(&field.name)?);
     let text = value(&field.value, field.is_protected)?;
-    if field.is_protected {
-        inside.extend_from_slice(b"<Value Protected=\"True\">");
-        inside.extend_from_slice(&text);
-        inside.extend_from_slice(b"</Value>");
-    } else {
-        inside.extend_from_slice(&element(&VALUE, &text));
-    }
+    let start: &[u8] = if field.is_protected { b"<Value Protected=\"True\">" } else { b"<Value>" };
+    inside.extend_from_slice(start);
+    inside.extend_from_slice(&text);
+    inside.extend_from_slice(b"</Value>");
     Ok(element(&FIELD, &inside))
 }
 
-fn times(now: u64) -> Vec<u8> {
-    let now = time(now);
-    let mut inside = element(&MODIFIED, &now);
-    for name in [b"CreationTime".as_slice(), b"LastAccessTime", b"ExpiryTime"] {
-        inside.extend_from_slice(&element(name, &now));
-    }
-    inside.extend_from_slice(&element(b"Expires", b"False"));
-    inside.extend_from_slice(&element(b"UsageCount", b"0"));
-    inside.extend_from_slice(&element(&MOVED, &now));
-    element(&TIMES, &inside)
+fn times(now: u64) -> Result<Vec<u8>, Error>
+    ensures { (written : _) → result ≡ Ok written → written ≡ written_all (times_pieces now) }
+{
+    let now = time(now)?;
+    let mut inside = leaf(&MODIFIED, &now);
+    inside.extend_from_slice(&leaf(&CREATED, &now));
+    inside.extend_from_slice(&leaf(&ACCESSED, &now));
+    inside.extend_from_slice(&leaf(&EXPIRY, &now));
+    inside.extend_from_slice(&leaf(&EXPIRES, b"False"));
+    inside.extend_from_slice(&leaf(&USE_COUNT, b"0"));
+    inside.extend_from_slice(&leaf(&MOVED, &now));
+    Ok(element(&TIMES, &inside))
 }
 
 /// An entry with these fields and no earlier version.
-pub fn entry(fields: &[EntryField], id: &[u8; 16], now: u64) -> Result<Vec<u8>, Error> {
-    let mut inside = element(&ID, &to_base64(id));
-    inside.extend_from_slice(&element(b"IconID", b"0"));
-    inside.extend_from_slice(&times(now));
+pub fn entry(fields: &[EntryField], id: &[u8; 16], now: u64) -> Result<Vec<u8>, Error>
+    ensures { (written : _) → result ≡ Ok written → written ≡ written_all (entry_pieces fields.now id.now now) }
+{
+    let mut inside = leaf(&ID, &to_base64(id));
+    inside.extend_from_slice(&leaf(&ICON, b"0"));
+    inside.extend_from_slice(&times(now)?);
     for it in fields {
         inside.extend_from_slice(&field(it)?);
     }
@@ -88,11 +123,13 @@ pub fn entry(fields: &[EntryField], id: &[u8; 16], now: u64) -> Result<Vec<u8>, 
 }
 
 /// A group with nothing in it.
-pub fn group(name: &[u8], icon: &[u8], id: &[u8; 16], now: u64) -> Result<Vec<u8>, Error> {
-    let mut inside = element(&ID, &to_base64(id));
-    inside.extend_from_slice(&element(&NAME, &escaped(name)?));
-    inside.extend_from_slice(&element(b"IconID", icon));
-    inside.extend_from_slice(&times(now));
-    inside.extend_from_slice(&element(b"IsExpanded", b"True"));
+pub fn group(name: &[u8], icon: &[u8], id: &[u8; 16], now: u64) -> Result<Vec<u8>, Error>
+    ensures { (written : _) → result ≡ Ok written → written ≡ written_all (group_pieces name.now icon.now id.now now) }
+{
+    let mut inside = leaf(&ID, &to_base64(id));
+    inside.extend_from_slice(&leaf(&NAME, &escaped(name)?));
+    inside.extend_from_slice(&leaf(&ICON, icon));
+    inside.extend_from_slice(&times(now)?);
+    inside.extend_from_slice(&leaf(&IS_EXPANDED, b"True"));
     Ok(element(&GROUP, &inside))
 }

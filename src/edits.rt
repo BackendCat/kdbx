@@ -159,7 +159,7 @@ impl<'a> Document<'a> {
         match child(&elements, own, &NAME) {
             Some(index) => add(&mut changes, filled(&pieces, &elements, index, &writing::escaped(name)?)?),
             None => {
-                let text = writing::element(&NAME, &writing::escaped(name)?);
+                let text = writing::leaf(&NAME, &writing::escaped(name)?);
                 add(&mut changes, at_end(&pieces, &elements, own, &text)?);
             }
         }
@@ -231,7 +231,7 @@ impl<'a> Document<'a> {
         let meta = at_path(&elements, &[&FILE, &META]).ok_or(DAMAGED)?;
         refuse_around(&pieces, &elements, meta)?;
         let mut changes = Vec::new();
-        for (name, text) in [(&BIN as &[u8], to_base64(id)), (&BIN_CHANGED, writing::time(now))] {
+        for (name, text) in [(&BIN as &[u8], to_base64(id)), (&BIN_CHANGED, writing::time(now)?)] {
             match child(&elements, meta, name) {
                 Some(index) => add(&mut changes, filled(&pieces, &elements, index, &text)?),
                 None => add(&mut changes, at_end(&pieces, &elements, meta, &writing::element(name, &text))?),
@@ -400,7 +400,7 @@ fn set_time(
     if !old.is_empty() && from_base64(old).is_none_or(|bytes| bytes.len() != 8) {
         return Err(Error::Unsupported(Feature::TextTime));
     }
-    add(changes, filled(pieces, elements, index, &writing::time(now))?);
+    add(changes, filled(pieces, elements, index, &writing::time(now)?)?);
     Ok(())
 }
 

@@ -7,9 +7,10 @@ from Rattle.kdbx.crate.given use
     expected-with_value-given, expected-with_values-given, expected-without_entry-given,
     document-are_alike-given, document-with_key-given, document-with_values-given,
     events-attribute-given, events-is_blank-given, events-read_events-given, vault-binaries-given, vault-pair-given,
-    vault-read_document-given, vault-skip-given
+    vault-read_document-given, vault-skip-given, writing-entry-given, writing-escaped-given
 from Rattle.kdbx.specs use Each, IsBinary, IsBlank, Nodes, Reads, Selects, binary_values, elements, flat, held, leaves
 from Rattle.kdbx.specs.Changes use AreAllowed, inside_groups, is_whole, names_around, replaced
+from Rattle.kdbx.specs.Elements use escaped, fields_pieces, leaf, times_pieces
 from Rattle.kdbx.specs.Document use IsInProtected, is_text, rekeyed
 from Rattle.kdbx.specs.Edits use
     AreVersions, all_moved, attachments_size, below_new, fields_size, filed, in_new, is_within, kept, less, total_size, with_value, with_values
@@ -17,6 +18,7 @@ from Rattle.kdbx.specs.Reading use Closes, Completes, IsSound
 from Rattle.kdbx.types use
     events-Event as Event, events-Leaf as Leaf, places-KEY as KEY, places-Place as Place, places-VALUE as VALUE,
     vault-Entry as Entry, vault-EntryField as EntryField, vault-Group as Group
+from Rattle.xml.specs use written_all
 from Rattle.xml.types use pieces-Piece as Piece
 from native.List use drop, get_elem?, length, take
 from std.List use List, [], map, reverse, ◌++◌, ◌∷◌
@@ -222,4 +224,13 @@ changes-inside_groups = record {
 abbrev pub changes-path_to {𝓁} : changes-path_to-given {𝓁, _}
 changes-path_to = record {
   loop-piece = λ now. names_around (map (λ it. it.now) now.path) now.piece-iterator ≡ names_around [] now.pieces.now;
+}
+
+abbrev pub writing-escaped {𝓁} : writing-escaped-given {𝓁, _}
+writing-escaped = record { loop-byte = λ now. now.written ++ escaped now.byte-iterator ≡ escaped now.text.now; }
+
+abbrev pub writing-entry {𝓁} : writing-entry-given {𝓁, _}
+writing-entry = record {
+  loop-it = λ now.
+      now.inside ++ written_all (fields_pieces now.it-iterator) ≡ now.inside-initial ++ written_all (fields_pieces now.fields.now);
 }

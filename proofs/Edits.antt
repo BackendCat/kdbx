@@ -5,6 +5,7 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.kdbx.crate.proofs.Changes use changed_place
+from Rattle.kdbx.crate.proofs.Writing use written_join
 from Rattle.kdbx.crate.needs use
     changes-changed-loop-change-preserved-goal, changes-is_allowed-returns-goal,
     changes-is_allowed-returns-then-is_element-goal, changes-path_to-loop-piece-preserved-goal,
@@ -310,11 +311,6 @@ expected-parted-returns known parts found =
         subst (AreVersions index) is_front all, subst StartsAnew is_rest anew)
 
 -- ---- An entry that moves
-
-written_join : (front back : List Piece) → written_all (front ++ back) ≡ written_all front ++ written_all back
-written_join [] back = refl
-written_join (first ∷ front) back =
-    ap (λ it. written first ++ it) (written_join front back) ∙ sym (append_assoc (written first) (written_all front) (written_all back))
 
 parts : {A : Type 0} (items : List A) (start middle end : ℕ) → start ≤ middle → middle ≤ end
     → items ≡ take start items ++ (between items start middle ++ (between items middle end ++ drop end items))

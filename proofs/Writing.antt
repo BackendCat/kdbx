@@ -1,0 +1,171 @@
+-- The text of new elements is the text of their pieces.
+from RattleGenerated.Prelude use ThisTarget
+mod Writing ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
+from Rattle.kdbx.crate.needs use
+    writing-element-returns-goal, writing-entry-loop-it-preserved-goal, writing-entry-returns-goal, writing-escaped-returns-goal,
+    writing-field-returns-goal, writing-group-returns-goal, writing-times-returns-goal
+from Rattle.kdbx.specs.Elements use element, end, escaped, field_pieces, fields_pieces, leaf, protected_mark, start, time_text, times_pieces, value_text, words
+from Rattle.kdbx.types use
+    places-ACCESSED as ACCESSED, places-CREATED as CREATED, places-ENTRY as ENTRY, places-EXPIRES as EXPIRES,
+    places-EXPIRY as EXPIRY, places-FIELD as FIELD, places-GROUP as GROUP, places-ICON as ICON, places-ID as ID,
+    places-IS_EXPANDED as IS_EXPANDED, places-KEY as KEY, places-MODIFIED as MODIFIED, places-MOVED as MOVED,
+    places-NAME as NAME, places-TIMES as TIMES, places-USE_COUNT as USE_COUNT, places-VALUE as VALUE
+from Rattle.encoding.specs use to_base64
+from Rattle.xml.specs use written, written_all
+from Rattle.xml.types use pieces-Piece as Piece
+from std.Bool use cond
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub written_join : (front back : List Piece) → written_all (front ++ back) ≡ written_all front ++ written_all back
+written_join [] back = refl
+written_join (first ∷ front) back =
+    ap (λ it. written first ++ it) (written_join front back) ∙ sym (append_assoc (written first) (written_all front) (written_all back))
+
+pub writing-element-returns {𝓁} : writing-element-returns-goal {𝓁}
+writing-element-returns known pieces inside =
+    let name = known.args.name.now in
+    let texts : known.borrow-extend_from_slice-7.new
+          ≡ 60 ∷ name ++ [ 62 ] ++ (known.args.inside.now ++ (60 ∷ 47 ∷ name ++ [ 62 ])) =
+      grind (with_elements, with_lists, append_assoc, append-nil) in
+    texts ∙ ap (λ it. 60 ∷ name ++ [ 62 ] ++ (it ++ (60 ∷ 47 ∷ name ++ [ 62 ]))) inside
+    ∙ grind (written_join pieces [ end name ], append_assoc, append-nil)
+
+joined_3 : (a b c : List Piece) → written_all a ++ written_all b ++ written_all c ≡ written_all (a ++ b ++ c)
+joined_3 a b c = ap (λ it. it ++ written_all c) (sym (written_join a b)) ∙ sym (written_join (a ++ b) c)
+
+written_words : (text : List ℕ) → written_all (words text) ≡ text
+written_words [] = refl
+written_words (byte ∷ text) = append-nil (byte ∷ text)
+
+joined_5 : (a b c d e : List Piece)
+    → written_all a ++ written_all b ++ written_all c ++ written_all d ++ written_all e ≡ written_all (a ++ b ++ c ++ d ++ e)
+joined_5 a b c d e =
+    ap (λ it. it ++ written_all d ++ written_all e) (joined_3 a b c)
+    ∙ ap (λ it. it ++ written_all e) (sym (written_join (a ++ b ++ c) d))
+    ∙ sym (written_join (a ++ b ++ c ++ d) e)
+
+joined_7 : (a b c d e f g : List Piece)
+    → written_all a ++ written_all b ++ written_all c ++ written_all d ++ written_all e ++ written_all f ++ written_all g
+      ≡ written_all (a ++ b ++ c ++ d ++ e ++ f ++ g)
+joined_7 a b c d e f g =
+    ap (λ it. it ++ written_all f ++ written_all g) (joined_5 a b c d e)
+    ∙ ap (λ it. it ++ written_all g) (sym (written_join (a ++ b ++ c ++ d ++ e) f))
+    ∙ sym (written_join (a ++ b ++ c ++ d ++ e ++ f) g)
+
+pub writing-times-returns {𝓁} : writing-times-returns-goal {𝓁}
+writing-times-returns known made found =
+    let now = known.in_ok-now.field-0 in
+    let is_now : now ≡ time_text known.args.now = known.time-now.ensures.value now known.in_ok-now.is in
+    let inside = λ (now : List ℕ).
+      leaf MODIFIED now ++ leaf CREATED now ++ leaf ACCESSED now ++ leaf EXPIRY now ++ leaf EXPIRES [ 70, 97, 108, 115, 101 ]
+      ++ leaf USE_COUNT [ 48 ] ++ leaf MOVED now in
+    let texts : known.borrow-extend_from_slice-6.new
+          ≡ written_all (leaf MODIFIED now) ++ written_all (leaf CREATED now) ++ written_all (leaf ACCESSED now)
+            ++ written_all (leaf EXPIRY now) ++ written_all (leaf EXPIRES [ 70, 97, 108, 115, 101 ])
+            ++ written_all (leaf USE_COUNT [ 48 ]) ++ written_all (leaf MOVED now) =
+      grind (with_elements, with_lists) in
+    let whole : known.element.result ≡ written_all (element TIMES (inside now)) =
+      known.element.ensures.value (inside now)
+        (grind (with_elements, texts, joined_7 (leaf MODIFIED now) (leaf CREATED now) (leaf ACCESSED now) (leaf EXPIRY now)
+          (leaf EXPIRES [ 70, 97, 108, 115, 101 ]) (leaf USE_COUNT [ 48 ]) (leaf MOVED now))) in
+    let same : known.element.result ≡ made = grind only found in
+    sym same ∙ whole ∙ ap (λ it. written_all (element TIMES (inside it))) is_now
+
+pub writing-escaped-returns {𝓁} : writing-escaped-returns-goal {𝓁}
+writing-escaped-returns known made found =
+    let same : known.loop-byte.written ≡ made = grind only found in
+    let ended : known.loop-byte.byte-iterator ≡ [] = grind with_lists in
+    sym same ∙ sym (append-nil known.loop-byte.written) ∙ ap (λ it. known.loop-byte.written ++ escaped it) (sym ended)
+    ∙ known.loop-byte.invariant
+
+pub writing-field-returns {𝓁} : writing-field-returns-goal {𝓁}
+writing-field-returns known made found =
+    let inside = known.borrow-extend_from_slice-3.new in
+    let name = known.args.field.now.name in
+    let kept = known.args.field.now.is_protected in
+    let text = value_text kept known.args.field.now.value in
+    let is_name = known.escaped.ensures.value _ known.in_ok-escaped.is in
+    let is_text = known.value-text.ensures.value _ known.in_ok-text.is in
+    let start_text = known.if-is_protected.value.now in
+    let one : known.borrow-extend_from_slice.new ≡ known.leaf-inside.result ++ start_text = grind with_lists in
+    let two : known.borrow-extend_from_slice-2.new ≡ known.borrow-extend_from_slice.new ++ text =
+      grind (with_elements, with_lists, is_text) in
+    let three : inside ≡ known.borrow-extend_from_slice-2.new ++ written (end VALUE) = grind with_lists in
+    let key : known.leaf-inside.result ≡ written_all (leaf KEY (escaped name)) = grind (with_elements, is_name) in
+    let texts : inside ≡ written_all (leaf KEY (escaped name)) ++ (start_text ++ text ++ written (end VALUE)) =
+      three
+      ∙ ap (λ it. it ++ written (end VALUE)) (two ∙ ap (λ it. it ++ text) (one ∙ ap (λ it. it ++ start_text) key))
+      ∙ simp append_assoc in
+    let marks = cond kept [ protected_mark ] [] in
+    let is_start : known.if-is_protected.value.now ≡ written (start VALUE marks) =
+      elim known.if-is_protected.branch [
+        | inl way ↦ grind (with_elements, with_lists, way.value-is)
+        | inr way ↦ grind (with_elements, with_lists, way.value-is)
+      ] in
+    let pieces = leaf KEY (escaped name) ++ start VALUE marks ∷ (words text ++ [ end VALUE ]) in
+    let whole : inside ≡ written_all pieces =
+      texts
+      ∙ ap (λ it. written_all (leaf KEY (escaped name)) ++ (it ++ text ++ written (end VALUE))) is_start
+      ∙ ap (λ it. written_all (leaf KEY (escaped name)) ++ (written (start VALUE marks) ++ it ++ written (end VALUE))) (sym (written_words text))
+      ∙ ap (λ it. written_all (leaf KEY (escaped name)) ++ it)
+          (append_assoc (written (start VALUE marks)) (written_all (words text)) (written (end VALUE))
+            ∙ ap (λ it. written (start VALUE marks) ++ it)
+                (ap (λ it. written_all (words text) ++ it) (sym (append-nil (written (end VALUE))))
+                  ∙ sym (written_join (words text) [ end VALUE ])))
+      ∙ sym (written_join (leaf KEY (escaped name)) (start VALUE marks ∷ (words text ++ [ end VALUE ]))) in
+    let same : known.element.result ≡ made = grind only found in
+    sym same ∙ known.element.ensures.value pieces (grind (with_elements, whole))
+
+pub writing-entry-loop-it-preserved {𝓁} : writing-entry-loop-it-preserved-goal {𝓁}
+writing-entry-loop-it-preserved known =
+    let field = known.in-Some.field-0.now in
+    let left = known.borrow-next.new in
+    let front : known.loop-it.it-iterator ≡ field ∷ left = grind with_lists in
+    let is_field = known.field.ensures.value _ known.in_ok-field.is in
+    let longer : known.borrow-extend_from_slice-3.new ≡ known.loop-it.inside ++ written_all (field_pieces field) =
+      grind (with_elements, with_lists, is_field) in
+    ap (λ it. it ++ written_all (fields_pieces left)) longer
+    ∙ append_assoc known.loop-it.inside (written_all (field_pieces field)) (written_all (fields_pieces left))
+    ∙ ap (λ it. known.loop-it.inside ++ it) (sym (written_join (field_pieces field) (fields_pieces left)))
+    ∙ ap (λ it. known.loop-it.inside ++ written_all (fields_pieces it)) (sym front)
+    ∙ known.loop-it.invariant
+
+pub writing-entry-returns {𝓁} : writing-entry-returns-goal {𝓁}
+writing-entry-returns known made found =
+    let fields = fields_pieces known.args.fields.now in
+    let id = to_base64 known.args.id.now in
+    let now = known.args.now in
+    let head = leaf ID id ++ leaf ICON [ 48 ] ++ times_pieces now in
+    let is_times = known.times.ensures.value _ known.in_ok-times.is in
+    let start : known.borrow-extend_from_slice-2.new
+          ≡ written_all (leaf ID id) ++ written_all (leaf ICON [ 48 ]) ++ written_all (times_pieces now) =
+      grind (with_elements, with_lists, is_times) in
+    let ended : known.loop-it.it-iterator ≡ [] = grind with_lists in
+    let inside : known.loop-it.inside ≡ written_all (head ++ fields) =
+      sym (append-nil known.loop-it.inside) ∙ ap (λ it. known.loop-it.inside ++ written_all (fields_pieces it)) (sym ended)
+      ∙ known.loop-it.invariant
+      ∙ ap (λ it. it ++ written_all fields) (start ∙ joined_3 (leaf ID id) (leaf ICON [ 48 ]) (times_pieces now))
+      ∙ sym (written_join head fields) in
+    let same : known.element.result ≡ made = grind only found in
+    sym same ∙ known.element.ensures.value (head ++ fields) (grind (with_elements, inside))
+
+pub writing-group-returns {𝓁} : writing-group-returns-goal {𝓁}
+writing-group-returns known made found =
+    let id = to_base64 known.args.id.now in
+    let name = escaped known.args.name.now in
+    let icon = known.args.icon.now in
+    let times = times_pieces known.args.now in
+    let expanded = leaf IS_EXPANDED [ 84, 114, 117, 101 ] in
+    let is_name = known.escaped.ensures.value _ known.in_ok-escaped.is in
+    let is_times = known.times.ensures.value _ known.in_ok-times.is in
+    let texts : known.borrow-extend_from_slice-4.new
+          ≡ written_all (leaf ID id) ++ written_all (leaf NAME name) ++ written_all (leaf ICON icon) ++ written_all times
+            ++ written_all expanded =
+      grind (with_elements, with_lists, is_name, is_times) in
+    let inside = texts ∙ joined_5 (leaf ID id) (leaf NAME name) (leaf ICON icon) times expanded in
+    let same : known.element.result ≡ made = grind only found in
+    sym same ∙ known.element.ensures.value (leaf ID id ++ leaf NAME name ++ leaf ICON icon ++ times ++ expanded) (grind (with_elements, inside))
