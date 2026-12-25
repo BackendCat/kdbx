@@ -6,6 +6,7 @@ rattle_library(
     name = "gzip",
     deps = [
         "@rattle//examples/zlib/common",
+        "@rattle//examples/zlib/deflate",
         "@rattle//examples/zlib/format",
         "@rattle//examples/zlib/inflate",
         "@rattle//library/std",

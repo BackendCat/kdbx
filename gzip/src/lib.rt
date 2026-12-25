@@ -1,9 +1,15 @@
-//! Unpacks a gzip member, RFC 1952. Rattle's own `inflate` example decodes the deflate stream.
+//! Packs and unpacks a gzip member, RFC 1952. Rattle's own zlib example does the deflate stream.
 
 #![targets("x86_64-linux")]
 #![total]
 
+ghost { from Rattle.common.specs.Claims use deflate_bound };
+
+use deflate::{Kernels, deflate};
 use inflate::inflate;
+
+/// How much work goes into the search for repeats, from 0 to 10.
+const EFFORT: u8 = 6;
 
 const HEADER_BYTES: usize = 10;
 const TRAILER_BYTES: usize = 8;
@@ -50,6 +56,28 @@ pub fn unpack(packed: &[u8], most: usize) -> Result<Vec<u8>, GzipError>
         return Err(GzipError::Damaged);
     }
     Ok(content)
+}
+
+/// One member with this content. Its header names no time and no system.
+pub fn pack(content: &[u8]) -> Vec<u8>
+    ensures { specs.IsMember result content.now }
+{
+    let mut stream = vec![0; bound(content.len())];
+    let length = deflate(content, EFFORT, Kernels::None, &mut stream);
+
+    let mut packed = Vec::with_capacity(HEADER_BYTES + length + TRAILER_BYTES);
+    packed.extend_from_slice(&[0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff]);
+    packed.extend_from_slice(&stream[..length]);
+    packed.extend_from_slice(&trailer(content));
+    packed
+}
+
+/// The room that so many bytes take at most.
+fn bound(length: usize) -> usize
+    requires { length < 2 ^ 63 }
+    ensures { result ≡ deflate_bound length }
+{
+    length + 5 * (length / 65535 + 1)
 }
 
 fn trailer(content: &[u8]) -> [u8; 8]

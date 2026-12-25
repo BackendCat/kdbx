@@ -1,9 +1,10 @@
 -- What each function may do besides computing. The first entry holds for every function that has none of its own, so only
--- `unpack` has effects. Rattle's `inflate` does not state its own, so none can be excluded here; it takes memory.
+-- `pack` and `unpack` have effects. Rattle's `deflate` and `inflate` do not state theirs, so none can be excluded here; they
+-- take memory.
 
 from Prim.Native.String use String
 from RattleDescriptions.Mode use Allowance, no_more, unrestricted
 from std.List use List, [], ◌∷◌
 
 abbrev pub allowances {𝓁} : List (String × Allowance {𝓁})
-allowances = [ ("", no_more), ("unpack", unrestricted) ]
+allowances = [ ("", no_more), ("unpack", unrestricted), ("pack", unrestricted) ]
