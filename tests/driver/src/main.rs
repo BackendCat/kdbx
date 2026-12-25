@@ -97,6 +97,7 @@ fn name(error: Error) -> String {
             Feature::Derivation => "derivation",
             Feature::Argon2 => "argon2",
             Feature::Compression => "compression",
+            Feature::Dictionary => "dictionary",
             Feature::Gzip => "gzip",
             Feature::Stream => "stream",
             Feature::MixedText => "mixed-text",
