@@ -42,7 +42,7 @@ pub fn rename_new(from: &Path, to: &Path) -> io::Result<Renamed> {
         0 => Ok(Renamed::Done),
         EXISTS => Ok(Renamed::IsTaken),
         code if is_unknown(code) => {
-            Err(io::Error::other("on this file system no rename is sure not to replace another file, so nothing is saved there"))
+            Err(io::Error::other("on this file system no rename is sure not to replace another file"))
         }
         code => Err(io::Error::from_raw_os_error(code)),
     }

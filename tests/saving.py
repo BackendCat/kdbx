@@ -239,10 +239,23 @@ def put(file):
     path.rename(FILE)
 
 
+THEIRS, THIRD = database_of_another_program("theirs"), database_of_another_program("third")
+
+
+def report_is_true(name, status, told):
+    """The last lines say of each name what it holds, or that it can't be read, and leave out no file of the folder."""
+    known = {OLD: "the file as it was opened", THEIRS: "something else", THIRD: "something else"}
+    there = {str(path): known.get(path.read_bytes(), "this change") for path in FOLDER.iterdir()}
+    said = dict(line.split(": ", 1) for line in told.splitlines() if line.startswith(f"{FOLDER}/"))
+    there |= {path: what for path, what in said.items() if what.startswith("can't be read: ") and path in there}
+    check(f"{name}: a status of its own", status, 4)
+    check(f"{name}: what each name holds", {path: what for path, what in said.items() if what != "nothing"}, there)
+    check(f"{name}: what failed comes first", told.startswith(f"{FOLDER}/"), False)
+
+
 def another_save_at_any_moment():
     """Another program puts its file there before each system call, on a file system that can exchange two names and on one that
     can't. Whatever comes, its save and the old file are in the folder afterwards, and the status and the text fit."""
-    theirs = database_of_another_program("theirs")
     for has_exchange in (True, False):
         place = 0
         while True:
@@ -252,7 +265,7 @@ def another_save_at_any_moment():
             def visit(count, call, flags):
                 nonlocal is_done
                 if count == place:
-                    put(theirs)
+                    put(THEIRS)
                     is_done = call
                 if call == "renameat2" and flags == EXCHANGE and not has_exchange:
                     return errno.EOPNOTSUPP
@@ -261,27 +274,23 @@ def another_save_at_any_moment():
             if not is_done:
                 break
             name = f"another save before call {place}, {is_done}{'' if has_exchange else ', no exchange'}"
-            files = [path.read_bytes() for path in FOLDER.iterdir()]
             told = (WORK / "error").read_text()
-            check(f"{name}: it is still there", files.count(theirs), 1)
-            check(f"{name}: no hidden file is left", others(), [])
-            if FILE.read_bytes() != theirs:
-                check(f"{name}: the change was made to that file", (status, backups() == [theirs]), (0, True))
-            elif status == 0:
-                check(f"{name}: it came after the last look", (backups() == [OLD], told), (True, ""))
+            check(f"{name}: it is still there", [path.read_bytes() for path in FOLDER.iterdir()].count(THEIRS), 1)
+            if status == 4:
+                report_is_true(name, status, told)
+            elif status == 0 and backups() == [OLD]:
+                check(f"{name}: it came after the last look", (FILE.read_bytes() == THEIRS, told, others()), (True, "", []))
                 late = place
-            elif backups():
-                check(f"{name}: both are named", (status, backups() == [OLD], "without this change" in told and str(FILE) in told and ".bak" in told),
-                      (4, True, True))
+            elif status == 0:
+                check(f"{name}: the change was made to that file", (backups() == [THEIRS], told, others()), (True, "", []))
             else:
-                check(f"{name}: refused", (status, "meanwhile" in told), (2, True))
+                check(f"{name}: refused", (status, "meanwhile" in told, names()), (2, True, [FILE.name]))
             place += 1
         check(f"a save is seen until the end, exchange {has_exchange}", place - late < 8, True)
 
 
 def writers_in_progress():
-    """A program that opened the file before the save goes on writing to it after that, when it has another name."""
-    theirs = database_of_another_program("theirs")
+    """A program that opened a file of the save goes on writing to it after that, when it has another name or none."""
     for has_exchange in (True, False):
         fresh_folder()
         writer = FILE.open("r+b")
@@ -295,53 +304,95 @@ def writers_in_progress():
                 return errno.EOPNOTSUPP
             renamed += 1
             if renamed == 2:
-                writer.write(theirs)
+                writer.write(THEIRS)
                 writer.truncate()
                 writer.close()
 
         status = tracing.trace([PROGRAM, *ADD], TYPED, WORK, visit)
-        told = (WORK / "error").read_text()
         name = f"a writer in progress, exchange {has_exchange}"
-        check(f"{name}: told", (status, "at the same time" in told, "what it wrote to the old file" in told), (4, True, True))
-        check(f"{name}: both saves are there", (backups() == [theirs], shown(FILE, "New one") is not None), (True, True))
-        check(f"{name}: a later save keeps them", (program("add", FILE, "y")[0], backups()[0] == theirs), (0, True))
+        report_is_true(name, status, (WORK / "error").read_text())
+        check(f"{name}: both saves are there", (backups() == [THEIRS], shown(FILE, "New one") is not None), (True, True))
+        check(f"{name}: a later save keeps them", (program("add", FILE, "y")[0], backups()[0] == THEIRS), (0, True))
 
 
-def names_that_can_not_be_given_back():
-    """Another program saves at the last moment, and then the way back fails, or a third save comes."""
-    theirs, third = database_of_another_program("theirs"), database_of_another_program("third")
-    for name, has_exchange, second in [
-        ("the way back fails", True, lambda: errno.EIO),
-        ("a third save", True, lambda: put(third)),
-        ("the way back fails, no exchange", False, lambda: errno.EIO),
-        ("a third save, no exchange", False, lambda: put(third)),
-    ]:
-        fresh_folder()
-        renamed = 0
+def nothing_removed_after_the_first_name():
+    """Whatever fails or comes after the first change of a name, no file is removed from then on."""
+    def taken():
+        FILE.write_bytes(THIRD)
 
-        def visit(_, call, flags):
-            nonlocal renamed
-            if call != "renameat2":
-                return
-            if flags == EXCHANGE and not has_exchange:
-                return errno.EOPNOTSUPP
-            renamed += 1
-            return put(theirs) if renamed == 1 else second() if renamed == 2 else None
+    failures = [("fails", lambda: errno.ENOSPC), ("a third save", lambda: put(THIRD)), ("a taken name", taken)]
+    for has_exchange in (True, False):
+        for is_theirs in (True, False):
+            for what, second in failures:
+                fresh_folder()
+                calls = []
 
-        status = tracing.trace([PROGRAM, *ADD], TYPED, WORK, visit)
-        told = (WORK / "error").read_text()
-        files = {str(path): path.read_bytes() for path in FOLDER.iterdir()}
-        check(f"{name}: a status of its own", status, 4)
-        check(f"{name}: their save is there", list(files.values()).count(theirs), 1)
-        check(f"{name}: the third save too", list(files.values()).count(third), int("third" in name))
-        check(f"{name}: each file is named, {told!r}", [path for path in files if path not in told], [])
+                def visit(_, call, flags):
+                    if call == "renameat2" and flags == EXCHANGE and not has_exchange:
+                        return errno.EOPNOTSUPP
+                    calls.append(call)
+                    if call == "renameat2" and calls.count(call) == 1 and is_theirs:
+                        put(THEIRS)
+                    if call == "renameat2" and calls.count(call) == 2:
+                        return second()
+
+                status = tracing.trace([PROGRAM, *ADD], TYPED, WORK, visit)
+                name = f"{what}, theirs {is_theirs}, exchange {has_exchange}"
+                report_is_true(name, status, (WORK / "error").read_text())
+                later = calls[calls.index("renameat2"):]
+                check(f"{name}: nothing is removed", [call for call in later if call in ("unlink", "unlinkat", "rename")], [])
+                files = [path.read_bytes() for path in FOLDER.iterdir()]
+                check(f"{name}: their save, or the old file", files.count(THEIRS if is_theirs else OLD), 1)
+
+
+def another_file_at_the_hidden_name():
+    """Before any name is changed, only the file that the program made is removed."""
+    fresh_folder()
+    is_there = False
+
+    def visit(_, call, __):
+        nonlocal is_there
+        if call == "fsync" and not is_there:
+            is_there = True
+            [made] = FOLDER.glob(".*.saving-*")
+            theirs = FOLDER / "of another program"
+            theirs.write_bytes(THEIRS)
+            theirs.rename(made)
+
+    status = tracing.trace([PROGRAM, *ADD], TYPED, WORK, visit)
+    [made] = others()
+    told = (WORK / "error").read_text()
+    check("a replaced hidden file stays", (status, (FOLDER / made).read_bytes() == THEIRS, FILE.read_bytes() == OLD, made in told),
+          (2, True, True, True))
+
+
+def failed_looks():
+    """All errors are told, and a file that can't be read again is no save of another program."""
+    fresh_folder()
+    synced = 0
+    is_failed = False
+
+    def visit(_, call, __):
+        nonlocal synced, is_failed
+        if call == "fsync":
+            synced += 1
+            return errno.EIO if synced == 2 else None
+        if call == "openat" and synced == 2 and not is_failed:
+            is_failed = True
+            return errno.EIO
+
+    status = tracing.trace([PROGRAM, *ADD], TYPED, WORK, visit)
+    told = (WORK / "error").read_text()
+    check("two failures", (status, "waiting for the disk failed" in told, f"{FILE}: can't be read: " in told, told.count("Input/output error")),
+          (4, True, True, 2))
+    check("the files are there", (backups() == [OLD], shown(FILE, "New one") is not None), (True, True))
 
 
 def no_way_to_be_sure():
     """A file system without either step: nothing is changed."""
     fresh_folder()
     status = tracing.trace([PROGRAM, *ADD], TYPED, WORK, lambda _, call, __: errno.EINVAL if call == "renameat2" else None)
-    check("no rename without replacing", (status, "nothing is saved there" in (WORK / "error").read_text()), (2, True))
+    check("no rename without replacing", (status, "no rename is sure" in (WORK / "error").read_text()), (2, True))
     check("nothing changed there", (names(), FILE.read_bytes() == OLD), ([FILE.name], True))
 
 
@@ -398,7 +449,7 @@ def every_call():
                 check(f"{name}: the old file is there", files.count(OLD), 1)
                 state = "none" if not FILE.exists() else "old" if FILE.read_bytes() == OLD else "new"
                 if state == "none":
-                    check(f"{name}: only between two names", (is_killed, has_exchange, backups() == [OLD], len(others())), (True, False, True, 1))
+                    check(f"{name}: only between two names", (has_exchange, backups() == [OLD], len(others())), (False, True, 1))
                 else:
                     check(f"{name}: a whole file", dump(FILE), old_view if state == "old" else new_view)
                 if is_killed:
@@ -409,9 +460,10 @@ def every_call():
                 else:
                     told = (WORK / "error").read_text()
                     check(f"{name}: what is left is named, {told!r}", [it for it in others() if it not in told], [])
-                    is_right = state == ("old" if status else "new")
-                    is_said = status == 2 and "the file is changed, but" in told or status == 4 and "can't be read" in told
-                    check(f"{name}: the status {status} fits, {told!r}", is_right or is_said, True)
+                    if status == 4:
+                        report_is_true(name, status, told)
+                    elif state != ("old" if status else "new"):
+                        check(f"{name}: the status {status} fits, {told!r}", (status, "the file is changed, but" in told), (2, True))
                 place += 1
         check(f"kills before and after the new name, exchange {has_exchange}", (counts["old"] > 20, counts["new"] > 2, counts["none"] > 0),
               (True, True, not has_exchange))
@@ -425,7 +477,9 @@ kinds_of_files()
 what_a_save_could_harm()
 another_save_at_any_moment()
 writers_in_progress()
-names_that_can_not_be_given_back()
+nothing_removed_after_the_first_name()
+another_file_at_the_hidden_name()
+failed_looks()
 no_way_to_be_sure()
 full_disk()
 every_call()

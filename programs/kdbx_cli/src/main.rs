@@ -25,7 +25,7 @@ use words::in_words;
 const NOT_FOUND: u8 = 1;
 const NOT_DONE: u8 = 2;
 const WRONG_KEY: u8 = 3;
-const CONFLICT: u8 = 4;
+const UNCLEAR: u8 = 4;
 
 /// Why it was not done, and how the program ends.
 struct Failure {
@@ -50,7 +50,7 @@ impl From<Trouble> for Failure {
     fn from(trouble: Trouble) -> Failure {
         match trouble {
             Trouble::NotDone(message) => Failure { message, status: NOT_DONE },
-            Trouble::Conflict(message) => Failure { message, status: CONFLICT },
+            Trouble::Unclear(message) => Failure { message, status: UNCLEAR },
         }
     }
 }

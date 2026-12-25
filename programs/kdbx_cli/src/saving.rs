@@ -1,9 +1,10 @@
 //! How a changed file takes the place of the old one.
 //!
-//! Nothing that is on the disk is replaced or removed here, but for the file that this program made itself. The new file is
-//! written beside the old one and reaches the disk before the two change their names with each other. So at every moment the
-//! name stands for a whole file. What comes out under the other name is looked at: if it is the file that was opened, it gets
-//! a name of its own as a backup, and else its old name back.
+//! Nothing that is on the disk is replaced here. The new file is written beside the old one and reaches the disk before the two
+//! change their names with each other, so at every moment the name stands for a whole file. What had the name before gets one
+//! of its own as a backup, whatever it is. Only the file that this program made is ever removed, and only as long as no name
+//! was changed: after that another program may have it open. At the end the files are read again, and if one is not what it
+//! should be, a person reads what each name holds.
 
 use crate::renaming::{Renamed, exchange, rename_new};
 use crate::shown::shown;
@@ -20,26 +21,20 @@ const WRITABLE: u32 = 0o200;
 /// How many saves of one file in one second find a name for their backup.
 const MOST_NAMES: u32 = 1000;
 
-/// Why a save did not end as it should. Each text says which name holds what.
+const THIS_CHANGE: &str = "this change";
+const AS_OPENED: &str = "the file as it was opened";
+
+/// Why a save did not end as it should.
 pub enum Trouble {
-    /// The change is not in the file, or the disk may not have it.
+    /// No name was changed, so the file is as it was.
     NotDone(String),
-    /// Another program saved the file too, and a person has to look at both.
-    Conflict(String),
+    /// Names were changed. The text says what failed and what each name holds, and a person has to look.
+    Unclear(String),
 }
 
 impl From<String> for Trouble {
     fn from(message: String) -> Trouble {
         Trouble::NotDone(message)
-    }
-}
-
-impl Trouble {
-    fn and(self, note: &str) -> Trouble {
-        match self {
-            Trouble::NotDone(message) => Trouble::NotDone(message + note),
-            Trouble::Conflict(message) => Trouble::Conflict(message + note),
-        }
     }
 }
 
@@ -89,8 +84,8 @@ impl Target {
         let made = beside(&self.path, ".", &format!(".saving-{digits}"));
 
         let status = self.changeable()?;
-        // From here on `made` is a file of this program, so it may be removed.
         let file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&made).map_err(|error| at(&made, &error))?;
+        let own = identity(&file.metadata().map_err(|error| format!("{}. This empty file is left over", at(&made, &error)))?);
         let is_ready = write_whole(file, new, &status).map_err(|error| at(&made, &error)).and_then(|()| {
             if fs::read(&made).map_err(|error| at(&made, &error))? != new {
                 return Err("the disk did not keep the new file as it was written, so it was not used".to_string());
@@ -101,100 +96,25 @@ impl Target {
             if fs::read(&self.path).map_err(|error| at(&self.path, &error))? != self.old {
                 return Err(format!("another program changed {} meanwhile, so it was left as it is", shown_path(&self.path)));
             }
-            Ok(())
+            exchange(&made, &self.path).map_err(|error| failed("the exchange of the two files", &self.path, &error))
         });
-        if let Err(reason) = is_ready {
-            return Err(Trouble::NotDone(reason + &removed(&made)));
-        }
+        let is_exchanged = is_ready.map_err(|reason| reason + &removed(&made, own))?;
 
-        let stamp = stamp(now);
-        let outcome = match exchange(&made, &self.path) {
-            Ok(true) => self.keep_displaced(&made, new, &stamp),
-            Ok(false) => self.replace_in_two_steps(&made, &stamp),
-            Err(error) => Err(Trouble::NotDone(at(&self.path, &error) + &removed(&made))),
-        };
-        let synced = folder.sync_all().map_err(|error| format!("the disk may not have the new names yet: {error}"));
-        match (outcome, synced) {
-            (Ok(backup), synced) => {
-                self.look_again(&backup, new)?;
-                synced.map_err(|reason| format!("the file is changed, but {reason}"))?;
-                Ok(backup)
+        let mut errors = Vec::new();
+        let backup = match self.back_up(if is_exchanged { &made } else { &self.path }, &stamp(now)) {
+            Ok(backup) => Some(backup),
+            Err(reason) if !is_exchanged => return Err(Trouble::NotDone(reason + &removed(&made, own))),
+            Err(reason) => {
+                errors.push(reason);
+                None
             }
-            (Err(trouble), Ok(())) => Err(trouble),
-            (Err(trouble), Err(reason)) => Err(trouble.and(&format!(". Also, {reason}"))),
-        }
-    }
-
-    /// The new file has the name, and what had it before is at `made`. That becomes the backup, if it is the file that was
-    /// opened. Else it gets its name back.
-    fn keep_displaced(&self, made: &Path, new: &[u8], stamp: &str) -> Result<PathBuf, Trouble> {
-        let reason = match self.wrong_with(made) {
-            None => match self.back_up(made, stamp) {
-                Ok(backup) => return Ok(backup),
-                Err(reason) => reason,
-            },
-            Some(reason) => reason,
         };
-        let (path, other) = (shown_path(&self.path), shown_path(made));
-        match exchange(made, &self.path) {
-            Ok(true) => {}
-            Ok(false) => return Err(Trouble::Conflict(format!("{reason}. {path} holds this change, and {other} what was there before"))),
-            Err(error) => {
-                return Err(Trouble::Conflict(format!(
-                    "{reason}. It could not get its name back ({error}): {path} holds this change, and {other} what was there before"
-                )));
-            }
+        if !is_exchanged {
+            // For a moment nothing has the name.
+            errors.extend(rename_new(&made, &self.path).and_then(or_taken).err().map(|error| failed("naming the new file", &self.path, &error)));
         }
-        match fs::read(made) {
-            Ok(bytes) if bytes == new => {
-                Err(Trouble::NotDone(format!("{reason}. {path} holds again what was there, without this change{}", removed(made))))
-            }
-            Ok(_) => Err(Trouble::Conflict(format!(
-                "{reason}. {path} holds again what was there, and {other} what another program saved right after this change"
-            ))),
-            Err(error) => Err(Trouble::Conflict(format!(
-                "{reason}. {path} holds again what was there. {other} was not removed, since it can't be read: {error}"
-            ))),
-        }
-    }
-
-    /// For file systems that can't exchange two names. For a moment nothing has the name.
-    fn replace_in_two_steps(&self, made: &Path, stamp: &str) -> Result<PathBuf, Trouble> {
-        let backup = self.back_up(&self.path, stamp).map_err(|reason| reason + &removed(made))?;
-        let (path, other) = (shown_path(&self.path), shown_path(&backup));
-        let reason = match self.wrong_with(&backup) {
-            Some(reason) => reason,
-            None => match rename_new(made, &self.path) {
-                Ok(Renamed::Done) => return Ok(backup),
-                Ok(Renamed::IsTaken) => {
-                    return Err(Trouble::Conflict(format!(
-                        "another program saved the file meanwhile. {path} holds its save, without this change, and {other} the file \
-                         as it was{}",
-                        removed(made)
-                    )));
-                }
-                Err(error) => at(&self.path, &error),
-            },
-        };
-        let note = removed(made);
-        match rename_new(&backup, &self.path) {
-            Ok(Renamed::Done) => Err(Trouble::NotDone(format!("{reason}. {path} holds again what was there, without this change{note}"))),
-            Ok(Renamed::IsTaken) => Err(Trouble::Conflict(format!(
-                "{reason}. {path} holds what another program saved after that, and {other} what was there before{note}"
-            ))),
-            Err(error) => Err(Trouble::Conflict(format!(
-                "{reason}. It could not get its name back ({error}): what was at {path} is at {other} now{note}"
-            ))),
-        }
-    }
-
-    /// Why the file that had the name is not the one that was opened.
-    fn wrong_with(&self, displaced: &Path) -> Option<String> {
-        match fs::read(displaced) {
-            Ok(bytes) if bytes == self.old => None,
-            Ok(_) => Some("another program saved the file meanwhile".to_string()),
-            Err(error) => Some(format!("the file that was there can't be read again: {error}")),
-        }
+        errors.extend(folder.sync_all().err().map(|error| failed("waiting for the disk", &self.folder, &error)));
+        self.look_again(&made, backup, new, errors)
     }
 
     /// Gives a file the first name for a backup that nothing has.
@@ -205,26 +125,35 @@ impl Target {
             match rename_new(displaced, &backup) {
                 Ok(Renamed::Done) => return Ok(backup),
                 Ok(Renamed::IsTaken) => {}
-                Err(error) => return Err(at(&backup, &error)),
+                Err(error) => return Err(failed("naming the backup", &backup, &error)),
             }
         }
         Err("no name is free for a backup".to_string())
     }
 
-    /// A program that had the old file open may have written to it after it lost its name, and another one may have replaced
-    /// the new file. Nobody can see what comes later than this look.
-    fn look_again(&self, backup: &Path, new: &[u8]) -> Result<(), Trouble> {
-        let holds = |path: &Path, bytes: &[u8], own: &str, others: &str| match fs::read(path) {
-            Ok(found) if found == bytes => (true, format!("{} holds {own}", shown_path(path))),
-            Ok(_) => (false, format!("{} holds {others}", shown_path(path))),
-            Err(error) => (false, format!("{} can't be read: {error}", shown_path(path))),
+    /// Reads all files of a save. Another program may have replaced one, or have written to one that it had open. Nobody can
+    /// see what comes later than this look.
+    fn look_again(&self, made: &Path, backup: Option<PathBuf>, new: &[u8], mut errors: Vec<String>) -> Result<PathBuf, Trouble> {
+        let found = |path: &Path| match fs::read(path) {
+            Ok(bytes) if bytes == new => THIS_CHANGE.to_string(),
+            Ok(bytes) if bytes == self.old => AS_OPENED.to_string(),
+            Ok(_) => "something else".to_string(),
+            Err(error) if error.kind() == ErrorKind::NotFound => "nothing".to_string(),
+            Err(error) => format!("can't be read: {error}"),
         };
-        let (is_new, changed) = holds(&self.path, new, "this change", "its save, without this change");
-        let (is_old, kept) = holds(backup, &self.old, "the file as it was", "what it wrote to the old file, without this change");
-        if is_new && is_old {
-            return Ok(());
+        let (now_there, kept) = (found(&self.path), backup.as_deref().map(found));
+        let is_right = errors.is_empty() && now_there == THIS_CHANGE && kept.as_deref() == Some(AS_OPENED);
+        if let Some(backup) = backup.as_ref().filter(|_| is_right) {
+            return Ok(backup.clone());
         }
-        Err(Trouble::Conflict(format!("another program saved the file at the same time. {changed}. {kept}")))
+
+        if errors.is_empty() {
+            errors.push("after the save, not every name holds what it should".to_string());
+        }
+        errors.push(format!("{}: {now_there}", shown_path(&self.path)));
+        errors.extend(backup.iter().zip(kept).map(|(path, kept)| format!("{}: {kept}", shown_path(path))));
+        errors.push(format!("{}: {}", shown_path(made), found(made)));
+        Err(Trouble::Unclear(errors.join("\n")))
     }
 
     /// The status of the file, if a save changes all of it that there is, and its owner lets it be changed.
@@ -269,11 +198,21 @@ fn beside(path: &Path, before: &str, after: &str) -> PathBuf {
     path.with_file_name(name)
 }
 
-/// Removes a file that this program made. The text is empty, or says that the file is still there.
-fn removed(made: &Path) -> String {
-    match fs::remove_file(made) {
+/// Removes the file that this program made, if the name still stands for that. The text is empty, or says what is left.
+fn removed(made: &Path, own: (u64, u64)) -> String {
+    let is_removed = fs::symlink_metadata(made).and_then(|status| {
+        if identity(&status) == own { fs::remove_file(made) } else { Err(io::Error::other("it is another file now")) }
+    });
+    match is_removed {
         Ok(()) => String::new(),
-        Err(error) => format!(". {} is left over and can be deleted: {error}", shown_path(made)),
+        Err(error) => format!(". {} was not removed: {error}", shown_path(made)),
+    }
+}
+
+fn or_taken(renamed: Renamed) -> io::Result<()> {
+    match renamed {
+        Renamed::Done => Ok(()),
+        Renamed::IsTaken => Err(io::Error::other("something else has this name")),
     }
 }
 
@@ -312,6 +251,10 @@ fn write_whole(mut file: File, bytes: &[u8], old: &Metadata) -> io::Result<()> {
     file.set_permissions(old.permissions())?;
     file.write_all(bytes)?;
     file.sync_all()
+}
+
+fn failed(what: &str, path: &Path, error: &io::Error) -> String {
+    format!("{what} failed: {}", at(path, error))
 }
 
 fn at(path: &Path, error: &io::Error) -> String {
