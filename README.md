@@ -10,7 +10,7 @@ Reads and writes the password files of [KeePass](https://keepass.info), KeePassX
 > [!WARNING]
 > Nobody has audited this, and Rattle is a research preview. Keep the program that you trust, and copies of your files. Read [what is not proved](#what-is-not-proved).
 
-This is an independent project, not made or endorsed by the authors of KeePass or KeePassXC.
+An independent project, not made or endorsed by the authors of KeePass or KeePassXC.
 
 ## The program
 
@@ -42,7 +42,7 @@ ENTRY is a title or path as `list` prints it. `--help` has the rest, such as key
 
 Passwords come from the input, never from arguments: first that of the file, then a new one. [kdbx.sh](programs/kdbx_cli/kdbx.sh) hides what is typed.
 
-**A save** happens beside the file: write the new one, wait for the disk, read it back, open it and compare. Only then it gets the name, and the old file stays as `FILE.bak`. So the name always stands for a whole file. It is refused while KeePassXC's lock file is there, or if somebody changed the file meanwhile. Mode and owner stay, extended attributes don't. A program that is killed can leave a `.FILE.new-...` or `.FILE.bak-...` behind, which are encrypted. An old password stays in the entry's history and in `FILE.bak`.
+**A save** happens beside the file: write the new one, wait for the disk, read it back, open it and compare. Only then it gets the name, and the old file stays as `FILE.bak`. So the name always stands for a whole file. It is refused while KeePassXC's lock file is there, or if somebody changed the file meanwhile. Mode and owner stay. A program that is killed can leave a `.FILE.new-...` or `.FILE.bak-...` behind, which are encrypted. An old password stays in the entry's history and in `FILE.bak`.
 
 Control characters are printed as `\u{...}`, so a title can't change what the terminal shows.
 
@@ -114,7 +114,7 @@ Then put `"@kdbx//:kdbx"` in the `deps` of your `rattle_binary`.
 
 ## Which files
 
-What real KeePass programs write should be read. Anything else is refused as a whole, never shown in part.
+What real KeePass programs write should be read. Anything else is refused as a whole.
 
 | | Read | Refused |
 |---|---|---|
@@ -145,9 +145,9 @@ AnTT checks these theorems, without axioms or gaps. [container/specs](container/
 ## What is not proved
 
 - That an error is the right one, that every good file is read, or that random bytes are random.
-- That a saved file can be read in only one way. The proof says that it has the right content, not that no other fits. So the program opens it again and compares.
+- That a saved file can be read in only one way. The proof says that the right content fits, not that no other does. So the program opens it again and compares.
 - That the definitions are those of the standards and of KeePass. Tests compare whole files, before and after edits, with [pykeepass](https://github.com/libkeepass/pykeepass) and KeePassXC.
-- That the document is valid XML. It is taken apart, not validated.
+- That the document is valid XML, or that a save keeps extended attributes of the file (it does not).
 - What the terminal program does, with its saves. Tests kill it before each system call, let each call fail, and fill the disk.
 - That unpacking and packing have no other effects, since Rattle's own code doesn't state them. See [Allows](container/specs/Allows.antt).
 - Time, and which memory is read. Argon2 reads it by the password. Nothing is wiped afterwards.
