@@ -8,16 +8,17 @@ from Rattle.kdbx.crate.given use
     expected-with_value-given, expected-with_values-given,
     document-are_alike-given, document-with_key-given, document-with_values-given,
     events-attribute-given, events-is_blank-given, events-read_events-given, vault-binaries-given, vault-pair-given,
-    standing-place_behind-given, steps-is_whole-given, steps-marked-given, vault-read_document-given, vault-skip-given, writing-entry-given, writing-escaped-given
+    edits-has_no_other-given, standing-is_among-given, standing-placed-given, standing-standing_behind-given, standing-text_there-given,
+    steps-is_whole-given, steps-marked-given, vault-read_document-given, vault-skip-given, writing-entry-given, writing-escaped-given
 from Rattle.kdbx.specs use Each, IsBinary, IsBlank, Nodes, Reads, Selects, binary_values, elements, flat, held, leaves
 from Rattle.kdbx.specs.Elements use escaped, fields_pieces, leaf, times_pieces
 from Rattle.kdbx.specs.Document use IsInProtected, is_text, rekeyed
 from Rattle.kdbx.specs.Edits use
-    AreVersions, MayKeep, MayWrite, all_moved, below_new, filed, in_new, with_value, with_values
+    AreDropped, AreVersions, Each as All, IsOtherId, AreWritten, all_moved, below_new, filed, in_new, with_value, with_values
 from Rattle.kdbx.specs.Reading use Closes, Completes, IsSound
-from Rattle.kdbx.specs.Steps use Runs, is_whole, standing_behind, without_mark
+from Rattle.kdbx.specs.Steps use is_among, is_whole, outside, placed_from, standing_behind, texts_there, without_mark
 from Rattle.kdbx.types use
-    events-Event as Event, events-Leaf as Leaf, places-KEY as KEY, places-Place as Place, places-VALUE as VALUE,
+    document-Document as Document, events-Event as Event, events-Leaf as Leaf, places-KEY as KEY, places-Place as Place, places-VALUE as VALUE,
     vault-Entry as Entry, vault-EntryField as EntryField, vault-Group as Group
 from Rattle.xml.specs use written_all
 from Rattle.xml.types use pieces-Piece as Piece
@@ -175,11 +176,36 @@ writing-entry = record {
       now.inside ++ written_all (fields_pieces now.it-iterator) ≡ now.inside-initial ++ written_all (fields_pieces now.fields.now);
 }
 
-abbrev pub standing-place_behind {𝓁} : standing-place_behind-given {𝓁, _}
-standing-place_behind = record {
-  loop-piece = λ now.
-      standing_behind now.standing now.piece-iterator
-      ≡ standing_behind (record { around = []; groups = 0; entries = 0 }) now.pieces.now;
+abbrev pub standing-standing_behind {𝓁} : standing-standing_behind-given {𝓁, _}
+standing-standing_behind = record {
+  loop-piece = λ now. standing_behind now.standing now.piece-iterator ≡ standing_behind outside now.pieces.now;
+}
+
+abbrev pub standing-is_among {𝓁} : standing-is_among-given {𝓁, _}
+standing-is_among = record {
+  loop-rest = λ now. is_among now.within now.rest.now ≡ is_among now.within now.around.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub standing-placed {𝓁} : standing-placed-given {𝓁, _}
+standing-placed = record {
+  loop-rest = λ now.
+      now.found ++ placed_from now.name.now now.standing now.rest.now ≡ placed_from now.name.now now.args.standing now.pieces.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub standing-text_there {𝓁} : standing-text_there-given {𝓁, _}
+standing-text_there = record {
+  loop-rest = λ now.
+      held (λ it. it.now) now.found ++ texts_there now.within now.rest.now ≡ texts_there now.within now.placed.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub edits-has_no_other {𝓁} : edits-has_no_other-given {𝓁, _}
+edits-has_no_other = record {
+  loop-rest = λ now.
+      All (IsOtherId now.id.now now.group) now.rest.now → All (IsOtherId now.id.now now.group) now.all;
+  loop-rest-measure = λ now. length now.rest;
 }
 
 abbrev pub steps-marked {𝓁} : steps-marked-given {𝓁, _}
@@ -197,13 +223,13 @@ steps-is_whole = record {
 
 abbrev pub edits-impl-Document-a-with_dropped_versions {𝓁} : edits-impl-Document-a-with_dropped_versions-given {𝓁, _}
 edits-impl-Document-a-with_dropped_versions = record {
-  loop-document = λ now. Runs (MayKeep now.entry) now.self.now now.document;
+  loop-document = λ now. AreDropped now.entry now.self.now now.document;
 }
 
+-- What is still to be written leads from here to where all fields lead from the start.
 abbrev pub edits-impl-Document-a-with_fields {𝓁} : edits-impl-Document-a-with_fields-given {𝓁, _}
 edits-impl-Document-a-with_fields = record {
-  loop-field = λ now.
-      (done : List EntryField)
-      × (done ++ now.field-iterator ≡ now.fields.now)
-      × Runs (MayWrite now.entry now.fields.now) now.self.now now.document;
+  loop-field = λ now. (last : Document)
+      → AreWritten now.entry now.field-iterator now.document last
+      → AreWritten now.entry now.fields.now now.self.now last;
 }

@@ -53,7 +53,9 @@ pub const IS_EXPANDED: [u8; 10] = *b"IsExpanded";
 pub const ORIGIN: [u8; 19] = *b"PreviousParentGroup";
 pub const BIN: [u8; 14] = *b"RecycleBinUUID";
 pub const BIN_CHANGED: [u8; 17] = *b"RecycleBinChanged";
-pub const BIN_ENABLED: &str = "RecycleBinEnabled";
+pub const BIN_ENABLED: [u8; 17] = *b"RecycleBinEnabled";
+/// The id that stands for no group.
+pub const NO_ID: [u8; 16] = [0; 16];
 pub const PROTECTION: [u8; 16] = *b"MemoryProtection";
 pub const TAGS: [u8; 4] = *b"Tags";
 pub const AUTO_TYPE: [u8; 8] = *b"AutoType";

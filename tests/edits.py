@@ -294,12 +294,12 @@ def settings():
             edited(f"{name} of {text!r}", with_setting(name, f"<{name}>{text}</{name}>"), change, by_keepassxc=False)
         edited(f"no {name}", with_setting(name, ""), change, by_keepassxc=False)
     name = "RecycleBinEnabled"
-    for text in "1", "yes", "null", " True ", "True\n", "<x/>":
+    for text in "1", "yes", "null", " True ", "True\n":
         refused(f"{name} of {text!r}", with_setting(name, f"<{name}>{text}</{name}>"), f"unsupported-setting-{name}", removal)
     refused(f"two of {name}", with_setting(name, f"<{name}>True</{name}>" * 2), f"unsupported-setting-{name}", removal)
     for text in "true", "TRUE", "tRuE":
         edited(f"{name} of {text!r}", with_setting(name, f"<{name}>{text}</{name}>"), removal, by_keepassxc=False)
-    for text in "", "false", "FALSE":
+    for text in "", "false", "FALSE", "<x/>":
         refused(f"{name} of {text!r}", with_setting(name, f"<{name}>{text}</{name}>"), "unsupported-no-bin", removal)
     edited("RecycleBinEnabled as a reference", with_setting("RecycleBinEnabled", "<RecycleBinEnabled>Tru&#101;</RecycleBinEnabled>"), removal, by_keepassxc=False)
     refused("no bin by a reference", with_setting("RecycleBinEnabled", "<RecycleBinEnabled>F&#97;lse</RecycleBinEnabled>"), "unsupported-no-bin", removal)

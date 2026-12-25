@@ -103,8 +103,9 @@ class Model:
         for old in versions[:len(versions) - len(kept)]:
             if old is not version:
                 history.remove(old)
+        history = add(entry, "History") if history is None else history
         if kept:
-            (add(entry, "History") if history is None else history).append(version)
+            history.append(version)
         for name, value, is_protected in fields:
             own = [field for field in entry.findall("String") if field.findtext("Key") == name]
             if own:

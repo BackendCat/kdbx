@@ -1,9 +1,12 @@
 //! In which element a piece of a document stands, told by the pieces before it.
 
-ghost { from Rattle.kdbx.specs.Steps use inside, innermost, passed, place_behind, started };
+ghost { from Rattle.kdbx.specs.Steps use inside, innermost, is_among, is_start, outside, passed, place_behind, placed_from, same_place, standing_behind, started, text_behind, texts_in, texts_there };
 
 use super::places::{ENTRY, FIELD, FILE, GROUP, HISTORY, META, ROOT, TIMES, same};
+use container::{Error, Place as Damage};
 use xml::Piece;
+
+const DAMAGED: Error = Error::Damaged(Damage::Document);
 
 /// An element that an edit is about. The numbers are indices of the view.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -33,7 +36,7 @@ pub struct Standing {
 
 impl Standing {
     pub fn new() -> Standing
-        ensures { result ≡ record { around = []; groups = 0; entries = 0 } }
+        ensures { result ≡ outside }
     {
         Standing { around: Vec::new(), groups: 0, entries: 0 }
     }
@@ -79,21 +82,129 @@ impl Standing {
 pub fn stands_in(front: &[Piece<'_>], within: Within) -> bool
     ensures { result ≡ true → place_behind front.now ≡ within }
 {
-    match place_behind(front) {
-        Some(place) => place == within,
+    match standing_behind(front) {
+        Some(standing) => standing.innermost() == within,
         None => false,
     }
 }
 
-/// Where the piece behind these stands.
-fn place_behind(pieces: &[Piece<'_>]) -> Option<Within>
-    ensures { (place : _) → result ≡ Some place → place ≡ place_behind pieces.now }
+/// Whether this element is open behind these pieces. `None` if there is too much to count.
+pub fn is_open(front: &[Piece<'_>], within: Within) -> Option<bool>
+    ensures { (it : _) → result ≡ Some it → it ≡ is_among within (standing_behind outside front.now).around }
+{
+    let standing = standing_behind(front)?;
+    Some(is_among(&standing.around, within))
+}
+
+fn is_among(around: &[Within], within: Within) -> bool
+    ensures { result ≡ is_among within around.now }
+{
+    let mut rest = around;
+    while let Some((first, later)) = rest.split_first() {
+        if same_place(*first, within) {
+            return true;
+        }
+        rest = later;
+    }
+    false
+}
+
+fn standing_behind(pieces: &[Piece<'_>]) -> Option<Standing>
+    ensures { (standing : _) → result ≡ Some standing → standing ≡ standing_behind outside pieces.now }
 {
     let mut standing = Standing::new();
     for piece in pieces {
         standing.pass(piece)?;
     }
-    Some(standing.innermost())
+    Some(standing)
+}
+
+fn same_place(a: Within, b: Within) -> bool
+    ensures { result ≡ same_place a b }
+{
+    match (a, b) {
+        (Within::Top, Within::Top) => true,
+        (Within::File, Within::File) => true,
+        (Within::Meta, Within::Meta) => true,
+        (Within::Root, Within::Root) => true,
+        (Within::Group(a), Within::Group(b)) => a == b,
+        (Within::Entry(a), Within::Entry(b)) => a == b,
+        (Within::Field(a), Within::Field(b)) => a == b,
+        (Within::Times(a), Within::Times(b)) => a == b,
+        (Within::History(a), Within::History(b)) => a == b,
+        (Within::Other, Within::Other) => true,
+        _ => false,
+    }
+}
+
+/// Where an element stands, and the text that it starts with, if it does.
+#[derive(Clone, Copy)]
+pub struct Placed<'a> {
+    pub within: Within,
+    pub text: &'a [u8],
+}
+
+/// All elements of this name among these pieces, which stand behind others.
+pub fn placed<'a>(mut standing: Standing, pieces: &[Piece<'a>], name: &[u8]) -> Option<Vec<Placed<'a>>>
+    ensures { (found : _) → result ≡ Some found → found ≡ placed_from name.now standing pieces.now }
+{
+    let mut found = Vec::new();
+    let mut rest = pieces;
+    while let Some((first, later)) = rest.split_first() {
+        if is_start(first, name) {
+            found.push(Placed { within: standing.innermost(), text: text_behind(first, later) });
+        }
+        standing.pass(first)?;
+        rest = later;
+    }
+    Some(found)
+}
+
+fn is_start(piece: &Piece<'_>, name: &[u8]) -> bool
+    ensures { result ≡ is_start name.now piece.now }
+{
+    match piece {
+        Piece::Open(tag) => same(tag.name, name),
+        Piece::Empty(tag) => same(tag.name, name),
+        _ => false,
+    }
+}
+
+fn text_behind<'a>(piece: &Piece<'a>, later: &[Piece<'a>]) -> &'a [u8]
+    ensures { result.now ≡ text_behind piece.now later.now }
+{
+    match (piece, later) {
+        (Piece::Open(_), [Piece::Text(text), ..]) => text,
+        _ => b"",
+    }
+}
+
+/// The text of the only one of these elements that stands directly in `within`. `Ok(None)` if there is none, and an error if
+/// there are more.
+pub fn text_there<'a>(placed: &[Placed<'a>], within: Within) -> Result<Option<&'a [u8]>, Error>
+    ensures some { (text : _) → result ≡ Ok (Some text) → texts_there within placed.now ≡ [ text.now ] }
+    ensures none { result ≡ Ok None → texts_there within placed.now ≡ [] }
+{
+    let mut found = None;
+    let mut rest = placed;
+    while let Some((first, later)) = rest.split_first() {
+        if same_place(first.within, within) {
+            if found.is_some() {
+                return Err(DAMAGED);
+            }
+            found = Some(first.text);
+        }
+        rest = later;
+    }
+    Ok(found)
+}
+
+/// The same for all elements of this name in a document.
+pub fn text_in_place<'a>(pieces: &[Piece<'a>], within: Within, name: &[u8]) -> Result<Option<&'a [u8]>, Error>
+    ensures some { (text : _) → result ≡ Ok (Some text) → texts_in within name.now pieces.now ≡ [ text.now ] }
+    ensures none { result ≡ Ok None → texts_in within name.now pieces.now ≡ [] }
+{
+    text_there(&placed(Standing::new(), pieces, name).ok_or(DAMAGED)?, within)
 }
 
 pub fn inside(around: Within, name: &[u8], groups: usize, entries: usize) -> Within

@@ -1,6 +1,8 @@
 //! What a file wants for its edits. Settings are read as KeePassXC does. One that is there twice is an error, and so is one
 //! that programs don't read alike.
 
+ghost { from Rattle.core.specs.Text.Str use SameButCase };
+
 use super::document::Document;
 use super::expected::HistoryLimits;
 use super::outline::{find, find_leaf, outline, text_in};
@@ -77,7 +79,9 @@ impl<'a> Document<'a> {
 }
 
 /// An empty text is false.
-pub fn truth(text: &[u8], name: &'static str) -> Result<bool, Error> {
+pub fn truth(text: &[u8], name: &'static str) -> Result<bool, Error>
+    ensures { result ≡ Ok true → SameButCase text.now [ 84, 114, 117, 101 ] }
+{
     if text.eq_ignore_ascii_case(b"True") {
         return Ok(true);
     }
