@@ -178,8 +178,8 @@ class Model:
 
     def recycle(self, index):
         entry = self.entry(index)
-        wanted = self.meta.findtext("RecycleBinUUID")
-        found = [number for number, group in enumerate(self.tree.find("Root").iter("Group")) if wanted and group.findtext("UUID") == wanted]
+        wanted = plain(self.meta.findtext("RecycleBinUUID"))
+        found = [number for number, group in enumerate(self.tree.find("Root").iter("Group")) if wanted and plain(group.findtext("UUID")) == wanted]
         if not found:
             self.add_group(0, "Recycle Bin", "43")
             for name, text in [("RecycleBinUUID", self.new_id), ("RecycleBinChanged", time(self.now))]:
@@ -189,6 +189,11 @@ class Model:
                      if group.findtext("UUID") == self.new_id]
         index = self.entries().index(entry)
         self.move(index, found[0])
+
+
+def plain(id_text):
+    """An id without white space, which doesn't count in it."""
+    return "".join((id_text or "").split())
 
 
 def text_of(tree):

@@ -8,7 +8,7 @@ It writes files too. Each edit has a fixed list of steps, and every piece of the
   Each is proved piece by piece, as steps in a fixed order that name their place and their text, and on the view.
 - `seal` writes a document as a file, under the old header and new random values.
 - `kdbx_cli`: `add`, `edit`, `remove` and `generate`. A save replaces no other file: the old one gets a name of its own, such as
-  `FILE.20261225-062001.bak`. Status 4 says that another program saved at the same time, and which file holds what.
+  `FILE.20261225-062001.bak`. Status 4 says that something went wrong after names were changed, and what each name holds.
 - `kdbx_cli` hides each `Password` and protected title, whatever the file says about a password.
 - A document that says it is in another encoding than UTF-8 or US-ASCII is refused. 0.1.0 showed its texts wrongly.
 - `Error` and `Feature` have new variants, so a `match` over all of them needs more arms.

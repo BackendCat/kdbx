@@ -4,7 +4,7 @@ Refused: expected type `known.in_ok-ok_or.field-0 ≡ known.args.key.now`
 @@ -149,7 +149,7 @@
          let around = Standing { around: vec![Within::Entry(entry)], groups: 0, entries: 0 };
          let keys = placed(around, &pieces[from..to], &KEY).ok_or(DAMAGED)?;
-         let own_key = text_there(&keys, own)?.ok_or(DAMAGED)?;
+         let own_key = text_there(&keys, own)?.flatten().ok_or(DAMAGED)?;
 -        if !same(&meaning(own_key).ok_or(DAMAGED)?, key) {
 +        if !same(&meaning(own_key).ok_or(DAMAGED)?, own_key) {
              return Err(Error::Unwritable);

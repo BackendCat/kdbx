@@ -299,7 +299,8 @@ def settings():
     refused(f"two of {name}", with_setting(name, f"<{name}>True</{name}>" * 2), f"unsupported-setting-{name}", removal)
     for text in "true", "TRUE", "tRuE":
         edited(f"{name} of {text!r}", with_setting(name, f"<{name}>{text}</{name}>"), removal, by_keepassxc=False)
-    for text in "", "false", "FALSE", "<x/>":
+    refused(f"{name} with an element", with_setting(name, f"<{name}><x/></{name}>"), f"unsupported-setting-{name}", removal)
+    for text in "", "false", "FALSE":
         refused(f"{name} of {text!r}", with_setting(name, f"<{name}>{text}</{name}>"), "unsupported-no-bin", removal)
     edited("RecycleBinEnabled as a reference", with_setting("RecycleBinEnabled", "<RecycleBinEnabled>Tru&#101;</RecycleBinEnabled>"), removal, by_keepassxc=False)
     refused("no bin by a reference", with_setting("RecycleBinEnabled", "<RecycleBinEnabled>F&#97;lse</RecycleBinEnabled>"), "unsupported-no-bin", removal)
@@ -307,9 +308,23 @@ def settings():
     as_reference = f"&#{ord(bin_id[0])};{bin_id[1:]}"
     edited("the bin by a reference", with_setting("RecycleBinUUID", f"<RecycleBinUUID>{as_reference}</RecycleBinUUID>"), removal, by_keepassxc=False)
     refused("two of RecycleBinUUID", with_setting("RecycleBinUUID", f"<RecycleBinUUID>{bin_id}</RecycleBinUUID>" * 2), "damaged-document", removal)
-    refused("a RecycleBinUUID that is no Base64", with_setting("RecycleBinUUID", "<RecycleBinUUID>?</RecycleBinUUID>"), "damaged-document", removal)
     twice = whole.replace(f"<UUID>{identity(21)}</UUID>".encode(), f"<UUID>{bin_id}</UUID>".encode())
     refused("two groups with the bin's id", content(twice, [b"attached"]), "damaged-document", removal)
+
+    def with_ids(setting, group):
+        return content(whole.replace(f"<RecycleBinUUID>{bin_id}<".encode(), f"<RecycleBinUUID>{setting}<".encode())
+                       .replace(f"<UUID>{bin_id}<".encode(), f"<UUID>{group}<".encode()), [b"attached"])
+    for text in f" {bin_id}", f"{bin_id}\n", f"{bin_id[:10]}\r\n\t{bin_id[10:]}", f"&#32;{bin_id}", " ".join(bin_id):
+        edited(f"the bin's group is {text!r}", with_ids(bin_id, text), removal)
+        edited(f"the bin's setting is {text!r}", with_ids(text, bin_id), removal)
+    # KeePassXC reads the first four of these as the bin's id too.
+    for text in f"-{bin_id}", bin_id.rstrip("="), bin_id[:21] + "h==", f"\u00a0{bin_id}", bin_id[4:], bin_id + bin_id, "?", " ", "<x/>":
+        refused(f"the bin's group is {text!r}", with_ids(bin_id, text), "unsupported-group-id-3", removal)
+        refused(f"the bin's setting is {text!r}", with_ids(text, bin_id), "unsupported-setting-RecycleBinUUID", removal)
+    refused("the bin's group has an empty id", with_ids(bin_id, ""), "unsupported-group-id-3", removal)
+    other = identity(21)
+    unread = whole.replace(f"<UUID>{other}<".encode(), b"<UUID>?<")
+    refused("another group with an id that can't be read", content(unread, [b"attached"]), "unsupported-group-id-2", removal)
 
 
 def random_edits():

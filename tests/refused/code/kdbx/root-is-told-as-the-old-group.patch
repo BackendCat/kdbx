@@ -1,12 +1,12 @@
 Refused: has `Within.Group known.in_ok-home.field-0.now.group` (expected)
 --- a/src/edits.rt
 +++ b/src/edits.rt
-@@ -271,7 +271,7 @@
+@@ -276,7 +276,7 @@
          }
          let view = self.view()?;
          let home = view.entries.get(entry).ok_or(Error::NotThere)?.group;
--        let id = id_in(&self.pieces()?, Within::Group(home), &ID)?.ok_or(DAMAGED)?;
-+        let id = id_in(&self.pieces()?, Within::Group(0), &ID)?.ok_or(DAMAGED)?;
+-        let id = id_in(&self.pieces()?, Within::Group(home), &ID, Error::Unsupported(Feature::GroupId(home)))?.ok_or(DAMAGED)?;
++        let id = id_in(&self.pieces()?, Within::Group(0), &ID, Error::Unsupported(Feature::GroupId(home)))?.ok_or(DAMAGED)?;
          self.with_leaf(Within::Entry(entry), &ORIGIN, &to_base64(&id))
      }
  

@@ -1,0 +1,12 @@
+Refused: `standing-text_behind` has goals that its tactic doesn't prove
+--- a/src/standing.rt
++++ b/src/standing.rt
+@@ -178,7 +178,7 @@
+     match (piece, later) {
+         (Piece::Empty(_), _) => Some(b""),
+         (Piece::Open(_), [Piece::Close(_, _), ..]) => Some(b""),
+-        (Piece::Open(_), [Piece::Text(text), Piece::Close(_, _), ..]) => Some(text),
++        (Piece::Open(_), [Piece::Text(text), ..]) => Some(text),
+         _ => None,
+     }
+ }

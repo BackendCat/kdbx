@@ -1,0 +1,12 @@
+Refused: `edits-id_of` has goals that its tactic doesn't prove
+--- a/src/edits.rt
++++ b/src/edits.rt
+@@ -450,7 +450,7 @@
+     ensures { (id : _) → result ≡ Some id → IsId text.now id }
+ {
+     let id = from_base64(&spaceless(&meaning(text)?))?;
+-    if id.len() == NO_ID.len() { Some(id) } else { None }
++    if id.len() <= NO_ID.len() { Some(id) } else { None }
+ }
+ 
+ fn spaceless(text: &[u8]) -> Vec<u8>

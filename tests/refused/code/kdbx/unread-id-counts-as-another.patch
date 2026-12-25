@@ -1,0 +1,13 @@
+Refused: `edits-is_other` has goals that its tactic doesn't prove
+--- a/src/edits.rt
++++ b/src/edits.rt
+@@ -527,7 +527,8 @@
+             return Ok(true);
+         }
+     }
+-    Ok(!same(&to_base64(&group_id(it, index)?), wanted))
++    let Ok(id) = group_id(it, index) else { return Ok(true) };
++    Ok(!same(&to_base64(&id), wanted))
+ }
+ 
+ /// An id that can't be read may be the one that is looked for.

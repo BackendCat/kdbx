@@ -1,10 +1,10 @@
 Refused: let is_other : known.deref-10.result.now ≡ id
 --- a/src/edits.rt
 +++ b/src/edits.rt
-@@ -294,7 +294,7 @@
+@@ -299,7 +299,7 @@
          }
          let Some(bin) = group else { return Ok(None) };
-         let own_id = id_in(&pieces, Within::Group(bin), &ID)?.ok_or(DAMAGED)?;
+         let own_id = id_in(&pieces, Within::Group(bin), &ID, DAMAGED)?.ok_or(DAMAGED)?;
 -        if same(&own_id, &id) { Ok(Some(bin)) } else { Err(DAMAGED) }
 +        if same(&own_id, &own_id) { Ok(Some(bin)) } else { Err(DAMAGED) }
      }

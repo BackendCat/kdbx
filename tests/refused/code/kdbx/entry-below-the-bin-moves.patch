@@ -1,7 +1,7 @@
 Refused: `Within.Group known.args.bin` (expected)
 --- a/src/edits.rt
 +++ b/src/edits.rt
-@@ -308,7 +308,7 @@
+@@ -313,7 +313,7 @@
          if start >= pieces.len() || !stands_in(&pieces[..start + 1], Within::Entry(entry)) {
              return Err(DAMAGED);
          }

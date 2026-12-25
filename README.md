@@ -1,6 +1,6 @@
 # kdbx
 
-Reads and writes the password files of [KeePass](https://keepass.info), KeePassXC and their relatives, format KDBX 4, in [Rattle](https://github.com/anthropics/rattle), with a small terminal program. **Each edit has a fixed list of steps, and every other piece of the document is in the new file exactly as it was. That is proved,** even for elements that this library has never heard of.
+Reads and writes the password files of [KeePass](https://keepass.info), KeePassXC and their relatives, format KDBX 4, in [Rattle](https://github.com/anthropics/rattle), with a small terminal program. **Each edit has a fixed list of steps, and every other piece of the opened document stays exactly as it was. That is proved,** even for elements that this library has never heard of.
 
 [![proved build](https://github.com/BackendCat/kdbx/actions/workflows/proved.yml/badge.svg)](https://github.com/BackendCat/kdbx/actions/workflows/proved.yml)
 [![Rattle at commit 3237c14](https://img.shields.io/badge/Rattle-3237c14-5cc8b8)](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56)
@@ -8,7 +8,7 @@ Reads and writes the password files of [KeePass](https://keepass.info), KeePassX
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 > [!WARNING]
-> Nobody has audited this, and Rattle is a research preview. Keep copies of your files. Read [what is not proved](#what-is-not-proved).
+> Nobody has audited this, and Rattle is a research preview. Keep copies of your files. See [what isn't proved](#what-is-not-proved).
 
 Not made or endorsed by the authors of KeePass or KeePassXC.
 
@@ -38,16 +38,17 @@ earlier versions: 1, which `--history` prints
 | `remove FILE ENTRY` | Moves the entry to the recycle bin. |
 | `generate` | Prints a random password. `add` and `edit` take `--generate` to draw one, and all three `--length N`. |
 
-ENTRY is a title or path as `list` prints it, or `--number N`, which a label such as `(protected)` needs. `--help` has the rest.
+ENTRY is a title or path as `list` prints it, or `--number N`, which titles ending in a label such as `(protected)` need. `--help` has the rest.
 
-Passwords come from the input, never from arguments: first that of the file, then a new one. [kdbx.sh](programs/kdbx_cli/kdbx.sh) hides what is typed.
+Passwords come from the input: first that of the file, then a new one. [kdbx.sh](programs/kdbx_cli/kdbx.sh) hides what is typed.
 
-**A save** writes the new file beside the old one, reads it back from the disk, opens it and compares. Then the two change names in one step, and the old file becomes `FILE.20261225-062001.bak`, by the UTC time. Nothing else on the disk is replaced or removed. An edit that changes nothing writes nothing.
+**A save** writes the new file beside the old one, reads it back from the disk, opens it and compares. Then the two exchange names, and the old file becomes `FILE.20261225-062001.bak`, by UTC. No other file is replaced or removed. An edit that changes nothing writes nothing.
 
-- **Close the file in other programs first, on every file system.** If one saves at the same time, either nothing is changed, or status 4 comes with which name holds what.
-- Old files, and so old passwords, stay beside the database until you delete them.
-- A killed program can leave the new file as `.FILE.saving-...`. Where names can't be exchanged, nothing has the name FILE for a moment, and it can leave only that and the backup.
-- Refused: while KeePassXC's lock file is there, if FILE is read-only or has a second hard link, and where every rename can replace a file (NFS, older FUSE).
+- **Close all other editors and pause sync first.** Two saves at the same time can go unseen, even with status 0.
+- Status 2: nothing was saved, or the error says that the file is changed. Status 4: names were changed, then something went wrong. The error says what each holds.
+- **After status 4 or a killed save,** first copy FILE, its `.bak` files and each hidden `.FILE.saving-...`, which can be the change, the old file, another save, or a part. If FILE is missing, give its name to a copy of the one with the latest entries.
+- Old files, with old passwords, stay until you delete them.
+- Refused: if KeePassXC's lock file is there, if FILE is read-only or has a second hard link, and where every rename can replace a file (NFS, older FUSE).
 
 ## The library
 
@@ -68,10 +69,10 @@ fn with_password(file: &[u8], secret: &Secret, index: usize, new: &[u8], now: u6
 
 ```
 
-- `open` checks the header and each block before it decrypts, then unpacks. `read_content` gives all of the content, byte for byte: fields, and pieces of the document, such as tags and texts.
+- `open` checks the header and each block before it decrypts, then unpacks. `read_content` gives all of the content, byte for byte: fields, and pieces of the document.
 - `read_vault` is a view of it: groups, entries, fields, attachments and earlier versions.
 - `Document` can be changed: `set_fields`, `add_entry`, `move_entry`, `recycle`, `add_group`, `rename_group`. Each gives a new one.
-- `seal` makes the file, under the header and secret that you give it. Its random parts are new: `Fresh` can't be used twice.
+- `seal` makes the file, under the header and secret that you give it. Its random parts are new: `Fresh` works once.
 
 ## Install
 
@@ -85,7 +86,7 @@ sha256sum -c kdbx-0.2.0-linux-x86_64.tar.gz.sha256 && tar -xf kdbx-0.2.0-linux-x
 
 Or build and prove it:
 
-1. You need [Bazelisk](https://bazel.build/install/bazelisk) as `bazel`, and Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`. [rattle-prebuilt](https://github.com/BackendCat/rattle-prebuilt) has that built. Put it in `.cache/upstream`.
+1. Get [Bazelisk](https://bazel.build/install/bazelisk) as `bazel`, and Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56` in `.cache/upstream`. [rattle-prebuilt](https://github.com/BackendCat/rattle-prebuilt) has it built.
 2. `bazel build //programs/kdbx_cli`, which takes up to 14 GiB the first time.
 3. `export KDBX_CLI=$PWD/bazel-bin/programs/kdbx_cli/kdbx_cli`, and run `programs/kdbx_cli/kdbx.sh`.
 
@@ -128,7 +129,7 @@ Then put `"@kdbx//:kdbx"` in your `deps`.
 | Encoding | UTF-8, and US-ASCII only to read | any other that the document names |
 | Document | the five entities of XML, numbered characters | document types; CDATA, or comments inside a text; entities in attributes and in protected values |
 
-A file that needs a hardware key gives the error for a wrong password. Attachments and the file's own password can't be changed. An edit is refused if the entry's times of change, access or move are text, if its versions have some themselves, if two of its fields have the name to change, or near names of an XML namespace.
+A file that needs a hardware key gives the error for a wrong password. Attachments and the file's own password can't be changed. Edits are refused if times of the entry are text, if its versions have versions, if two fields have the name to change, near names of an XML namespace, and at settings or ids that programs read differently.
 
 `Limits::USUAL` refuses files that want more than 1 GiB for Argon2, 32 GiB for memory times passes, 100 million rounds of AES, or 512 MiB of content.
 
@@ -136,28 +137,28 @@ A file that needs a hardware key gives the error for a wrong password. Attachmen
 
 AnTT checks these theorems, without axioms or gaps. [container/specs](container/specs/Lib.antt) and [specs](specs/Lib.antt) state them.
 
-- **`open`:** the file is exactly the header, its SHA-256, its HMAC under this password and key file, and blocks with the right HMAC each. The content is what they decrypt and unpack to, within the limits.
+- **`open`:** the file is exactly the header, its SHA-256, its HMAC under this password and key file, and blocks with the right HMAC each. The content is what they decrypt and unpack to, within limits.
 - **`read_content`:** the fields and pieces, written one after another, are the content. Tags match.
 - **`read_vault`:** all groups, entries, versions, fields and attachments of the document are there, in order, each value in its own field and entry.
 - **`seal`:** the file is, as `open` defines it, one with this secret and all fields and pieces of the document in their order. Only the protected values are encrypted anew, and open to the same bytes. All header fields but the random ones are the old ones.
 - **Edits:** each has the steps of [Edits](specs/Edits.antt), in this order, and a step keeps all pieces before and behind its place. The view afterwards is the one before with exactly this edit.
   - A value goes into the field with its key. A name, time or setting goes into the only element for it, or a new one if there is none.
-  - The earlier versions are the end of the old list and one copy of the entry as it was, with all their pieces. The limits can leave none.
-  - The bin is the group that the settings name, if they want one, and the entry isn't in it. It is made only if there is none. From version 4.1 on, the entry says where it was.
+  - After a change of fields, the earlier versions are the end of the old list and one copy of the entry as it was, without its history. The limits can leave none.
+  - The bin is the group whose id the settings have, if they want one, and the entry isn't in it. It is made only if there is none. From version 4.1 on, the entry says where it was.
 - **Parts:** hashes, ciphers and gzip compute what the `specs` folders define.
-- No input makes the library panic or run without end. Without enough memory, it aborts.
+- No input makes the library panic or run forever. Without enough memory, it aborts.
 
 ## What is not proved
 
 - That an error is the right one, that every good file is read, or that random is random.
 - That a saved file can be read in only one way.
-- That the definitions are those of the standards and of KeePass. Tests compare whole files with [pykeepass](https://github.com/libkeepass/pykeepass) and KeePassXC.
-- That the document is valid XML. Extended attributes of the file are lost.
-- How many earlier versions a limit in bytes leaves, and at which place in its group something new comes. Tests compare both with KeePassXC.
-- What the terminal program does. Tests kill it before each system call, let each call fail, and simulate a full disk.
-- That unpacking and packing have no other effects. Rattle's own code doesn't state them, see [Allows](container/specs/Allows.antt).
+- That the definitions are those of the standards and of KeePass. Tests compare files with [pykeepass](https://github.com/libkeepass/pykeepass) and KeePassXC.
+- That the document is valid XML. Extended attributes get lost.
+- How many versions a limit in bytes leaves, and where in its group something new comes. Tests compare both with KeePassXC.
+- What the terminal program does. Tests kill it before each system call, let each fail, and simulate a full disk.
+- That packing has no other effects. Rattle's own code doesn't state them, see [Allows](container/specs/Allows.antt).
 - Time and access to memory: Argon2 reads it by the password. Nothing is wiped.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Ported code names its source, and the notices are in `licenses` folders beside it. The definition of AES is from [rattle-tls](https://github.com/mikekelly/rattle-tls).
+MIT, see [LICENSE](LICENSE). Ported code names its source, with the notices in `licenses` beside it. The definition of AES is from [rattle-tls](https://github.com/mikekelly/rattle-tls).

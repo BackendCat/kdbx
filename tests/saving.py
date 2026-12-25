@@ -159,7 +159,7 @@ def who_else():
     fresh_folder()
     folder = os.open(FOLDER, os.O_RDONLY)
     fcntl.flock(folder, fcntl.LOCK_EX)
-    refused("another save at the same time", ADD, "another program is saving in this folder")
+    refused("another save at the same time", ADD, "this folder is locked")
     os.close(folder)
 
 

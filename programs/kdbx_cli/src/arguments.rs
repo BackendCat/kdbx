@@ -19,7 +19,7 @@ small letters are the same, character by character.
 ENTRY is a title or a path, as `list` prints it, or `--number N` stands in its place, the number that `list` and `find`
 print. What follows `--` is no option.
 Protected fields and `Password` are hidden. An entry with a protected title has only its number, and so has one with two
-titles. `(protected)` and `(more than one title)` stand for these, so a title of that text needs its number too.
+titles. `(protected)` and `(more than one title)` stand for these, so a title that ends in one of them needs its number too.
 
 options: --key-file PATH  the key file that belongs to the password
          --no-password    the file has no password, only a key file
@@ -41,17 +41,21 @@ file stays beside it, as FILE.20261225-062001.bak with the time of the save in U
 so old versions and old passwords are there until you delete them. `edit` keeps the entry as it was among its earlier
 versions, as many as the file wants, and writes nothing if all is so already. `remove` moves the entry to the recycle bin.
 
-Close the file in all other programs before you change it. A save that comes between is seen in most cases, and then the
-program ends with 4 and says which file holds what.
+Close all other editors of the file and pause what syncs it, before you change it. Two saves at the same time can go unseen,
+even with status 0. With status 4, or after a save that was cut short, keep copies of FILE, of each FILE.*.bak and of each
+hidden .FILE.saving-..., before you try again. The hidden one can be this change, the old file, a save of another program, or
+only a part of a file. Open the copies, and see which has the latest entries. If FILE is gone, give a copy of that one the name.
 
 Control characters are printed as \\u{...}, and then a backslash as two. In paths and names a backslash is always printed as
 two, in values only behind the word `escaped`.
 
 ends with 0  it was done
           1  nothing was found, or more than one entry
-          2  it was not done, or not to the end, and the standard error says why
+          2  nothing was saved, and the standard error says why. Only if that says `the file is changed, but`, the save
+             was done and its message could not be printed: don't repeat it
           3  the password or the key file is wrong
-          4  another program saved the file at the same time: the standard error says which file holds which save";
+          4  names were changed, and then something failed or was not as it should be. The standard error says what each
+             name holds. The change may be in FILE: look before you repeat it";
 
 const USUAL_LENGTH: usize = 20;
 const MOST_LENGTH: usize = 1024;

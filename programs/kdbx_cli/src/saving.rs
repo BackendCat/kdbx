@@ -75,7 +75,7 @@ impl Target {
         match folder.try_lock() {
             Ok(()) => {}
             Err(TryLockError::WouldBlock) => {
-                return Err(Trouble::NotDone("another program is saving in this folder. Nothing was changed".to_string()));
+                return Err(Trouble::NotDone("this folder is locked, as it is during another save. Nothing was changed".to_string()));
             }
             Err(TryLockError::Error(error)) => return Err(Trouble::NotDone(at(&self.folder, &error))),
         }
@@ -88,13 +88,13 @@ impl Target {
         let own = identity(&file.metadata().map_err(|error| format!("{}. This empty file is left over", at(&made, &error)))?);
         let is_ready = write_whole(file, new, &status).map_err(|error| at(&made, &error)).and_then(|()| {
             if fs::read(&made).map_err(|error| at(&made, &error))? != new {
-                return Err("the disk did not keep the new file as it was written, so it was not used".to_string());
+                return Err("the new file reads otherwise than it was written, so it was not used".to_string());
             }
             check(new)?;
             self.changeable()?;
             self.refuse_if_open()?;
             if fs::read(&self.path).map_err(|error| at(&self.path, &error))? != self.old {
-                return Err(format!("another program changed {} meanwhile, so it was left as it is", shown_path(&self.path)));
+                return Err(format!("{} changed meanwhile, so it was left as it is", shown_path(&self.path)));
             }
             exchange(&made, &self.path).map_err(|error| failed("the exchange of the two files", &self.path, &error))
         });
@@ -148,7 +148,7 @@ impl Target {
         }
 
         if errors.is_empty() {
-            errors.push("after the save, not every name holds what it should".to_string());
+            errors.push("the look at the files after the save did not find what it should".to_string());
         }
         errors.push(format!("{}: {now_there}", shown_path(&self.path)));
         errors.extend(backup.iter().zip(kept).map(|(path, kept)| format!("{}: {kept}", shown_path(path))));
