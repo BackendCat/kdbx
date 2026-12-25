@@ -81,7 +81,7 @@ impl<'a> Document<'a> {
         if content.fields != fields || content.mark != self.mark || protected_values(&content, &sealed)? != opened {
             return Err(Error::Unwritable);
         }
-        seal_container(header, &text, secret, limits, &fresh)
+        seal_container(header, &text, secret, limits, fresh)
     }
 }
 

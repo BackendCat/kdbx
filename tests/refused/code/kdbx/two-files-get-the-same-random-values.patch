@@ -1,0 +1,12 @@
+Refused: this value may have been moved
+--- a/src/document.rt
++++ b/src/document.rt
+@@ -159,3 +159,8 @@
+     }
+     rekeyed
+ }
++
++pub fn seal_twice(document: &Document<'_>, header: &Header, secret: &Secret, limits: &Limits, fresh: Fresh) -> Result<Vec<u8>, Error> {
++    document.seal(header, secret, limits, fresh)?;
++    document.seal(header, secret, limits, fresh)
++}

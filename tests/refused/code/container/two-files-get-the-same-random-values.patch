@@ -1,0 +1,12 @@
+Refused: this value may have been moved
+--- a/src/sealing.rt
++++ b/src/sealing.rt
+@@ -81,3 +81,8 @@
+         Cipher::ChaCha20(nonce) => chacha20(key, nonce, plain),
+     }
+ }
++
++pub fn seal_twice(header: &Header, content: &[u8], secret: &Secret, limits: &Limits, fresh: Fresh) -> Result<Vec<u8>, Error> {
++    seal_container(header, content, secret, limits, fresh)?;
++    seal_container(header, content, secret, limits, fresh)
++}

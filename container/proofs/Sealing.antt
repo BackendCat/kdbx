@@ -256,7 +256,7 @@ sealing-seal_container-returns known file found =
         known.with_salt-dictionary.ensures.value dictionary known.in_ok-dictionary.is,
         refl,
         known.renewed-fields.ensures.value fields known.in_ok-fields.is
-        ∙ λ i. map (renewed known.args.fresh.now (is_dictionary i)) (is_old_2 i)),
+        ∙ λ i. map (renewed known.args.fresh (is_dictionary i)) (is_old_2 i)),
       (settings, (composite, sealed, text, packed,
         subst (λ it. Sets it settings) set_fields sets.0,
         sets.1, sets.2,

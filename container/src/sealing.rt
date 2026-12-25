@@ -17,11 +17,11 @@ use sha256::sha256;
 /// The file with this content. Everything in its header is as in `header`, but for the seed, the initialization vector and
 /// the salt, which are those of `fresh`. So the key costs what it did.
 pub fn seal_container(
-    header: &Header, content: &[u8], secret: &Secret, limits: &Limits, fresh: &Fresh,
+    header: &Header, content: &[u8], secret: &Secret, limits: &Limits, fresh: Fresh,
 ) -> Result<Vec<u8>, Error>
     ensures {
         (file : _) → result ≡ Ok file
-            → (renewed : _) × specs.IsRenewed fresh.now header.now renewed
+            → (renewed : _) × specs.IsRenewed fresh header.now renewed
                 × specs.Holds file secret.now limits.now renewed content.now
     }
 {
@@ -29,7 +29,7 @@ pub fn seal_container(
         return Err(Error::TooCostly(Excess::Content));
     }
     let dictionary = with_salt(only(&header.fields, 11, Place::Header)?, &fresh.salt)?;
-    let fields = renewed(&header.fields, fresh, &dictionary)?;
+    let fields = renewed(&header.fields, &fresh, &dictionary)?;
     if header.minor > 1 || !is_ended(&fields) {
         return Err(Error::Damaged(Place::Header));
     }
