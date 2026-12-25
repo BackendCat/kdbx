@@ -1,4 +1,4 @@
-//! How much an earlier version weighs against the limit of a file, counted as KeePassXC 2.7 does. That is not written down
+//! How much an earlier version weighs against the limit of a file, counted as KeePassXC 2.8 does. That is not written down
 //! anywhere, so it was found out by edits with `keepassxc-cli`, and `tests/edits.py` compares both.
 
 use super::outline::{Element, children, find, index_of, text_in};

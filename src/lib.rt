@@ -4,8 +4,8 @@
 //! these are the content, byte for byte. `read_vault` is a view of them: groups, entries and attachments, without what it
 //! does not know.
 //!
-//! A `Document` is a content that can be changed and written. An edit replaces some stretches of its text, and `seal` makes
-//! a new file of it. All else stays as it was, also what this crate does not know.
+//! A `Document` is a content that can be changed and written. An edit is a chain of small steps on its pieces, and
+//! `seal` makes a new file of it. All else stays as it was, also what this crate does not know.
 
 #![targets("x86_64-linux")]
 #![total]
@@ -19,9 +19,9 @@ mod expected;
 mod namespaces;
 mod outline;
 mod places;
-mod standing;
 mod settings;
 mod sizes;
+mod standing;
 mod steps;
 mod vault;
 mod writing;

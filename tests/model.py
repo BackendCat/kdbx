@@ -68,7 +68,7 @@ class Model:
         return float("inf") if number < 0 else number
 
     def size(self, version):
-        """As KeePassXC 2.7 counts it."""
+        """As KeePassXC 2.8 counts it."""
         def length(text):
             return len((text or "").encode())
         usual = ["Title", "UserName", "Password", "URL", "Notes"]
