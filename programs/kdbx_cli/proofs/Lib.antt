@@ -1,4 +1,40 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
+from Rattle.kdbx_cli.crate.needs use exchange-terminated-loop-byte-preserved-goal, exchange-terminated-returns-goal
+from Rattle.std.specs.System.Linux use ends_at_first_zero, is_string
+from RattleGenerated.Prelude use Some
+from native.Bool use leb
+from native.List use length
+from std.Bool use true
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+not_yet : (byte : ℕ) (rest : List ℕ) → byte ≢ 0 → ends_at_first_zero rest ≡ true → ends_at_first_zero (byte ∷ rest) ≡ true
+not_yet zero rest some_byte ends = absurd (some_byte refl)
+not_yet (suc byte) rest some_byte ends = ends
+
+pub exchange-terminated-loop-byte-preserved {𝓁} : exchange-terminated-loop-byte-preserved-goal {𝓁}
+exchange-terminated-loop-byte-preserved known =
+    let text = known.loop-byte.text in
+    let byte = known.in-Some.field-0.now in
+    let left = known.borrow-next.new in
+    let front : known.loop-byte.byte-iterator ≡ byte ∷ left = grind with_lists in
+    let longer : known.borrow-push.new ≡ text ++ [ byte ] = known.push.ensures.value in
+    (grind (with_lists, known.loop-byte.invariant.0),
+      λ rest ends.
+        ap (λ it. ends_at_first_zero (it ++ rest)) longer ∙ ap ends_at_first_zero (append_assoc text [ byte ] rest)
+        ∙ known.loop-byte.invariant.1 (byte ∷ rest) (not_yet byte rest known.if-byte-eq0.is ends))
+
+pub exchange-terminated-returns {𝓁} : exchange-terminated-returns-goal {𝓁}
+exchange-terminated-returns known text found =
+    let ends : ends_at_first_zero known.borrow-push-2.new ≡ true =
+      ap ends_at_first_zero known.push-2.ensures.value ∙ known.loop-byte.invariant.1 [ 0 ] refl in
+    let short : length known.borrow-push-2.new ≤ 4096 = grind (with_lists, known.loop-byte.invariant.0) in
+    let all : is_string known.borrow-push-2.new ≡ true = grind (ends, short) in
+    let same : known.borrow-push-2.new ≡ text = grind only found in
+    subst (λ it. is_string it ≡ true) same all

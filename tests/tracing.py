@@ -1,4 +1,5 @@
-"""Runs a program up to one of its system calls, and there kills it or lets the call fail. For Linux on x86-64."""
+"""Runs a program up to one of its system calls, and there kills it, lets the call fail, or does something before the call.
+For Linux on x86-64."""
 
 import ctypes
 import os
@@ -36,6 +37,29 @@ def start(arguments, typed, folder):
     os.waitpid(process, 0)
     ptrace(SET_OPTIONS, process, None, KILL_WITH_TRACER | STOPS_OF_CALLS)
     return process
+
+
+def run_with(arguments, typed, folder, call, meanwhile):
+    """Runs the program to its end, and does `meanwhile` before its first system call of this name. Gives the status."""
+    process = start([str(argument) for argument in arguments], typed, folder)
+    registers = (ctypes.c_ulonglong * 27)()
+    enters, is_done = True, False
+    ptrace(GO_TO_CALL, process)
+    while True:
+        _, status = os.waitpid(process, 0)
+        if os.WIFEXITED(status):
+            return os.WEXITSTATUS(status) if is_done else None
+        reason = os.WSTOPSIG(status)
+        if reason != signal.SIGTRAP | 0x80:
+            ptrace(GO_TO_CALL, process, None, reason)
+            continue
+        if enters and not is_done:
+            ptrace(GET_REGISTERS, process, None, registers)
+            if CALLS.get(registers[NUMBER]) == call:
+                meanwhile()
+                is_done = True
+        enters = not enters
+        ptrace(GO_TO_CALL, process)
 
 
 def run_to(arguments, typed, folder, place, error=None):

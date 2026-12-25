@@ -1,0 +1,51 @@
+//! Two files change their names with each other, in one step.
+
+ghost { from Rattle.std.specs.System.Linux use is_string };
+
+use std::io;
+use std::os::linux;
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
+
+/// Stands for the folder of the process, for paths that don't start at the root.
+const HERE: u32 = 0xffff_ff9c;
+const EXCHANGE: u32 = 2;
+/// With its zero at the end.
+const MOST_PATH_BYTES: usize = 4096;
+
+const NOT_IMPLEMENTED: i32 = 38;
+const INVALID: i32 = 22;
+const NOT_SUPPORTED: i32 = 95;
+
+/// `Ok(false)` if the system or this file system has no such step, so nothing was done.
+pub fn exchange(one: &Path, other: &Path) -> io::Result<bool> {
+    let too_long = || io::Error::other("the path is too long");
+    let one = terminated(one.as_os_str().as_bytes()).ok_or_else(too_long)?;
+    let other = terminated(other.as_os_str().as_bytes()).ok_or_else(too_long)?;
+    let answer = linux::renameat2(HERE, &one, HERE, &other, EXCHANGE);
+    if answer == 0 {
+        return Ok(true);
+    }
+    match -answer as i32 {
+        NOT_IMPLEMENTED | INVALID | NOT_SUPPORTED => Ok(false),
+        code => Err(io::Error::from_raw_os_error(code)),
+    }
+}
+
+/// The path with a zero behind it, as the system takes it.
+fn terminated(path: &[u8]) -> Option<Vec<u8>>
+    ensures { (text : _) → result ≡ Some text → is_string text ≡ true }
+{
+    if path.len() >= MOST_PATH_BYTES {
+        return None;
+    }
+    let mut text = Vec::new();
+    for &byte in path {
+        if byte == 0 {
+            return None;
+        }
+        text.push(byte);
+    }
+    text.push(0);
+    Some(text)
+}

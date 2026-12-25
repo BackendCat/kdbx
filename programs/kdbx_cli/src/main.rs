@@ -1,6 +1,7 @@
 //! Lists, finds and shows the entries of a KeePass file, and adds, changes and removes them.
 
 mod arguments;
+mod exchange;
 mod listing;
 mod password;
 mod saving;
@@ -63,7 +64,7 @@ fn main() -> ExitCode {
 
 fn run(call: &Call) -> Result<(), Failure> {
     let is_changed = matches!(call.task, Task::Add { .. } | Task::Edit { .. } | Task::Remove(_));
-    let target = if is_changed { Some(Target::read(&call.file)?) } else { None };
+    let target = if is_changed { Some(Target::read(&call.file, call.key_file.as_deref())?) } else { None };
     let key_file = match &call.key_file {
         Some(path) => Some(read(path)?),
         None => None,
