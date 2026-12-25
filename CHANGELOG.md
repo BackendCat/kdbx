@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.1 - 2026-12-25
+
+What a user takes for granted and did not get. [docs/guarantees.md](docs/guarantees.md) lists all promises now, and what holds each.
+
+- **A save keeps the access list of the file** (`setfacl`). Before, the list was lost and the group got the rights of its mask, so others could
+  copy or overwrite the new file. If you changed such a file with 0.2.0, look at its rights. A list that the folder gives to new files is taken off.
+- An empty new password is refused in `add` and `edit --password`. In a script that is a variable that nobody has set.
+- `add`, `edit` and `remove` name the path of the entry, on a line of its own before that of the old file. `--number N` can stand beside a title or path,
+  and is refused if they don't fit.
+- A path that exactly one entry has goes before titles, so a new entry is found though a removed one has its title.
+- A document of more than 16,777,216 pieces is refused, since a small file could take tens of GB. `read_content` proves the bound. A change takes
+  about a fifth less memory. `Excess` has the new variant `Pieces`, `xml` has `read_within`, and reads no tag of more than 1,000 attributes.
+- A crash of the program leaves no core file, and other programs of the user can't read its memory.
+- A save names hidden files that an earlier one left when it was cut short. It refuses beside the lock file of KeePass, `FILE.lock`, too.
+- `show` says if a value only refers to another entry by `{REF:...}`. Such notes are on the standard error.
+- `kdbx.sh` can be called by a link. The messages for old versions and for a wrong password say more.
+
 ## 0.2.0 - 2026-12-25
 
 It writes files too. Each edit has a fixed list of steps, and every piece of the document outside them stays exactly as it was. That is proved.
