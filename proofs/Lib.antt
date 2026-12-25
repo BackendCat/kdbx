@@ -4,6 +4,7 @@ from Rattle.core.specs.Lemmas.Auto use with_elements
 from std.List use append-nil, append_assoc
 
 pub mod Changes
+pub mod Document
 pub mod Events
 pub mod Vault
 

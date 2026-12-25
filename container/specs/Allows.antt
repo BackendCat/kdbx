@@ -1,54 +1,17 @@
--- What each function may do besides computing. The first entry holds for every function that has none of its own, so only
--- the ones below it touch the heap.
+-- What each function may do besides computing: use the heap, and ask the system for random bytes. `unrestricted` stands
+-- where Rattle's `deflate` and `inflate` do not state their own effects, so none can be excluded here; they take memory.
 
 from Prim.Native.String use String
-from RattleDescriptions.Mode use Allowance, allocations, no_more, unrestricted
+from RattleDescriptions.Mode use Allowance, allocations, unrestricted
 from RattleGenerated.Prelude.Allowed use calls_named
 from std.List use List, [], ◌∷◌
 
 abbrev pub allowances {𝓁} : List (String × Allowance {𝓁})
 allowances = [
-  ("", no_more),
-  ("errors::impl-crate-fmt-Debug-for-Error", allocations),
-  ("errors::impl-crate-fmt-Debug-for-Feature", allocations),
-  ("errors::impl-crate-fmt-Debug-for-Place", allocations),
-  ("errors::impl-crate-fmt-Debug-for-Excess", allocations),
-  ("fields::read_fields", allocations),
-  ("dictionary::read_dictionary", allocations),
-  ("header::read_header", allocations),
-  ("settings::settings", allocations),
-  ("settings::derivation", allocations),
-  ("key_file::key_of", allocations),
-  ("key_file::without_zeros", allocations),
-  ("key_file::from_xml", allocations),
-  ("key_file::from_pieces", allocations),
-  ("key_file::key_in", allocations),
-  ("key_file::next", allocations),
-  ("key_file::is_blank", allocations),
-  ("key_file::start", allocations),
-  ("key_file::text", allocations),
-  ("key_file::end", allocations),
-  ("key_file::from_digits", allocations),
-  ("key_file::lowered", allocations),
-  ("key_file::without_spaces", allocations),
-  ("keys::keys", allocations),
-  ("keys::composite", allocations),
-  ("keys::transformed", allocations),
-  ("blocks::read_blocks", allocations),
-  ("blocks::block_code", allocations),
-  ("fields::write_fields", allocations),
-  ("fields::write_sized", allocations),
-  ("header::write_header", allocations),
-  ("dictionary::with_salt", allocations),
-  ("blocks::write_blocks", allocations),
-  ("sealing::renewed", allocations),
-  ("sealing::encrypted", allocations),
-  ("sealing::packed", unrestricted),
-  ("sealing::seal_container", unrestricted),
+  ("", allocations),
   ("fresh::impl-Fresh::draw", calls_named [ "getrandom" ]),
-  ("Opened::impl-Drop", allocations),
-  ("header::Header::impl-Drop", allocations),
   ("open_container", unrestricted),
   ("unpacked", unrestricted),
-  ("decrypted", allocations),
+  ("sealing::packed", unrestricted),
+  ("sealing::seal_container", unrestricted),
 ]

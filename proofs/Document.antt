@@ -1,0 +1,98 @@
+-- A document with open values, and the file that is written from it.
+from RattleGenerated.Prelude use ThisTarget
+mod Document ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.container.specs use Holds
+from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.kdbx.crate.needs use
+    document-are_alike-returns-goal, document-impl-Document-a-seal-returns-goal, document-impl-Document-a-view-returns-goal
+from Rattle.kdbx.specs use AreOpened, Each, IsBinary, IsContent, Reads, binary_values, flat
+from Rattle.kdbx.specs.Document use IsDocument, IsRestreamed, IsViewOf, rekeyed
+from Rattle.xml.specs use written_all
+from RattleGenerated.Prelude use Ok, Some
+from native.List use get_elem?, length
+from std.Bool use false, true
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub document-are_alike-returns {𝓁} : document-are_alike-returns-goal {𝓁}
+document-are_alike-returns known _ =
+    let before = known.args.before.now in
+    (sym known.len.ensures.value ∙ known.if-len-len.is ∙ known.len-2.ensures.value,
+      λ i a b is_a is_b.
+        let there : i < length before = at_bound before i is_a in
+        known.loop-i.invariant.1 i a b (grind only (there, known.loop-i-test.is, known.len-3.ensures.value)) is_a is_b)
+
+pub document-impl-Document-a-view-returns {𝓁} : document-impl-Document-a-view-returns-goal {𝓁}
+document-impl-Document-a-view-returns known vault found =
+    let document = known.args.self.now in
+    let pieces = known.in_ok-pieces.field-0 in
+    let events = known.in_ok-events.field-0.0 in
+    let opened = known.in_ok-events.field-0.1 in
+    let binaries = known.in_ok-binaries.field-0 in
+    let groups = known.in_ok-groups.field-0.0 in
+    let entries = known.in_ok-groups.field-0.1 in
+    let (nodes, is_flat, shows) = known.read_document-groups.ensures.value known.in_ok-groups.field-0 known.in_ok-groups.is in
+    let is_read : known.read.result ≡ Some pieces = grind only (known.ok_or-pieces.ensures.value, known.in_ok-pieces.is) in
+    let is_text : known.deref-2.result.now ≡ document.text = grind with_elements in
+    let is_pieces : known.deref-3.result.now ≡ pieces = grind with_elements in
+    let is_fields : known.deref.result.now ≡ document.fields = grind with_elements in
+    let is_events : known.deref-4.result.now ≡ events = grind with_elements in
+    let is_opened : known.deref-5.result.now ≡ opened = grind with_elements in
+    let reads : Reads 0 pieces events opened =
+      subst (λ it. Reads 0 it events opened) is_pieces
+        (known.read_events-events.ensures.value known.in_ok-events.field-0 known.in_ok-events.is) in
+    let same : record { groups = groups; entries = entries; binaries = binaries } ≡ vault = grind only found in
+    let is_there : groups ≢ [] = grind with_elements in
+    subst (λ it. IsViewOf document it) same
+      (pieces, (nodes, (opened,
+        (sym (known.read.ensures.all pieces is_read ∙ is_text), known.read.ensures.formed pieces is_read, known.read.ensures.nested pieces is_read),
+        subst (λ it. Reads 0 pieces it opened) (sym is_events ∙ is_flat) reads,
+        subst (λ it. Each IsBinary (binary_values it) (map (λ it. it.now) binaries)) is_fields
+          (known.binaries-binaries.ensures.value binaries known.in_ok-binaries.is),
+        rw (sym is_opened, sym known.len.ensures.value) shows,
+        is_there)))
+
+pub document-impl-Document-a-seal-returns {𝓁} : document-impl-Document-a-seal-returns-goal {𝓁}
+document-impl-Document-a-seal-returns known file found =
+    let document = known.args.self.now in
+    let key = known.args.fresh.stream_key in
+    let pieces = known.in_ok-pieces.field-0 in
+    let opened = known.in_ok-opened.field-0.1 in
+    let content = known.in_ok-content.field-0 in
+    let sealed = known.streamed-sealed.result in
+    let text = known.borrow-extend_from_slice-2.new in
+    let (renewed, is_renewed, holds) = known.seal_container.ensures.value file found in
+    let is_read : known.read.result ≡ Some pieces = grind only (known.ok_or-pieces.ensures.value, known.in_ok-pieces.is) in
+    let is_text : known.deref.result.now ≡ document.text = grind with_elements in
+    let is_written : known.deref-14.result.now ≡ text = grind with_elements in
+    let is_checked : known.deref-9.result.now ≡ text = grind with_elements in
+    let is_before : known.deref-10.result.now ≡ pieces = grind with_elements in
+    let is_old : known.deref-11.result.now ≡ opened = grind with_elements in
+    let is_after : known.deref-12.result.now ≡ content.pieces = grind with_elements in
+    let is_new : known.deref-13.result.now ≡ sealed = grind with_elements in
+    let is_sealed : known.deref-else-not-eq.result.now ≡ sealed = grind with_elements in
+    let is_fields : known.deref-4.result.now ≡ document.fields = grind with_elements in
+    let same_fields : content.fields ≡ map (rekeyed key) document.fields =
+      grind (with_lists, is_fields, known.eq.ensures.value) in
+    let same_mark : content.mark.now ≡ document.mark.now = grind with_lists in
+    let same_values : known.in_ok-protected_values.field-0 ≡ opened = grind with_lists in
+    let is_content : IsContent text content =
+      subst (λ it. IsContent it content) is_checked (known.read_content-content.ensures.value content known.in_ok-content.is) in
+    let are_opened : AreOpened content.fields sealed opened =
+      let there = known.protected_values.ensures.value known.in_ok-protected_values.field-0 known.in_ok-protected_values.is in
+      subst (AreOpened content.fields sealed) same_values (subst (λ it. AreOpened content.fields it known.in_ok-protected_values.field-0) is_sealed there) in
+    let restreamed : IsRestreamed pieces opened content.pieces sealed =
+      let there = known.check.ensures.value known.in_ok-check.is in
+      subst (λ it. IsRestreamed pieces opened content.pieces it) is_new
+        (subst (λ it. IsRestreamed pieces opened it known.deref-13.result.now) is_after
+          (subst (λ it. IsRestreamed pieces it known.deref-12.result.now known.deref-13.result.now) is_old
+            (subst (λ it. IsRestreamed it known.deref-11.result.now known.deref-12.result.now known.deref-13.result.now) is_before there))) in
+    let is_document : IsDocument document.text pieces =
+      (sym (known.read.ensures.all pieces is_read ∙ is_text), known.read.ensures.formed pieces is_read, known.read.ensures.nested pieces is_read) in
+    (renewed, (text, (content, is_renewed,
+      subst (λ it. Holds file known.args.secret.now known.args.limits.now renewed it) is_written holds,
+      is_content,
+      (same_fields, same_mark, (pieces, (opened, sealed, is_document, are_opened, restreamed))))))

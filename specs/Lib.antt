@@ -27,6 +27,8 @@ from std.Path use ◌≡◌
 
 -- What each function may do besides computing: also to be read and trusted.
 pub mod Allows
+-- What of a content stays in a file that is written from it: also to be read and trusted.
+pub mod Document
 -- What the steps of the reader promise each other. The theorems about the whole do not need it, so a reader can skip it.
 pub mod Reading
 -- Theorems about the definitions below. AnTT checks them, so a reader can skip their proofs.
@@ -142,12 +144,16 @@ Steps offset pieces rest events_before events_after sealed_before sealed_after =
 
 -- ---- Protected values
 
--- The fields name ChaCha20 (3) and a key. Its SHA-512 has the cipher's key and nonce. The stream goes on from value to value.
+-- The SHA-512 of the stream's key has the cipher's key and nonce.
+abbrev pub streamed : (stream_key values : List ℕ) → List ℕ
+streamed stream_key values = chacha20 (take 32 (sha512 stream_key)) (take 12 (drop 32 (sha512 stream_key))) values
+
+-- The fields name ChaCha20 (3) and a key. The stream goes on from value to value.
 abbrev pub AreOpened : List Field → (sealed values : List ℕ) → Type 0
 AreOpened fields sealed values =
     (values_of 1 fields ≡ [ [ 3, 0, 0, 0 ] ])
     × ((key : List ℕ) × (values_of 2 fields ≡ [ key ])
-        × (values ≡ chacha20 (take 32 (sha512 key)) (take 12 (drop 32 (sha512 key))) sealed))
+        × (values ≡ streamed key sealed))
 
 abbrev pub text_of : (opened : List ℕ) → Value → List ℕ
 text_of opened (Value.Plain text) = text

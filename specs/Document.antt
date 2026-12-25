@@ -1,0 +1,89 @@
+-- What a document with open values is, and what of a content is in the file that is written from it. A reader has to trust
+-- this file too.
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.container.specs use Holds, IsRenewed
+from Rattle.container.types use
+    fields-Field as Field, fresh-Fresh as Fresh, header-Header as Header, keys-Secret as Secret, settings-Limits as Limits
+from Rattle.kdbx.specs use AreOpened, Each, IsBinary, IsContent, Nodes, Reads, Says, Shows, binary_values, flat
+from Rattle.kdbx.types use content-Content as Content, document-Document as Document, events-Event as Event, places-Place as Place, vault-Vault as Vault
+from Rattle.xml.specs use AreFormed, Nested, written_all
+from Rattle.xml.types use pieces-Piece as Piece, pieces-Tag as Tag
+from native.Bool use eqb
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], map
+from std.Logic use ◌≢◌, ◌⊎◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub IsDocument : (text : List ℕ) → List Piece → Type 0
+IsDocument text pieces = (text ≡ written_all pieces) × AreFormed pieces × Nested false [] pieces
+
+-- ---- Two documents that differ in what their protected values hold, and in nothing else
+
+abbrev pub is_text : Piece → Bool
+is_text (Piece.Text _) = true
+is_text _ = false
+
+-- The piece before this one starts a protected element.
+abbrev pub IsInProtected : (pieces : List Piece) (i : ℕ) → Type 0
+IsInProtected pieces i =
+    (before : ℕ) × ((tag : Tag) × (i ≡ suc before) × (get_elem? pieces before ≡ some (Piece.Open tag)) × Says tag.attributes true)
+
+-- Piece by piece the same, but for the texts of protected values.
+abbrev pub AreAlike : (before after : List Piece) → Type 0
+AreAlike before after =
+    (length before ≡ length after)
+    × ((i : ℕ) (a b : Piece)
+        → get_elem? before i ≡ some a
+        → get_elem? after i ≡ some b
+        → (a ≡ b) ⊎ ((is_text a ≡ true) × (is_text b ≡ true) × IsInProtected before i))
+
+-- Both say the same, with `old` in the protected values of the first, and `new` in the same places of the second.
+abbrev pub IsRestreamed : (before : List Piece) (old : List ℕ) (after : List Piece) (new : List ℕ) → Type 0
+IsRestreamed before old after new =
+    AreAlike before after × ((events : List Event) × Reads 0 before events old × Reads 0 after events new)
+
+-- ---- From a content to its document, and from a document to a file
+
+abbrev pub IsOpenedAs : Content → Document → Type 0
+IsOpenedAs content document =
+    (document.fields ≡ content.fields)
+    × (document.mark.now ≡ content.mark.now)
+    × ((pieces : List Piece) × ((sealed opened : List ℕ)
+        × IsDocument document.text pieces
+        × AreOpened content.fields sealed opened
+        × IsRestreamed content.pieces sealed pieces opened))
+
+-- As `IsVault` in `Lib`, for values that lie open.
+abbrev pub IsViewOf : Document → Vault → Type 0
+IsViewOf document vault =
+    (pieces : List Piece) × ((nodes : Nodes) × ((opened : List ℕ)
+      × IsDocument document.text pieces
+      × Reads 0 pieces (flat nodes) opened
+      × Each IsBinary (binary_values document.fields) (map (λ it. it.now) vault.binaries)
+      × Shows opened (length vault.binaries) Place.Top 0 0 nodes vault.groups vault.entries
+      × (vault.groups ≢ [])))
+
+-- 2 is the key of the stream.
+abbrev pub rekeyed : (key : List ℕ) → Field → Field
+rekeyed key field = record { id = field.id; value = record { now = cond (eqb field.id 2) key field.value.now } }
+
+-- The content has all fields, the mark and all pieces of the document, with only the values encrypted.
+abbrev pub IsSealedAs : Document → (key : List ℕ) → Content → Type 0
+IsSealedAs document key content =
+    (content.fields ≡ map (rekeyed key) document.fields)
+    × (content.mark.now ≡ document.mark.now)
+    × ((pieces : List Piece) × ((opened sealed : List ℕ)
+        × IsDocument document.text pieces
+        × AreOpened content.fields sealed opened
+        × IsRestreamed pieces opened content.pieces sealed))
+
+abbrev pub IsSavedAs : Document → Header → Secret → Limits → Fresh → (file : List ℕ) → Type 0
+IsSavedAs document header secret limits fresh file =
+    (renewed : Header) × ((text : List ℕ) × ((content : Content)
+      × IsRenewed fresh header renewed
+      × Holds file secret limits renewed text
+      × IsContent text content
+      × IsSealedAs document fresh.stream_key content))

@@ -10,7 +10,7 @@ from Rattle.kdbx.crate.needs use
     events-attribute-loop-it-preserved-goal, events-attribute-returns-goal, events-next-returns-goal,
     events-next-returns-in-Some-goal, events-only_text-returns-clause-some-goal,
     events-only_text-returns-in-Close-clause-some-goal,
-    events-read_events-returns-goal, vault-protected_values-returns-goal
+    events-read_events-returns-goal, vault-protected_values-returns-goal, vault-streamed-returns-goal
 from Rattle.kdbx.specs use
     AreOpened, HasMore, IsOnlyText, Reads, Says, Selects, Steps, empty_leaf, finish, held, leaf, none_left, nothing, other, passed, start,
     this
@@ -97,7 +97,6 @@ pub vault-protected_values-returns {𝓁} : vault-protected_values-returns-goal 
 vault-protected_values-returns known values found =
     let fields = known.args.content.now.fields in
     let key = known.in_ok-only-2.field-0.now in
-    let hash = known.sha512-hash.result in
     let is_stream : known.in_ok-only.field-0.now ≡ [ 3, 0, 0, 0 ] = grind with_elements in
     let is_fields : known.deref.result.now ≡ fields = grind with_elements in
     let is_fields_too : known.deref-2.result.now ≡ fields = grind with_elements in
@@ -106,12 +105,18 @@ vault-protected_values-returns known values found =
       ∙ ap (λ it. [ it ]) is_stream in
     let two : values_of 2 fields ≡ [ key ] =
       sym (ap (values_of 2) is_fields_too) ∙ known.only-2.ensures.value known.in_ok-only-2.field-0 known.in_ok-only-2.is in
-    let is_key : known.borrow-copy_from_slice.new ≡ take 32 (sha512 key) =
+    (one, (key, two, sym (grind only found) ∙ known.streamed.ensures.value))
+
+pub vault-streamed-returns {𝓁} : vault-streamed-returns-goal {𝓁}
+vault-streamed-returns known =
+    let stream_key = known.args.stream_key.now in
+    let hash = known.sha512-hash.result in
+    let is_key : known.borrow-copy_from_slice.new ≡ take 32 (sha512 stream_key) =
       known.copy_from_slice.ensures.value ∙ known.index.ensures.value ∙ ap (take 32) known.sha512-hash.ensures.value in
-    let is_nonce : known.borrow-copy_from_slice-2.new ≡ take 12 (drop 32 (sha512 key)) =
+    let is_nonce : known.borrow-copy_from_slice-2.new ≡ take 12 (drop 32 (sha512 stream_key)) =
       known.copy_from_slice-2.ensures.value ∙ known.index-2.ensures.value ∙ drop-take 32 44 hash
       ∙ ap (λ it. take 12 (drop 32 it)) known.sha512-hash.ensures.value in
-    (one, (key, two, sym (grind only found) ∙ known.chacha20.ensures.value ∙ (λ i. chacha20 (is_key i) (is_nonce i) known.args.sealed.now)))
+    known.chacha20.ensures.value ∙ (λ i. chacha20 (is_key i) (is_nonce i) known.args.values.now)
 
 pub events-next-returns-in-Some {𝓁} : events-next-returns-in-Some-goal {𝓁}
 events-next-returns-in-Some known rest found =

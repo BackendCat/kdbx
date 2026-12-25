@@ -18,7 +18,7 @@ mod sealing;
 mod settings;
 
 pub use errors::{Error, Excess, Feature, Place};
-pub use fields::{Field, only, read_fields};
+pub use fields::{Field, only, read_fields, write_fields};
 pub use fresh::{Fresh, NoRandomness};
 pub use header::Header;
 pub use keys::Secret;

@@ -1,0 +1,152 @@
+//! A content whose protected values lie open, so that it can be changed, and written as a file again.
+//!
+//! It stays the text that it was. Only the Base64 of each protected value holds the value and not its encryption. What this
+//! crate does not know is in it as before, since nothing is ever made out of the view.
+
+ghost { from Rattle.kdbx.specs.Document use AreAlike, IsOpenedAs, IsRestreamed, IsSavedAs, IsViewOf, is_text, rekeyed };
+ghost { from std.List use map };
+
+use super::content::{Content, read_content};
+use super::events::{is_protected, only_text, read_events};
+use super::vault::{STREAM_KEY, Vault, binaries, protected_values, read_document, streamed};
+use container::{Error, Field, Fresh, Header, Limits, Place, Secret, seal_container, write_fields};
+use encoding::{from_base64, to_base64};
+use xml::{Piece, write_piece};
+
+const DAMAGED: Error = Error::Damaged(Place::Document);
+
+#[derive(Drop)]
+pub struct Document<'a> {
+    pub(crate) fields: Vec<Field<'a>>,
+    pub(crate) mark: &'a [u8],
+    pub(crate) text: Vec<u8>,
+}
+
+impl<'a> Document<'a> {
+    /// The document of a content, with its protected values opened.
+    pub fn from_content(content: &Content<'a>) -> Result<Document<'a>, Error>
+        ensures { (document : _) → result ≡ Ok document → IsOpenedAs content.now document }
+    {
+        let (_, sealed) = read_events(&content.pieces)?;
+        let opened = protected_values(content, &sealed)?;
+        let text = with_values(&content.pieces, &opened)?;
+        check(&content.pieces, &sealed, &xml::read(&text).ok_or(DAMAGED)?, &opened)?;
+        Ok(Document { fields: content.fields.clone(), mark: content.mark, text })
+    }
+
+    /// Groups, entries and attachments, as `read_vault` gives them for a content.
+    pub fn view(&self) -> Result<Vault<'a>, Error>
+        ensures { (vault : _) → result ≡ Ok vault → IsViewOf self.now vault }
+    {
+        let binaries = binaries(&self.fields)?;
+        let pieces = xml::read(&self.text).ok_or(DAMAGED)?;
+        let (events, opened) = read_events(&pieces)?;
+        let (groups, entries) = read_document(&events, &opened, binaries.len())?;
+        if groups.is_empty() {
+            return Err(DAMAGED);
+        }
+        Ok(Vault { groups, entries, binaries })
+    }
+
+    /// The file with this document, under the header of the file that it came from and the same secret.
+    ///
+    /// The protected values are encrypted under a new key. Everything else of the document and of the header is as it was,
+    /// but for the random values, and so the key costs what it did.
+    pub fn seal(&self, header: &Header, secret: &Secret, limits: &Limits, fresh: Fresh) -> Result<Vec<u8>, Error>
+        ensures {
+            (file : _) → result ≡ Ok file → IsSavedAs self.now header.now secret.now limits.now fresh file
+        }
+    {
+        let pieces = xml::read(&self.text).ok_or(DAMAGED)?;
+        let (_, opened) = read_events(&pieces)?;
+        let sealed = streamed(fresh.stream_key(), &opened);
+        let fields = with_key(&self.fields, fresh.stream_key());
+
+        let mut text = Vec::new();
+        write_fields(&fields, &mut text);
+        text.extend_from_slice(self.mark);
+        text.extend_from_slice(&with_values(&pieces, &sealed)?);
+
+        let content = read_content(&text)?;
+        check(&pieces, &opened, &content.pieces, &sealed)?;
+        if content.fields != fields || content.mark != self.mark || protected_values(&content, &sealed)? != opened {
+            return Err(Error::Unwritable);
+        }
+        seal_container(header, &text, secret, limits, &fresh)
+    }
+}
+
+/// The pieces as text, with `values` in the place of what the protected values hold, one after another.
+/// Whoever calls this looks at the result with `check`.
+fn with_values(pieces: &[Piece<'_>], values: &[u8]) -> Result<Vec<u8>, Error> {
+    let mut text = Vec::new();
+    let mut left = values;
+    let mut rest = pieces;
+    while let Some((first, after)) = rest.split_first() {
+        write_piece(first, &mut text);
+        rest = after;
+        let Piece::Open(tag) = first else { continue };
+        if !is_protected(tag)? {
+            continue;
+        }
+        let Some((old, _)) = only_text(after) else { return Err(DAMAGED) };
+        if old.is_empty() {
+            continue;
+        }
+        let count = from_base64(old).ok_or(DAMAGED)?.len();
+        let (value, others) = left.split_at_checked(count).ok_or(Error::Unwritable)?;
+        text.extend_from_slice(&to_base64(value));
+        left = others;
+        rest = &after[1..];
+    }
+    Ok(text)
+}
+
+/// Finds out whether two documents are the same but for what their protected values hold: `old` in the first one and `new` in
+/// the second.
+fn check(before: &[Piece<'_>], old: &[u8], after: &[Piece<'_>], new: &[u8]) -> Result<(), Error>
+    ensures { result ≡ Ok tt → IsRestreamed before.now old.now after.now new.now }
+{
+    let (events, sealed) = read_events(before)?;
+    let (new_events, new_sealed) = read_events(after)?;
+    if sealed != old || new_sealed != new || events != new_events || !are_alike(before, after)? {
+        return Err(Error::Unwritable);
+    }
+    Ok(())
+}
+
+fn are_alike(before: &[Piece<'_>], after: &[Piece<'_>]) -> Result<bool, Error>
+    ensures { result ≡ Ok true → AreAlike before.now after.now }
+{
+    if before.len() != after.len() {
+        return Ok(false);
+    }
+    let mut is_value = false;
+    for i in 0..before.len() {
+        if before[i] != after[i] && !(is_value && is_text(&before[i]) && is_text(&after[i])) {
+            return Ok(false);
+        }
+        is_value = match &before[i] {
+            Piece::Open(tag) => is_protected(tag)?,
+            _ => false,
+        };
+    }
+    Ok(true)
+}
+
+fn is_text(piece: &Piece<'_>) -> bool
+    ensures { result ≡ is_text piece.now }
+{
+    matches!(piece, Piece::Text(_))
+}
+
+/// The fields with another key for the protected values.
+fn with_key<'k>(fields: &[Field<'k>], key: &'k [u8; 64]) -> Vec<Field<'k>>
+    ensures { result ≡ map (rekeyed key.now) fields.now }
+{
+    let mut rekeyed = Vec::with_capacity(fields.len());
+    for &field in fields {
+        rekeyed.push(if field.id == STREAM_KEY { Field { id: field.id, value: key } } else { field });
+    }
+    rekeyed
+}

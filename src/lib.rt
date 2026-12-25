@@ -8,10 +8,14 @@
 #![total]
 
 mod content;
+mod document;
 mod events;
 mod places;
 mod vault;
 
-pub use container::{Error, Excess, Feature, Field, Header, Limits, Opened, Place, Secret, open_container as open};
+pub use container::{
+    Error, Excess, Feature, Field, Fresh, Header, Limits, NoRandomness, Opened, Place, Secret, open_container as open,
+};
 pub use content::{Content, read_content};
+pub use document::Document;
 pub use vault::{Attachment, Entry, EntryField, Group, Vault, read_vault};

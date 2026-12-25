@@ -1,16 +1,21 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.kdbx.crate.given use
+    document-are_alike-given, document-with_key-given, document-with_values-given,
     events-attribute-given, events-is_blank-given, events-read_events-given, vault-binaries-given, vault-pair-given,
     vault-read_document-given, vault-skip-given
 from Rattle.kdbx.specs use Each, IsBinary, IsBlank, Nodes, Reads, Selects, binary_values, elements, flat, held, leaves
+from Rattle.kdbx.specs.Document use IsInProtected, is_text, rekeyed
 from Rattle.kdbx.specs.Reading use Closes, Completes, IsSound
 from Rattle.kdbx.types use
     events-Event as Event, events-Leaf as Leaf, places-KEY as KEY, places-Place as Place, places-VALUE as VALUE,
     vault-Entry as Entry, vault-Group as Group
-from native.List use length
+from Rattle.xml.types use pieces-Piece as Piece
+from native.List use get_elem?, length
 from std.List use List, [], map, reverse, ◌++◌, ◌∷◌
+from std.Bool use true
+from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
@@ -78,4 +83,27 @@ vault-skip = record {
       (length now.rest.now + now.depth ≤ length now.events.now)
       × ((behind : List Event) → Closes now.depth now.rest.now behind → Closes 0 now.events.now behind);
   loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub document-with_values {𝓁} : document-with_values-given {𝓁, _}
+document-with_values = record {
+  loop-rest = λ now. Unit {0};
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub document-are_alike {𝓁} : document-are_alike-given {𝓁, _}
+document-are_alike = record {
+  loop-i = λ now.
+      (now.is_value ≡ true → IsInProtected now.before.now now.i)
+      × ((j : ℕ) (a b : Piece)
+          → j < now.i
+          → get_elem? now.before.now j ≡ some a
+          → get_elem? now.after.now j ≡ some b
+          → (a ≡ b) ⊎ ((is_text a ≡ true) × (is_text b ≡ true) × IsInProtected now.before.now j));
+}
+
+abbrev pub document-with_key {𝓁} : document-with_key-given {𝓁, _}
+document-with_key = record {
+  loop-field = λ now.
+      now.rekeyed ++ map (rekeyed now.key.now) now.field-iterator ≡ map (rekeyed now.key.now) now.fields.now;
 }
