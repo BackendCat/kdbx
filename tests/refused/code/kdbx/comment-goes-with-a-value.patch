@@ -1,0 +1,11 @@
+Refused: `steps-are_words` has goals that its tactic doesn't prove
+--- a/src/steps.rt
++++ b/src/steps.rt
+@@ -202,6 +202,7 @@
+     match pieces {
+         [] => true,
+         [Piece::Text(_)] => true,
++        [Piece::Text(_), Piece::Comment(_), Piece::Text(_)] => true,
+         _ => false,
+     }
+ }

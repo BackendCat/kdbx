@@ -1,0 +1,12 @@
+Refused: known.deref-4.result.now ≡ id
+--- a/src/edits.rt
++++ b/src/edits.rt
+@@ -301,7 +301,7 @@
+         let Some(id) = self.id_at(Within::Meta, &BIN)? else { return Ok(None) };
+         let Some(bin) = self.group_with(&id, entry)? else { return Ok(None) };
+         let own_id = self.id_at(Within::Group(bin), &ID)?.ok_or(DAMAGED)?;
+-        if same(&own_id, &id) { Ok(Some(bin)) } else { Err(DAMAGED) }
++        if same(&own_id, &own_id) { Ok(Some(bin)) } else { Err(DAMAGED) }
+     }
+ 
+     /// The group with this id. An error if two have it, or if the entry is in it already.

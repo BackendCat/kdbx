@@ -1,0 +1,12 @@
+Refused: has `standing-Within-make-Times {𝓁} 0` (expected)
+--- a/src/edits.rt
++++ b/src/edits.rt
+@@ -255,7 +255,7 @@
+     {
+         self.refuse_text_times(entry)?;
+         let text = writing::time(now)?;
+-        let times = Within::Times(entry);
++        let times = Within::Times(0);
+         let ready = self.with_container(Within::Entry(entry), &TIMES, times)?;
+         let changed = ready.with_leaf(times, &MODIFIED, &text)?;
+         let seen = changed.with_leaf(times, &ACCESSED, &text)?;

@@ -1,12 +1,13 @@
-Refused: `expected-kept` has goals that its tactic doesn't prove
+Refused: has `known.gone.result` (expected), right after `known.split_off.result ≡ drop`
 --- a/src/expected.rt
 +++ b/src/expected.rt
-@@ -291,7 +291,7 @@
- {
-     let mut versions = versions;
-     while !versions.is_empty() && !fits(limits, binaries, &versions) {
--        versions.remove(0);
-+        versions.pop();
+@@ -68,7 +68,8 @@
+         return None;
      }
-     versions
+     let gone = versions.len() - count;
+-    Some(versions.split_off(gone))
++    let _ = gone;
++    Some(versions.split_off(count))
  }
+ 
+ /// The view with a new entry, which has `at` entries before it.
