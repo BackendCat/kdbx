@@ -38,6 +38,17 @@ pub const KEY: [u8; 3] = *b"Key";
 pub const VALUE: [u8; 5] = *b"Value";
 pub const REFERENCE: [u8; 3] = *b"Ref";
 
+pub const META: [u8; 4] = *b"Meta";
+pub const ID: [u8; 4] = *b"UUID";
+pub const TIMES: [u8; 5] = *b"Times";
+pub const MODIFIED: [u8; 20] = *b"LastModificationTime";
+pub const MOVED: [u8; 15] = *b"LocationChanged";
+pub const BIN: [u8; 14] = *b"RecycleBinUUID";
+pub const BIN_CHANGED: [u8; 17] = *b"RecycleBinChanged";
+pub const BIN_ENABLED: [u8; 17] = *b"RecycleBinEnabled";
+pub const HISTORY_ITEMS: [u8; 15] = *b"HistoryMaxItems";
+pub const HISTORY_SIZE: [u8; 14] = *b"HistoryMaxSize";
+
 /// What an element of this name is, if it stands at this place.
 pub fn kind(place: Place, name: &[u8]) -> Kind
     ensures { result ≡ specs.kind place name.now }

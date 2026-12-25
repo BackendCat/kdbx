@@ -50,6 +50,16 @@ pub fn write_piece(piece: &Piece<'_>, text: &mut Vec<u8>)
     }
 }
 
+/// The start tag with this name and these attributes.
+pub fn start_tag(tag: &Tag<'_>) -> Vec<u8>
+    ensures { result ≡ specs.written (types.pieces-Piece.Open tag.now) }
+{
+    let mut text = Vec::new();
+    write_tag(tag, &mut text);
+    text.push(b'>');
+    text
+}
+
 /// `<` and the tag, without its end.
 fn write_tag(tag: &Tag<'_>, text: &mut Vec<u8>)
     ensures { text.new ≡ text.old ++ 60 ∷ specs.written_tag tag.now }

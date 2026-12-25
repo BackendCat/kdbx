@@ -1,18 +1,20 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.kdbx.crate.given use
+    changes-changed-given, changes-is_whole-given,
     document-are_alike-given, document-with_key-given, document-with_values-given,
     events-attribute-given, events-is_blank-given, events-read_events-given, vault-binaries-given, vault-pair-given,
     vault-read_document-given, vault-skip-given
 from Rattle.kdbx.specs use Each, IsBinary, IsBlank, Nodes, Reads, Selects, binary_values, elements, flat, held, leaves
+from Rattle.kdbx.specs.Changes use AreAllowed, is_whole, replaced
 from Rattle.kdbx.specs.Document use IsInProtected, is_text, rekeyed
 from Rattle.kdbx.specs.Reading use Closes, Completes, IsSound
 from Rattle.kdbx.types use
     events-Event as Event, events-Leaf as Leaf, places-KEY as KEY, places-Place as Place, places-VALUE as VALUE,
     vault-Entry as Entry, vault-Group as Group
 from Rattle.xml.types use pieces-Piece as Piece
-from native.List use get_elem?, length
+from native.List use drop, get_elem?, length
 from std.List use List, [], map, reverse, ◌++◌, ◌∷◌
 from std.Bool use true
 from std.Logic use ◌⊎◌
@@ -106,4 +108,21 @@ abbrev pub document-with_key {𝓁} : document-with_key-given {𝓁, _}
 document-with_key = record {
   loop-field = λ now.
       now.rekeyed ++ map (rekeyed now.key.now) now.field-iterator ≡ map (rekeyed now.key.now) now.fields.now;
+}
+
+abbrev pub changes-changed {𝓁} : changes-changed-given {𝓁, _}
+changes-changed = record {
+  loop-change = λ now.
+      (now.at ≤ length now.pieces.now)
+      × (now.text ++ replaced now.at (drop now.at now.pieces.now) now.change-iterator ≡ replaced 0 now.pieces.now now.changes.now)
+      × (AreAllowed now.may_drop now.pieces.now now.at now.change-iterator
+          → AreAllowed now.may_drop now.pieces.now 0 now.changes.now);
+}
+
+abbrev pub changes-is_whole {𝓁} : changes-is_whole-given {𝓁, _}
+changes-is_whole = record {
+  loop-rest = λ now.
+      (is_whole (suc now.depth) now.rest.now ≡ is_whole 1 now.pieces.now)
+      × (now.depth + length now.rest.now ≤ length now.pieces.now);
+  loop-rest-measure = λ now. length now.rest;
 }

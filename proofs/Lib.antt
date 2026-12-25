@@ -5,6 +5,7 @@ from std.List use append-nil, append_assoc
 
 pub mod Changes
 pub mod Document
+pub mod Edits
 pub mod Events
 pub mod Vault
 

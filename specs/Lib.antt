@@ -29,6 +29,7 @@ from std.Path use ◌≡◌
 pub mod Allows
 -- What of a content stays in a file that is written from it: also to be read and trusted.
 pub mod Document
+pub mod Changes
 -- What the steps of the reader promise each other. The theorems about the whole do not need it, so a reader can skip it.
 pub mod Reading
 -- Theorems about the definitions below. AnTT checks them, so a reader can skip their proofs.

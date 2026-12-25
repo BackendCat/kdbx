@@ -1,0 +1,80 @@
+-- What a change does to the pieces of a document, and which changes are allowed. A reader has to trust this file too.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.kdbx.specs use same
+from Rattle.kdbx.specs.Document use IsDocument
+from Rattle.kdbx.types use
+    changes-Change as Change, document-Document as Document, places-BIN as BIN, places-BIN_CHANGED as BIN_CHANGED,
+    places-ENTRY as ENTRY, places-HISTORY as HISTORY, places-MODIFIED as MODIFIED, places-MOVED as MOVED, places-NAME as NAME,
+    places-VALUE as VALUE
+from Rattle.xml.specs use written, written_all
+from Rattle.xml.types use pieces-Piece as Piece, pieces-Tag as Tag
+from native.List use drop, get_elem?, length, take
+from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- The text of all pieces, with the changes made. `at` pieces are in front of these.
+abbrev pub replaced : (at : ℕ) → List Piece → List Change → List ℕ
+replaced at pieces [] = written_all pieces
+replaced at pieces (change ∷ changes) =
+    written_all (take (change.from - at) pieces) ++ change.text ++ replaced change.to (drop (change.to - at) pieces) changes
+
+-- The elements whose text an edit replaces.
+abbrev pub is_editable : (name : List ℕ) → Bool
+is_editable name =
+    (same name VALUE || same name NAME || same name HISTORY || same name MODIFIED)
+    || (same name MOVED || same name BIN || same name BIN_CHANGED)
+
+-- `depth` elements are open before these pieces. The last piece, and none before it, ends the outermost of them.
+abbrev pub is_whole : (depth : ℕ) → List Piece → Bool
+is_whole depth [] = false
+is_whole depth (Piece.Open _ ∷ rest) = is_whole (suc depth) rest
+is_whole (suc zero) (Piece.Close _ _ ∷ []) = true
+is_whole (suc zero) (Piece.Close _ _ ∷ (_ ∷ _)) = false
+is_whole (suc (suc depth)) (Piece.Close _ _ ∷ rest) = is_whole (suc depth) rest
+is_whole zero (Piece.Close _ _ ∷ rest) = false
+is_whole depth (_ ∷ rest) = is_whole depth rest
+
+abbrev pub is_element : (name : List ℕ) → List Piece → Bool
+is_element name (Piece.Open tag ∷ inside) = same tag.name.now name && is_whole 1 inside
+is_element name _ = false
+
+-- What one piece may be replaced by. A text that is in such an element: any text. Such an element that was empty: itself
+-- with something in it.
+abbrev pub MayBecome : List Piece → (index : ℕ) → Piece → (text : List ℕ) → Type 0
+MayBecome pieces index (Piece.Text _) text =
+    (tag : Tag) × (get_elem? pieces (index - 1) ≡ some (Piece.Open tag)) × (is_editable tag.name.now ≡ true)
+MayBecome pieces index (Piece.Empty tag) text =
+    (inside : List ℕ) × (is_editable tag.name.now ≡ true) × (text ≡ written (Piece.Open tag) ++ inside)
+MayBecome pieces index _ text = ⊥
+
+-- It only adds, or it replaces one piece, or it takes out a whole entry, where that may be.
+abbrev pub IsAllowed : (may_drop : Bool) → List Piece → Change → Type 0
+IsAllowed may_drop pieces change =
+    (change.from ≡ change.to)
+    ⊎ (((piece : Piece) × (get_elem? pieces change.from ≡ some piece) × (change.to ≡ suc change.from)
+          × MayBecome pieces change.from piece change.text)
+      ⊎ ((may_drop ≡ true) × (change.text ≡ [])
+          × (is_element ENTRY (take (change.to - change.from) (drop change.from pieces)) ≡ true)))
+
+-- The changes do not overlap, and all of them are allowed.
+abbrev pub AreAllowed : (may_drop : Bool) → List Piece → (at : ℕ) → List Change → Type 0
+AreAllowed may_drop pieces at [] = Unit {0}
+AreAllowed may_drop pieces at (change ∷ changes) =
+    (at ≤ change.from) × (change.from ≤ change.to) × (change.to ≤ length pieces)
+    × IsAllowed may_drop pieces change
+    × AreAllowed may_drop pieces change.to changes
+
+-- The second document is the first one with some changes, and all of them are allowed. What is in no change is the same text
+-- in the same order.
+abbrev pub IsChangeOf : (may_drop : Bool) → (before after : Document) → Type 0
+IsChangeOf may_drop before after =
+    (after.fields ≡ before.fields)
+    × (after.mark.now ≡ before.mark.now)
+    × ((pieces : List Piece) × ((changes : List Change)
+        × IsDocument before.text pieces
+        × (after.text ≡ replaced 0 pieces changes)
+        × AreAllowed may_drop pieces 0 changes))

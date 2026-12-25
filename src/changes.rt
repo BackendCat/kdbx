@@ -1,0 +1,114 @@
+//! Changes to a document: stretches of its pieces are replaced, and all others stay.
+
+ghost { from Rattle.kdbx.specs.Changes use AreAllowed, IsAllowed, is_editable, is_element, is_whole, replaced };
+
+use super::places::{BIN, BIN_CHANGED, ENTRY, HISTORY, MODIFIED, MOVED, NAME, VALUE, same};
+use container::Error;
+use xml::{Piece, start_tag, write};
+
+/// The pieces from one index up to another get this text in their place.
+#[derive(Drop)]
+pub struct Change {
+    pub from: usize,
+    pub to: usize,
+    pub text: Vec<u8>,
+}
+
+/// The document with these changes. An error unless they are in order and each of them is of a kind that loses nothing but
+/// what it says: it only adds, or replaces a text in an element that this crate knows, or fills such an element that was
+/// empty. If `may_drop`, it may also take out a whole entry.
+pub fn changed(pieces: &[Piece<'_>], changes: &[Change], may_drop: bool) -> Result<Vec<u8>, Error>
+    ensures {
+        (text : _) → result ≡ Ok text
+            → (text ≡ replaced 0 pieces.now changes.now)
+                × AreAllowed may_drop pieces.now 0 changes.now
+    }
+{
+    let mut text = Vec::new();
+    let mut at = 0;
+    for change in changes {
+        let (from, to) = (change.from, change.to);
+        if at > from || from > to || to > pieces.len() || !is_allowed(may_drop, pieces, change) {
+            return Err(Error::Unwritable);
+        }
+        text.extend_from_slice(&write(&pieces[at..from]));
+        text.extend_from_slice(&change.text);
+        at = to;
+    }
+    text.extend_from_slice(&write(&pieces[at..]));
+    Ok(text)
+}
+
+fn is_allowed(may_drop: bool, pieces: &[Piece<'_>], change: &Change) -> bool
+    ensures { result ≡ true → IsAllowed may_drop pieces.now change.now }
+{
+    let (from, to) = (change.from, change.to);
+    if from == to {
+        return true;
+    }
+    if from > to || to > pieces.len() {
+        return false;
+    }
+    if may_drop && change.text.is_empty() && is_element(&pieces[from..to], &ENTRY) {
+        return true;
+    }
+    if to - from != 1 {
+        return false;
+    }
+    match &pieces[from] {
+        Piece::Text(_) => {
+            if from == 0 {
+                return false;
+            }
+            let Piece::Open(tag) = &pieces[from - 1] else { return false };
+            is_editable(tag.name)
+        }
+        Piece::Empty(tag) => {
+            // It becomes a start tag with the same attributes, and something behind it.
+            let start = start_tag(tag);
+            is_editable(tag.name) && start.len() <= change.text.len() && change.text[..start.len()] == start[..]
+        }
+        _ => false,
+    }
+}
+
+/// Whether the text of an element with this name may be replaced, or the element filled.
+fn is_editable(name: &[u8]) -> bool
+    ensures { result ≡ is_editable name.now }
+{
+    if same(name, &VALUE) || same(name, &NAME) || same(name, &HISTORY) || same(name, &MODIFIED) {
+        return true;
+    }
+    same(name, &MOVED) || same(name, &BIN) || same(name, &BIN_CHANGED)
+}
+
+/// Whether these pieces are one element of this name, from its start tag to its own end tag.
+pub fn is_element(pieces: &[Piece<'_>], name: &[u8]) -> bool
+    ensures { result ≡ is_element name.now pieces.now }
+{
+    let Some((Piece::Open(tag), inside)) = pieces.split_first() else { return false };
+    same(tag.name, name) && is_whole(inside)
+}
+
+/// Whether the last of these pieces, and none before it, ends an element that started before them.
+fn is_whole(pieces: &[Piece<'_>]) -> bool
+    ensures { result ≡ is_whole 1 pieces.now }
+{
+    // How many elements inside of that one are open.
+    let mut depth = 0_usize;
+    let mut rest = pieces;
+    while let Some((first, after)) = rest.split_first() {
+        rest = after;
+        match first {
+            Piece::Open(_) => depth += 1,
+            Piece::Close(_, _) => {
+                if depth == 0 {
+                    return after.is_empty();
+                }
+                depth -= 1;
+            }
+            _ => {}
+        }
+    }
+    false
+}

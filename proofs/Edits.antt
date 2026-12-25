@@ -1,0 +1,86 @@
+-- Changes to a document.
+from RattleGenerated.Prelude use ThisTarget
+mod Edits ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
+from Rattle.kdbx.crate.needs use
+    changes-changed-loop-change-preserved-goal, changes-is_allowed-returns-goal,
+    changes-is_allowed-returns-then-is_element-goal
+from Rattle.kdbx.specs.Changes use AreAllowed, MayBecome, is_editable, is_element, replaced
+from Rattle.kdbx.types use places-ENTRY as ENTRY
+from Rattle.xml.specs use written, written_all
+from Rattle.xml.types use pieces-Piece as Piece
+from native.List use drop, drop-drop, drop-take, get_elem?, length, take, take-append-drop
+from std.Bool use false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub changes-changed-loop-change-preserved {𝓁} : changes-changed-loop-change-preserved-goal {𝓁}
+changes-changed-loop-change-preserved known =
+    let pieces = known.args.pieces.now in
+    let change = known.in-Some.field-0.now in
+    let left = known.borrow-next.new in
+    let at = known.loop-change.at in
+    let text = known.loop-change.text in
+    let (_, is_text, are_allowed) = known.loop-change.invariant in
+    let front : known.loop-change.change-iterator ≡ change ∷ left = grind with_lists in
+    let fits : change.to ≤ length pieces = grind only (known.if-to-len.is, known.len.ensures.value) in
+    let in_order : change.from ≤ change.to = known.if-from-to.is in
+    let behind : drop (change.to - at) (drop at pieces) ≡ drop change.to pieces =
+      drop-drop (change.to - at) at pieces ∙ ap (λ count. drop count pieces) omega in
+    let kept = written_all (take (change.from - at) (drop at pieces)) in
+    let is_cut : known.index.result.now ≡ take (change.from - at) (drop at pieces) =
+      known.index.ensures.value ∙ drop-take at change.from pieces in
+    let is_kept : known.deref.result.now ≡ kept = grind (with_elements, is_cut) in
+    let is_new : known.deref-2.result.now ≡ change.text = grind with_elements in
+    let longer : known.borrow-extend_from_slice-2.new ≡ text ++ (kept ++ change.text) =
+      grind (with_lists, is_kept, is_new, append_assoc) in
+    let step : replaced at (drop at pieces) (change ∷ left)
+          ≡ kept ++ (change.text ++ replaced change.to (drop (change.to - at) (drop at pieces)) left) =
+      append_assoc kept change.text _ in
+    (fits,
+      ap (λ it. it ++ replaced change.to (drop change.to pieces) left) longer
+        ∙ simp append_assoc
+        ∙ ap (λ it. text ++ (kept ++ (change.text ++ replaced change.to it left))) (sym behind)
+        ∙ ap (λ it. text ++ it) (sym step ∙ ap (replaced at (drop at pieces)) (sym front))
+        ∙ is_text,
+      λ later. are_allowed
+        (subst (AreAllowed known.args.may_drop pieces at) (sym front)
+          (known.if-at-from.is, in_order, fits, known.is_allowed.ensures.value known.if-not-is_allowed.is, later)))
+
+pub changes-is_allowed-returns-then-is_element {𝓁} : changes-is_allowed-returns-then-is_element-goal {𝓁}
+changes-is_allowed-returns-then-is_element known _ =
+    let change = known.args.change.now in
+    let pieces = known.args.pieces.now in
+    let is_cut : known.index.result.now ≡ take (change.to - change.from) (drop change.from pieces) =
+      known.index.ensures.value ∙ drop-take change.from change.to pieces in
+    let no_text : change.text ≡ [] = grind with_elements in
+    inr (inr (known.if-may_drop.is, no_text, ap (is_element ENTRY) (sym is_cut) ∙ sym known.is_element.ensures.value ∙ known.if-is_element.is))
+
+pub changes-is_allowed-returns {𝓁} : changes-is_allowed-returns-goal {𝓁}
+changes-is_allowed-returns known agreed =
+    let change = known.args.change.now in
+    let pieces = known.args.pieces.now in
+    let one : change.to ≡ suc change.from = omega (known.if-to-ne1.is, known.if-from-to-2.is) in
+    elim known.match-pieces.branch [
+      | inl way ↦
+          let is_open = way.element-pieces-2.is ∙ ap some way.in-Open.is in
+          let editable = sym way.is_editable.ensures.value ∙ sym way.value-is ∙ agreed in
+          inr (inl (known.element-pieces.value, known.element-pieces.is, one,
+            subst (λ it. MayBecome pieces change.from it change.text) (sym way.in-Text.is) (way.in-Open.field-0, is_open, editable)))
+      | inr (inl way) ↦
+          let tag = way.in-Empty.field-0 in
+          let start = way.start_tag-start.result in
+          let editable : is_editable tag.name.now ≡ true =
+            sym way.is_editable-in-Empty.ensures.value ∙ grind in
+          let same_start : take (length start) change.text ≡ start = grind with_elements in
+          let is_new : change.text ≡ written (Piece.Open tag) ++ drop (length start) change.text =
+            sym (take-append-drop (length start) change.text)
+            ∙ ap (λ it. it ++ drop (length start) change.text) (same_start ∙ way.start_tag-start.ensures.value) in
+          inr (inl (known.element-pieces.value, known.element-pieces.is, one,
+            subst (λ it. MayBecome pieces change.from it change.text) (sym way.in-Empty.is)
+              (drop (length start) change.text, editable, is_new)))
+      | inr (inr way) ↦ absurd (grind only (agreed, way.value-is))
+    ]

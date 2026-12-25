@@ -7,6 +7,7 @@
 #![targets("x86_64-linux")]
 #![total]
 
+mod changes;
 mod content;
 mod document;
 mod events;

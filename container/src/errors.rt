@@ -16,6 +16,10 @@ pub enum Error {
     TooCostly(Excess),
     /// What was to be written did not pass its own check, so nothing was written.
     Unwritable,
+    /// The vault has no group or no entry with this index, or it is an earlier version, which stays as it is.
+    NotThere,
+    /// A text to write has a character that XML does not allow, such as most control characters.
+    Character,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +40,10 @@ pub enum Feature {
     MixedText,
     /// An entity in an attribute or in an encrypted value.
     Entity,
+    /// A time as text in a file that is to be changed. Version 4 has them as numbers.
+    TextTime,
+    /// Removing an entry for good: the file wants no recycle bin, or the entry is in it already.
+    Deletion,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
