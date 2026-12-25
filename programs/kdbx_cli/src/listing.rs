@@ -3,6 +3,10 @@
 use crate::shown::{contains, shown, shown_lines};
 use kdbx::{Entry, EntryField, Vault};
 
+/// What stands in a path for a protected title, and for two of them.
+const HIDDEN: &[u8] = b"(protected)";
+const MANY: &[u8] = b"(more than one title)";
+
 /// An entry as the list has it, without its earlier versions.
 #[derive(Clone, Copy)]
 pub struct Row {
@@ -35,10 +39,16 @@ pub fn has_text(vault: &Vault, entry: &Entry, text: &[u8]) -> bool {
     in_fields || contains(&names.join(&b'/'), text) || entry.attachments.iter().any(|attachment| contains(&attachment.name, text))
 }
 
-/// Whether the list prints this title or this path for the entry. An entry whose title is not printed has only its number.
+/// Whether the list prints this title or this path for the entry. An entry whose title is not printed has only its number, and
+/// so has one whose title looks like that.
 pub fn is_printed_as(vault: &Vault, entry: &Entry, text: &[u8]) -> bool {
     let Title::Of(title) = title(entry) else { return false };
-    shown(title).as_bytes() == text || shown(&path(vault, entry)).as_bytes() == text
+    !is_label(title) && (shown(title).as_bytes() == text || shown(&path(vault, entry)).as_bytes() == text)
+}
+
+/// Whether a text ends as the path of an entry does whose title is not printed.
+pub fn is_label(text: &[u8]) -> bool {
+    text.ends_with(HIDDEN) || text.ends_with(MANY)
 }
 
 /// The groups whose path is printed as this text. The outermost group has no path, so it is not among them.
@@ -75,8 +85,8 @@ fn path(vault: &Vault, entry: &Entry) -> Vec<u8> {
     let mut names = group_names(vault, entry.group);
     names.push(match title(entry) {
         Title::Of(title) => title,
-        Title::Hidden => b"(protected)",
-        Title::Many => b"(more than one title)",
+        Title::Hidden => HIDDEN,
+        Title::Many => MANY,
     });
     names.join(&b'/')
 }

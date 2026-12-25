@@ -1,9 +1,9 @@
 //! Lists, finds and shows the entries of a KeePass file, and adds, changes and removes them.
 
 mod arguments;
-mod exchange;
 mod listing;
 mod password;
+mod renaming;
 mod saving;
 mod shown;
 mod words;
@@ -12,9 +12,9 @@ use arguments::{Call, NewPassword, Request, Selector, Task, USAGE, Values, reque
 use kdbx::{
     Document, EntryField, Error, Fresh, Limits, Secret, Vault, new_id, open, read_content, read_vault,
 };
-use listing::{Row, details, groups_at, has_text, is_printed_as, lines_of, rows};
+use listing::{Row, details, groups_at, has_text, is_label, is_printed_as, lines_of, rows};
 use password::{generated, new_password, password};
-use saving::{Target, shown_path};
+use saving::{Target, Trouble, shown_path};
 use std::env;
 use std::io::{self, BufWriter, Write};
 use std::path::PathBuf;
@@ -25,6 +25,7 @@ use words::in_words;
 const NOT_FOUND: u8 = 1;
 const NOT_DONE: u8 = 2;
 const WRONG_KEY: u8 = 3;
+const CONFLICT: u8 = 4;
 
 /// Why it was not done, and how the program ends.
 struct Failure {
@@ -42,6 +43,15 @@ impl From<Error> for Failure {
     fn from(error: Error) -> Failure {
         let status = if error == Error::WrongKey { WRONG_KEY } else { NOT_DONE };
         Failure { message: in_words(error), status }
+    }
+}
+
+impl From<Trouble> for Failure {
+    fn from(trouble: Trouble) -> Failure {
+        match trouble {
+            Trouble::NotDone(message) => Failure { message, status: NOT_DONE },
+            Trouble::Conflict(message) => Failure { message, status: CONFLICT },
+        }
     }
 }
 
@@ -123,7 +133,12 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
         }
         Task::Edit { entry, title, values } => {
             let row = the_row(&vault, rows, entry)?;
-            let fields = new_fields(&document, &vault.entries[row.index].fields, title.as_ref(), values)?;
+            let has = &vault.entries[row.index].fields;
+            let fields = new_fields(&document, has, title.as_ref(), values)?;
+            if fields.iter().all(|field| is_there(has, field)) {
+                // Another version of the same would push an older one out of the history.
+                return print(&["already so, so nothing was written".to_string()]);
+            }
             (document.set_fields(row.index, fields, &document.history_limits()?, now()?)?, "the entry was changed")
         }
         Task::Remove(entry) => {
@@ -135,8 +150,8 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
 
     let fresh = Fresh::draw().map_err(|_| no_randomness())?;
     let file = changed.seal(&opened.header, secret, &Limits::USUAL, fresh)?;
-    target.replace(&file, |written| check(written, &changed, secret))?;
-    let line = format!("{what}. The file as it was: {}", shown_path(&target.backup()));
+    let backup = target.replace(&file, now()?, |written| check(written, &changed, secret))?;
+    let line = format!("{what}. The file as it was: {}", shown_path(&backup));
     print(&[line]).map_err(|failure| Failure::from(format!("the file is changed, but {}", failure.message)))
 }
 
@@ -146,6 +161,13 @@ fn check(written: &[u8], expected: &Document, secret: &Secret) -> Result<(), Str
     let content = read_content(&opened.content).map_err(|_| "the new file can't be read again, so it was not used")?;
     let document = Document::from_content(&content).map_err(|_| "the new file can't be read again, so it was not used")?;
     if document.is_same_as(expected) { Ok(()) } else { Err("the new file is another document, so it was not used".to_string()) }
+}
+
+/// Whether an entry with these fields would stay the same with this new one.
+fn is_there(has: &[EntryField], new: &EntryField) -> bool {
+    let mut same_name = has.iter().filter(|field| field.name == new.name);
+    let (Some(field), None) = (same_name.next(), same_name.next()) else { return false };
+    field.value == new.value && (field.is_protected || !new.is_protected)
 }
 
 /// A field that the entry `has` stays as protected as it is, and for a new one the file says it.
@@ -200,7 +222,13 @@ fn the_row(vault: &Vault, mut rows: Vec<Row>, selector: &Selector) -> Result<Row
         Selector::Printed(text) => rows.retain(|row| is_printed_as(vault, &vault.entries[row.index], text)),
     }
     match rows.as_slice() {
-        [] => Err(nothing_found()),
+        [] => match selector {
+            Selector::Printed(text) if is_label(text) => Err(Failure {
+                message: "this stands for a title that is not printed. Take the entry with `--number N`".to_string(),
+                status: NOT_FOUND,
+            }),
+            _ => Err(nothing_found()),
+        },
         [row] => Ok(*row),
         _ => {
             let lines = lines_of(vault, &rows).join("\n");

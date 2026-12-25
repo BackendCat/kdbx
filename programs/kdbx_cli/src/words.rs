@@ -38,9 +38,18 @@ pub fn in_words(error: Error) -> String {
                 }
                 Feature::TwoFields => return "the entry has two fields of this name, so neither is changed".to_string(),
                 Feature::TextTime => return "the file has times as text, which version 4 does not write, so it is not changed".to_string(),
-                Feature::Deletion => {
-                    return "the entry is in the recycle bin already, or the file wants none. Nothing is deleted for good here".to_string();
+                Feature::Setting(name) => {
+                    let refused = match name {
+                        "HistoryMaxItems" | "HistoryMaxSize" => "no entry of it is edited",
+                        "RecycleBinEnabled" => "nothing is removed from it",
+                        _ => "no such field is added to it",
+                    };
+                    return format!("the file's setting {name} has a value that programs don't read alike, or is there twice, so {refused}");
                 }
+                Feature::NoBin => {
+                    return "the file wants no recycle bin (RecycleBinEnabled), and nothing is deleted for good here".to_string();
+                }
+                Feature::InBin => return "the entry is in the recycle bin already, and nothing is deleted for good here".to_string(),
             };
             return format!("this file can't be read: {what}");
         }

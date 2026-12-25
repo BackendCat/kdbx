@@ -12,6 +12,7 @@ import shutil
 import signal
 import stat
 import subprocess
+import time
 
 import tracing
 from checking import BUILT, ENVIRONMENT, WORK, check, dump, report, run, skip
@@ -21,13 +22,14 @@ from trees import complete
 PROGRAM = BUILT / "kdbx_cli"
 FOLDER = WORK / "vault"
 FILE = FOLDER / "my vault.kdbx"
-BACKUP = FOLDER / "my vault.kdbx.bak"
 LOCK = FOLDER / ".my vault.kdbx.lock"
 OLD = seal(content(complete(Stream(b"i" * 64)), [b"attached"]))
 ADD = ["add", "--user-name", "me", "--url", "https://x.example", FILE, "New one"]
+EXCHANGE = 2  # `RENAME_EXCHANGE`
 TYPED = b"pass\nsecret of it\n"
 
-CHANGED = re.escape(f". The file as it was: {BACKUP}\n")
+BACKUP_NAME = re.escape(FILE.name) + r"\.20\d{6}-\d{6}(-\d+)?\.bak"
+CHANGED = re.escape(f". The file as it was: {FOLDER}/") + BACKUP_NAME + "\n"
 
 
 def fresh_folder():
@@ -42,6 +44,19 @@ def program(*arguments, typed=TYPED):
 
 def names():
     return sorted(path.name for path in FOLDER.iterdir())
+
+
+def backups():
+    """What each backup holds, in the order of the saves."""
+    def order(path):
+        moment, count = re.fullmatch(r".*\.(\d{8}-\d{6})-?(\d*)\.bak", path.name).groups()
+        return moment, int(count or 1)
+    return [path.read_bytes() for path in sorted((it for it in FOLDER.iterdir() if re.fullmatch(BACKUP_NAME, it.name)), key=order)]
+
+
+def others():
+    """The names that are neither the file nor a backup."""
+    return [name for name in names() if name != FILE.name and not re.fullmatch(BACKUP_NAME, name)]
 
 
 def refused(name, arguments, message, typed=TYPED, status=2):
@@ -62,8 +77,8 @@ def commands():
     check("add", (status, bool(re.fullmatch("the entry was added" + CHANGED, output)), error), (0, True, ""))
     check("the added entry", shown(FILE, "New one"),
           ["New one", "  Title: New one", "  UserName: me", "  URL: https://x.example", "  Password: secret of it", "  Notes: "])
-    check("the backup is the old file", BACKUP.read_bytes(), OLD)
-    check("nothing else is left", names(), [FILE.name, BACKUP.name])
+    check("the backup is the old file", backups() == [OLD], True)
+    check("nothing else is left", others(), [])
 
     before = FILE.read_bytes()
     status, output, error = program("edit", "--title", "Newer", "--password", FILE, "New one", typed=b"pass\nanother\n")
@@ -71,7 +86,12 @@ def commands():
     check("the edited entry", shown("--history", FILE, "Newer"), [
         "Newer", "  Title: Newer", "  UserName: me", "  URL: https://x.example", "  Password: another", "  Notes: ",
         "earlier version 1", "  Title: New one", "  UserName: me", "  URL: https://x.example", "  Password: secret of it", "  Notes: "])
-    check("one backup, of the last save", (names(), BACKUP.read_bytes()), ([FILE.name, BACKUP.name], before))
+    check("a second backup", (backups() == [OLD, before], others()), (True, []))
+
+    for again in (["edit", "--title", "Newer", FILE, "Newer"], ["edit", "--password", FILE, "Newer"], ["edit", "--user-name", "me", FILE, "Newer"]):
+        before = {path.name: path.lstat().st_mtime_ns for path in FOLDER.iterdir()}
+        check(f"nothing new: {again[1]}", program(*again, typed=b"pass\nanother\n"), (0, "already so, so nothing was written\n", ""))
+        check(f"nothing new: {again[1]}: nothing is written", {path.name: path.lstat().st_mtime_ns for path in FOLDER.iterdir()}, before)
 
     check("in a group", program("add", "--group", "Работа/Deep", "--generate", "--length", "33", FILE, "Deeper", typed=b"pass\n")[0], 0)
     fields = "\n".join(shown(FILE, "Работа/Deep/Deeper"))
@@ -120,7 +140,7 @@ def who_else():
 
     # It waits for the second line of its input, and meanwhile somebody else writes the file.
     for name, meanwhile, message in [
-        ("changed meanwhile", lambda: FILE.write_bytes(OLD + b"x"), "somebody else changed the file meanwhile"),
+        ("changed meanwhile", lambda: FILE.write_bytes(OLD + b"x"), "meanwhile, so it was left as it is"),
         ("opened meanwhile", lambda: LOCK.write_bytes(b""), "KeePassXC has this file open"),
         ("gone meanwhile", FILE.unlink, "No such file"),
     ]:
@@ -157,18 +177,22 @@ def kinds_of_files():
     old_mask = os.umask(0o077)
     program(*ADD)
     os.umask(old_mask)
-    check("the mode stays", [stat.S_IMODE(path.stat().st_mode) for path in (FILE, BACKUP)], [0o640, 0o640])
+    check("the mode stays", [stat.S_IMODE(path.stat().st_mode) for path in FOLDER.iterdir()], [0o640, 0o640])
 
     fresh_folder()
     link = WORK / "link.kdbx"
     link.unlink(missing_ok=True)
     link.symlink_to(FILE)
     check("through a link", program("add", link, "New one")[0], 0)
-    check("the link stays, and its file is changed", (link.is_symlink(), names(), BACKUP.read_bytes()), (True, [FILE.name, BACKUP.name], OLD))
+    check("the link stays, and its file is changed", (link.is_symlink(), backups() == [OLD], others()), (True, True, []))
+    lock = WORK / ".link.kdbx.lock"
+    lock.touch()
+    refused("a lock beside the link", ["add", link, "x"], "KeePassXC has this file open")
+    lock.unlink()
 
     fresh_folder()
-    BACKUP.mkdir()
-    refused("a backup that is a folder", ADD, str(BACKUP))
+    FILE.chmod(0o444)
+    refused("a read-only file", ADD, "is read-only")
     fresh_folder()
     refused("a folder", ["add", FOLDER, "x"], "only a regular file can be changed")
     FOLDER.chmod(0o500)
@@ -178,77 +202,147 @@ def kinds_of_files():
 
 
 def what_a_save_could_harm():
-    """The old file gets the name of the backup, so nothing else may be known by that name, and the key file least of all."""
+    """The old file gets a name that nothing has, so whatever else is in the folder stays, and the key file above all."""
     key = b"q" * 32
     locked = seal(content(complete(Stream(b"i" * 64)), [b"attached"]), key=key)
-    outside, other_folder = WORK / "outside", WORK / "other folder"
-    other_folder.unlink(missing_ok=True)
-    other_folder.symlink_to(FOLDER)
-
-    def folder(file=locked):
-        fresh_folder()
-        FILE.write_bytes(file)
-        outside.unlink(missing_ok=True)
-        outside.write_bytes(key)
-
-    def is_safe(name, key_path, message, path=FILE):
-        before = FILE.read_bytes(), outside.read_bytes()
-        refused(name, ["add", "--key-file", key_path, path, "x"], message)
-        check(f"{name}: both inputs", (FILE.read_bytes(), outside.read_bytes()), before)
-
-    folder()
-    check("a key file elsewhere", program("add", "--key-file", outside, FILE, "x")[0], 0)
-    check("a second save over the first backup", program("add", "--key-file", outside, FILE, "y")[0], 0)
-    folder()
-    BACKUP.write_bytes(key)
-    is_safe("the key file has the name of the backup", BACKUP, "the key file is")
-    is_safe("the same through a linked folder", other_folder / BACKUP.name, "the key file is")
-    link = WORK / "link to a key"
-    link.unlink(missing_ok=True)
-    link.symlink_to(BACKUP)
-    is_safe("the same through a link", link, "the key file is")
-    is_safe("a key file at the name of the backup that is not used now", outside, "is no KeePass file")
-    folder()
-    BACKUP.symlink_to(outside)
-    is_safe("a key file through the link that a backup would replace", BACKUP, "is a link or no regular file")
-    is_safe("a backup that is a link", outside, "is a link or no regular file")
-    folder()
-    os.link(outside, BACKUP)
-    is_safe("a key file with a second name, the backup's", outside, "the key file is")
-    folder()
-    BACKUP.write_bytes(OLD)
-    os.link(BACKUP, FOLDER / "kept")
-    is_safe("a backup with a second name", outside, "is a link or no regular file")
-    folder()
-    os.link(FILE, FOLDER / "second name")
-    is_safe("a database with two names", outside, "has more than one name")
-    folder()
-    BACKUP.symlink_to(FILE)
-    is_safe("a database through the link that a backup would replace", outside, "is a link or no regular file", path=BACKUP)
-    folder()
-    is_safe("a database as its own key", FILE, "are the same file")
-
-
-def another_save_at_the_last_moment():
-    """Another program puts its file there after the last look, right before the names are exchanged."""
-    others = seal(content(complete(Stream(b"j" * 64)), [b"of another program"]))
-
-    def replace():
-        path = FOLDER / "of another program"
-        path.write_bytes(others)
-        path.rename(FILE)
-
-    for name, meanwhile in [("renamed there", replace), ("written in place", lambda: FILE.write_bytes(others))]:
-        fresh_folder()
-        BACKUP.write_bytes(OLD + b"of before")
-        status = tracing.run_with([PROGRAM, *ADD], TYPED, WORK, "renameat2", meanwhile)
-        check(f"{name}: refused", (status, "somebody else changed the file meanwhile" in (WORK / "error").read_text()), (2, True))
-        check(f"{name}: the other file has the name", FILE.read_bytes() == others, True)
-        check(f"{name}: nothing else changed", (names(), BACKUP.read_bytes() == OLD + b"of before"), ([FILE.name, BACKUP.name], True))
+    fresh_folder()
+    FILE.write_bytes(locked)
+    now = int(time.time())
+    taken = {}
+    for second in range(now, now + 60):
+        path = FOLDER / (FILE.name + time.strftime(".%Y%m%d-%H%M%S.bak", time.gmtime(second)))
+        path.write_bytes(key)
+        taken[path] = key
+    old_style = FOLDER / (FILE.name + ".bak")
+    old_style.write_bytes(b"notes")
+    key_path = next(iter(taken))
+    for number, title in enumerate("abc"):
+        status, output, _ = program("add", "--key-file", key_path, FILE, title)
+        check(f"save {title} where names are taken", (status, bool(re.search(r"-\d+\.bak\n$", output))), (0, True))
+    check("each of these files is as it was", {path: path.read_bytes() for path in taken} == taken and old_style.read_bytes(), b"notes")
+    check("three more files", len(names()), 60 + 1 + 1 + 3)
 
     fresh_folder()
-    status = tracing.run_with([PROGRAM, *ADD], TYPED, WORK, "renameat2", FILE.unlink)
-    check("deleted at the last moment", (status, names()), (2, []))
+    os.link(FILE, FOLDER / "second name")
+    refused("a database with two names", ADD, "has more than one name")
+    fresh_folder()
+    refused("a database as its own key", ["add", "--key-file", FILE, FILE, "x"], "are the same file")
+
+
+def database_of_another_program(title):
+    return seal(content(complete(Stream(b"j" * 64)), [title.encode()]))
+
+
+def put(file):
+    path = FOLDER / "of another program"
+    path.write_bytes(file)
+    path.rename(FILE)
+
+
+def another_save_at_any_moment():
+    """Another program puts its file there before each system call, on a file system that can exchange two names and on one that
+    can't. Whatever comes, its save and the old file are in the folder afterwards, and the status and the text fit."""
+    theirs = database_of_another_program("theirs")
+    for has_exchange in (True, False):
+        place = 0
+        while True:
+            fresh_folder()
+            is_done = False
+
+            def visit(count, call, flags):
+                nonlocal is_done
+                if count == place:
+                    put(theirs)
+                    is_done = call
+                if call == "renameat2" and flags == EXCHANGE and not has_exchange:
+                    return errno.EOPNOTSUPP
+
+            status = tracing.trace([PROGRAM, *ADD], TYPED, WORK, visit)
+            if not is_done:
+                break
+            name = f"another save before call {place}, {is_done}{'' if has_exchange else ', no exchange'}"
+            files = [path.read_bytes() for path in FOLDER.iterdir()]
+            told = (WORK / "error").read_text()
+            check(f"{name}: it is still there", files.count(theirs), 1)
+            check(f"{name}: no hidden file is left", others(), [])
+            if FILE.read_bytes() != theirs:
+                check(f"{name}: the change was made to that file", (status, backups() == [theirs]), (0, True))
+            elif status == 0:
+                check(f"{name}: it came after the last look", (backups() == [OLD], told), (True, ""))
+                late = place
+            elif backups():
+                check(f"{name}: both are named", (status, backups() == [OLD], "without this change" in told and str(FILE) in told and ".bak" in told),
+                      (4, True, True))
+            else:
+                check(f"{name}: refused", (status, "meanwhile" in told), (2, True))
+            place += 1
+        check(f"a save is seen until the end, exchange {has_exchange}", place - late < 8, True)
+
+
+def writers_in_progress():
+    """A program that opened the file before the save goes on writing to it after that, when it has another name."""
+    theirs = database_of_another_program("theirs")
+    for has_exchange in (True, False):
+        fresh_folder()
+        writer = FILE.open("r+b")
+        renamed = 0
+
+        def visit(_, call, flags):
+            nonlocal renamed
+            if call != "renameat2":
+                return
+            if flags == EXCHANGE and not has_exchange:
+                return errno.EOPNOTSUPP
+            renamed += 1
+            if renamed == 2:
+                writer.write(theirs)
+                writer.truncate()
+                writer.close()
+
+        status = tracing.trace([PROGRAM, *ADD], TYPED, WORK, visit)
+        told = (WORK / "error").read_text()
+        name = f"a writer in progress, exchange {has_exchange}"
+        check(f"{name}: told", (status, "at the same time" in told, "what it wrote to the old file" in told), (4, True, True))
+        check(f"{name}: both saves are there", (backups() == [theirs], shown(FILE, "New one") is not None), (True, True))
+        check(f"{name}: a later save keeps them", (program("add", FILE, "y")[0], backups()[0] == theirs), (0, True))
+
+
+def names_that_can_not_be_given_back():
+    """Another program saves at the last moment, and then the way back fails, or a third save comes."""
+    theirs, third = database_of_another_program("theirs"), database_of_another_program("third")
+    for name, has_exchange, second in [
+        ("the way back fails", True, lambda: errno.EIO),
+        ("a third save", True, lambda: put(third)),
+        ("the way back fails, no exchange", False, lambda: errno.EIO),
+        ("a third save, no exchange", False, lambda: put(third)),
+    ]:
+        fresh_folder()
+        renamed = 0
+
+        def visit(_, call, flags):
+            nonlocal renamed
+            if call != "renameat2":
+                return
+            if flags == EXCHANGE and not has_exchange:
+                return errno.EOPNOTSUPP
+            renamed += 1
+            return put(theirs) if renamed == 1 else second() if renamed == 2 else None
+
+        status = tracing.trace([PROGRAM, *ADD], TYPED, WORK, visit)
+        told = (WORK / "error").read_text()
+        files = {str(path): path.read_bytes() for path in FOLDER.iterdir()}
+        check(f"{name}: a status of its own", status, 4)
+        check(f"{name}: their save is there", list(files.values()).count(theirs), 1)
+        check(f"{name}: the third save too", list(files.values()).count(third), int("third" in name))
+        check(f"{name}: each file is named, {told!r}", [path for path in files if path not in told], [])
+
+
+def no_way_to_be_sure():
+    """A file system without either step: nothing is changed."""
+    fresh_folder()
+    status = tracing.trace([PROGRAM, *ADD], TYPED, WORK, lambda _, call, __: errno.EINVAL if call == "renameat2" else None)
+    check("no rename without replacing", (status, "nothing is saved there" in (WORK / "error").read_text()), (2, True))
+    check("nothing changed there", (names(), FILE.read_bytes() == OLD), ([FILE.name], True))
 
 
 def full_disk():
@@ -263,7 +357,7 @@ def full_disk():
             is_told = signals == signal.SIG_IGN
             check(f"no more than {limit} bytes, {signals.name}", (done.returncode, b"File too large" in done.stderr),
                   (2, True) if is_told else (-signal.SIGXFSZ, False))
-            check("the file is the old one", (FILE.read_bytes() == OLD, BACKUP.exists()), (True, False))
+            check("the file is the old one", (FILE.read_bytes() == OLD, backups()), (True, []))
             if is_told:
                 check("nothing is left", names(), [FILE.name])
             for left in FOLDER.glob(".*"):
@@ -271,43 +365,57 @@ def full_disk():
 
 
 def every_call():
-    """Kills the program before each of its system calls, and lets each fail. `EINVAL` also stands for a file system that can't
-    exchange two names."""
+    """Kills the program before each of its system calls, and lets each fail, with and without an exchange of names. `EINVAL`
+    at one of them also stands for a file system that has no such step."""
     fresh_folder()
     check("it works by itself", program(*ADD)[0], 0)
     new_view = dump(FILE)
     fresh_folder()
     old_view = dump(FILE)
-    counts = {"old": 0, "new": 0}
-    for error in (None, errno.EIO, errno.ENOSPC, errno.EINVAL):
-        place = 0
-        while True:
-            fresh_folder()
-            call, status = tracing.run_to([PROGRAM, *ADD], TYPED, WORK, place, error)
-            if call is None:
-                check("it ends by itself", status, 0)
-                break
-            name = f"{'killed before' if error is None else errno.errorcode[error] + ' of'} call {place}, {call}"
-            is_old = FILE.read_bytes() == OLD
-            check(f"{name}: a whole file", dump(FILE), old_view if is_old else new_view)
-            left = [it for it in names() if it not in (FILE.name, BACKUP.name)]
-            if BACKUP.exists():
-                check(f"{name}: the backup", BACKUP.read_bytes() == OLD, True)
-            elif not is_old:
-                check(f"{name}: the old file is there", [(FOLDER / it).read_bytes() == OLD for it in left], [True])
-            if error is None:
-                counts["old" if is_old else "new"] += 1
-                check(f"{name}: what is left", [it for it in left if not re.fullmatch(r"\.my vault\.kdbx\.saving-[0-9a-f]{32}", it)], [])
-                check(f"{name}: a save afterwards", program(*ADD)[0], 0)
-            else:
-                told = (WORK / "error").read_text()
-                check(f"{name}: nothing is left", left, [])
-                is_right = is_old if status else not is_old
-                is_said = status == 2 and "the file is changed, but" in told
-                check(f"{name}: the status {status} fits, {told!r}", is_right or is_said, True)
-            place += 1
-    check("kills before and after the new name", counts["old"] > 20 and counts["new"] > 2, True)
-    print(f"killed before each of {sum(counts.values())} system calls: {counts['old']} left the old file, {counts['new']} the new one")
+    for has_exchange in (True, False):
+        counts = {"old": 0, "new": 0, "none": 0}
+        for error in (tracing.KILL, errno.EIO, errno.ENOSPC, errno.EINVAL):
+            place = 0
+            while True:
+                fresh_folder()
+                at = None
+
+                def visit(count, call, flags):
+                    nonlocal at
+                    if count == place:
+                        at = call
+                        return error
+                    if call == "renameat2" and flags == EXCHANGE and not has_exchange:
+                        return errno.EOPNOTSUPP
+
+                status = tracing.trace([PROGRAM, *ADD], TYPED, WORK, visit)
+                if at is None:
+                    check("it ends by itself", status, 0)
+                    break
+                is_killed = error == tracing.KILL
+                name = f"{'killed before' if is_killed else errno.errorcode[error] + ' of'} call {place}, {at}, exchange {has_exchange}"
+                files = [path.read_bytes() for path in FOLDER.iterdir()]
+                check(f"{name}: the old file is there", files.count(OLD), 1)
+                state = "none" if not FILE.exists() else "old" if FILE.read_bytes() == OLD else "new"
+                if state == "none":
+                    check(f"{name}: only between two names", (is_killed, has_exchange, backups() == [OLD], len(others())), (True, False, True, 1))
+                else:
+                    check(f"{name}: a whole file", dump(FILE), old_view if state == "old" else new_view)
+                if is_killed:
+                    counts[state] += 1
+                    check(f"{name}: what is left", [it for it in others() if not re.fullmatch(r"\.my vault\.kdbx\.saving-[0-9a-f]{32}", it)], [])
+                    if state != "none":
+                        check(f"{name}: a save afterwards", program(*ADD)[0], 0)
+                else:
+                    told = (WORK / "error").read_text()
+                    check(f"{name}: what is left is named, {told!r}", [it for it in others() if it not in told], [])
+                    is_right = state == ("old" if status else "new")
+                    is_said = status == 2 and "the file is changed, but" in told or status == 4 and "can't be read" in told
+                    check(f"{name}: the status {status} fits, {told!r}", is_right or is_said, True)
+                place += 1
+        check(f"kills before and after the new name, exchange {has_exchange}", (counts["old"] > 20, counts["new"] > 2, counts["none"] > 0),
+              (True, True, not has_exchange))
+        print(f"killed before each of {sum(counts.values())} system calls, exchange {has_exchange}: {counts}")
 
 
 commands()
@@ -315,7 +423,10 @@ generating()
 who_else()
 kinds_of_files()
 what_a_save_could_harm()
-another_save_at_the_last_moment()
+another_save_at_any_moment()
+writers_in_progress()
+names_that_can_not_be_given_back()
+no_way_to_be_sure()
 full_disk()
 every_call()
 report("saving")

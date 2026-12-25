@@ -19,7 +19,7 @@ small letters are the same, character by character.
 ENTRY is a title or a path, as `list` prints it, or `--number N` stands in its place, the number that `list` and `find`
 print. What follows `--` is no option.
 Protected fields and `Password` are hidden. An entry with a protected title has only its number, and so has one with two
-titles.
+titles. `(protected)` and `(more than one title)` stand for these, so a title of that text needs its number too.
 
 options: --key-file PATH  the key file that belongs to the password
          --no-password    the file has no password, only a key file
@@ -36,9 +36,13 @@ The password of the file is the first line of the input, and a new one of an ent
 as an argument, since other programs can see those. A terminal has to hide what is typed: `kdbx.sh` beside this program
 sees to that.
 
-`add`, `edit` and `remove` write a new file, open it again and compare, and only then give it the name of the old one, which
-is kept as FILE.bak. `edit` keeps the entry as it was among its earlier versions, as many as the file wants. `remove` moves
-the entry to the recycle bin.
+`add`, `edit` and `remove` write a new file, open it again and compare, and only then give it the name of the old one. The old
+file stays beside it, as FILE.20261225-062001.bak with the time of the save in UTC. No save replaces or removes such a file,
+so old versions and old passwords are there until you delete them. `edit` keeps the entry as it was among its earlier
+versions, as many as the file wants, and writes nothing if all is so already. `remove` moves the entry to the recycle bin.
+
+Close the file in all other programs before you change it. A save that comes between is seen in most cases, and then the
+program ends with 4 and says which file holds what.
 
 Control characters are printed as \\u{...}, and then a backslash as two. In paths and names a backslash is always printed as
 two, in values only behind the word `escaped`.
@@ -46,7 +50,8 @@ two, in values only behind the word `escaped`.
 ends with 0  it was done
           1  nothing was found, or more than one entry
           2  it was not done, or not to the end, and the standard error says why
-          3  the password or the key file is wrong";
+          3  the password or the key file is wrong
+          4  another program saved the file at the same time: the standard error says which file holds which save";
 
 const USUAL_LENGTH: usize = 20;
 const MOST_LENGTH: usize = 1024;

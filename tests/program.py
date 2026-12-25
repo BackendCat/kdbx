@@ -134,12 +134,14 @@ def what_is_hidden():
     prints("a password without its flag", ["show", FILE, "open"], ["open", "  Title: open", f"  Password: {hidden}"])
     prints("the same revealed", ["show", "--reveal", FILE, "open"], ["open", "  Title: open", "  Password: needle-1"])
     prints("a protected title by its number", ["show", "--number", "2", FILE], ["(protected)", f"  Title: {hidden}", "  Notes: of the second"])
-    prints("a title that reads like the mark", ["show", FILE, "(protected)"], ["(protected)", "  Title: (protected)", "  password: in small letters"])
+    prints("a title that reads like the mark", ["show", "--number", "3", FILE], ["(protected)", "  Title: (protected)", "  password: in small letters"])
     for number in 1, 2, 5:
         fails(f"finding the hidden text {number}", ["find", FILE, f"needle-{number}"], NOT_FOUND, NO_ENTRY)
     prints("finding one of two titles", ["find", FILE, "needle-4"], ["4  (more than one title)"])
     prints("finding the mark", ["find", FILE, "(protected)"], ["3  (protected)"])
-    for name in "needle-2", "needle-3", "needle-4", "(more than one title)":
+    for name in "(protected)", "(more than one title)", "Nowhere/(protected)":
+        fails(f"the mark {name} selects nothing", ["show", FILE, name], NOT_FOUND, "this stands for a title that is not printed. Take the entry with `--number N`")
+    for name in "needle-2", "needle-3", "needle-4":
         fails(f"no entry by {name}", ["show", FILE, name], NOT_FOUND, NO_ENTRY)
     prints("two titles by number", ["show", "--number", "4", FILE], [
         "(more than one title)", "  Title: needle-3", "  Title: needle-4", "  Password: (empty)", f"  Password: {hidden}",

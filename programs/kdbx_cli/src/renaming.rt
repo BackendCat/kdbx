@@ -1,0 +1,84 @@
+//! New names for files, in one step and without replacing anything.
+
+ghost { from Rattle.std.specs.System.Linux use is_string };
+
+use std::io;
+use std::os::linux;
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
+
+/// Stands for the folder of the process, for paths that don't start at the root.
+const HERE: u32 = 0xffff_ff9c;
+const NO_REPLACE: u32 = 1;
+const EXCHANGE: u32 = 2;
+/// With its zero at the end.
+const MOST_PATH_BYTES: usize = 4096;
+
+const EXISTS: i32 = 17;
+const NOT_IMPLEMENTED: i32 = 38;
+const INVALID: i32 = 22;
+const NOT_SUPPORTED: i32 = 95;
+
+/// What became of a new name.
+pub enum Renamed {
+    Done,
+    /// Something else has the name, so nothing was done.
+    IsTaken,
+}
+
+/// Two files change their names with each other. `Ok(false)` if the system or this file system has no such step, so nothing
+/// was done.
+pub fn exchange(one: &Path, other: &Path) -> io::Result<bool> {
+    match rename(one, other, true)? {
+        0 => Ok(true),
+        code if is_unknown(code) => Ok(false),
+        code => Err(io::Error::from_raw_os_error(code)),
+    }
+}
+
+/// Gives a file another name, if nothing has that.
+pub fn rename_new(from: &Path, to: &Path) -> io::Result<Renamed> {
+    match rename(from, to, false)? {
+        0 => Ok(Renamed::Done),
+        EXISTS => Ok(Renamed::IsTaken),
+        code if is_unknown(code) => {
+            Err(io::Error::other("on this file system no rename is sure not to replace another file, so nothing is saved there"))
+        }
+        code => Err(io::Error::from_raw_os_error(code)),
+    }
+}
+
+/// The number of the error, or 0. What `to` stands for gets the other name, or has to be nothing.
+fn rename(from: &Path, to: &Path, is_exchange: bool) -> io::Result<i32> {
+    let too_long = || io::Error::other("the path is too long");
+    let from = terminated(from.as_os_str().as_bytes()).ok_or_else(too_long)?;
+    let to = terminated(to.as_os_str().as_bytes()).ok_or_else(too_long)?;
+    let answer = if is_exchange {
+        linux::renameat2(HERE, &from, HERE, &to, EXCHANGE)
+    } else {
+        linux::renameat2(HERE, &from, HERE, &to, NO_REPLACE)
+    };
+    Ok(answer.wrapping_neg() as i32)
+}
+
+fn is_unknown(code: i32) -> bool {
+    matches!(code, NOT_IMPLEMENTED | INVALID | NOT_SUPPORTED)
+}
+
+/// The path with a zero behind it, as the system takes it.
+fn terminated(path: &[u8]) -> Option<Vec<u8>>
+    ensures { (text : _) → result ≡ Some text → is_string text ≡ true }
+{
+    if path.len() >= MOST_PATH_BYTES {
+        return None;
+    }
+    let mut text = Vec::new();
+    for &byte in path {
+        if byte == 0 {
+            return None;
+        }
+        text.push(byte);
+    }
+    text.push(0);
+    Some(text)
+}

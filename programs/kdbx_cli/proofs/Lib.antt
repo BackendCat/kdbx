@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
-from Rattle.kdbx_cli.crate.needs use exchange-terminated-loop-byte-preserved-goal, exchange-terminated-returns-goal
+from Rattle.kdbx_cli.crate.needs use renaming-terminated-loop-byte-preserved-goal, renaming-terminated-returns-goal
 from Rattle.std.specs.System.Linux use ends_at_first_zero, is_string
 from RattleGenerated.Prelude use Some
 from native.Bool use leb
@@ -18,8 +18,8 @@ not_yet : (byte : ℕ) (rest : List ℕ) → byte ≢ 0 → ends_at_first_zero r
 not_yet zero rest some_byte ends = absurd (some_byte refl)
 not_yet (suc byte) rest some_byte ends = ends
 
-pub exchange-terminated-loop-byte-preserved {𝓁} : exchange-terminated-loop-byte-preserved-goal {𝓁}
-exchange-terminated-loop-byte-preserved known =
+pub renaming-terminated-loop-byte-preserved {𝓁} : renaming-terminated-loop-byte-preserved-goal {𝓁}
+renaming-terminated-loop-byte-preserved known =
     let text = known.loop-byte.text in
     let byte = known.in-Some.field-0.now in
     let left = known.borrow-next.new in
@@ -30,8 +30,8 @@ exchange-terminated-loop-byte-preserved known =
         ap (λ it. ends_at_first_zero (it ++ rest)) longer ∙ ap ends_at_first_zero (append_assoc text [ byte ] rest)
         ∙ known.loop-byte.invariant.1 (byte ∷ rest) (not_yet byte rest known.if-byte-eq0.is ends))
 
-pub exchange-terminated-returns {𝓁} : exchange-terminated-returns-goal {𝓁}
-exchange-terminated-returns known text found =
+pub renaming-terminated-returns {𝓁} : renaming-terminated-returns-goal {𝓁}
+renaming-terminated-returns known text found =
     let ends : ends_at_first_zero known.borrow-push-2.new ≡ true =
       ap ends_at_first_zero known.push-2.ensures.value ∙ known.loop-byte.invariant.1 [ 0 ] refl in
     let short : length known.borrow-push-2.new ≤ 4096 = grind (with_lists, known.loop-byte.invariant.0) in

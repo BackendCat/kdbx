@@ -18,7 +18,6 @@ from trees import complete
 PROGRAM = BUILT / "kdbx_cli"
 FOLDER = WORK / "whole"
 FILE = FOLDER / "vault.kdbx"
-BACKUP = FOLDER / "vault.kdbx.bak"
 YEAR_1970 = 62_135_596_800
 
 
@@ -48,6 +47,7 @@ def time_of(entry):
 def changed(name, seen, arguments, typed, *edit):
     old_path = WORK / "old.kdbx"
     old_path.write_bytes(FILE.read_bytes())
+    backups = set(FOLDER.glob("*.bak"))
     start = int(time.time())
     done = run(PROGRAM, *arguments, typed=typed)
     end = int(time.time())
@@ -67,7 +67,8 @@ def changed(name, seen, arguments, typed, *edit):
     check(f"{name}: the tree", difference(text_of(found.tree), text_of(expected.tree)), None)
     check(f"{name}: the header", kept_parts(FILE.read_bytes()), kept_parts(old_path.read_bytes()))
     check(f"{name}: the attachments", inner_header(FILE), inner_header(old_path))
-    check(f"{name}: the backup", BACKUP.read_bytes() == old_path.read_bytes(), True)
+    new = set(FOLDER.glob("*.bak")) - backups
+    check(f"{name}: the backup", [path.read_bytes() == old_path.read_bytes() for path in new], [True])
     is_fresh(name, FILE, seen)
     if shutil.which("keepassxc-cli"):
         check(f"{name}: KeePassXC", run("keepassxc-cli", "ls", FILE, typed=b"pass\n")[0], 0)
@@ -102,13 +103,15 @@ def after_an_error():
     fresh_folder(old)
     failed = WORK / "failed.kdbx"
 
-    def keep_and_disturb():
+    def keep_and_disturb(_, call, __):
+        if call != "renameat2" or failed.exists():
+            return
         (written,) = FOLDER.glob(".*saving*")
         failed.write_bytes(written.read_bytes())
         FILE.write_bytes(old + b"x")
 
     edit = [PROGRAM, "edit", "--title", "B", FILE, "Bank"]
-    status = tracing.run_with(edit, b"pass\n", WORK, "renameat2", keep_and_disturb)
+    status = tracing.trace(edit, b"pass\n", WORK, keep_and_disturb)
     check("the first save fails", (status, FILE.read_bytes() == old + b"x"), (2, True))
     FILE.write_bytes(old)
     seen = [{drawn} for drawn in draws(FILE)]

@@ -1,4 +1,4 @@
-"""Runs a program up to one of its system calls, and there kills it, lets the call fail, or does something before the call.
+"""Stops a program before each of its system calls, to kill it there, let the call fail, or do something before the call.
 For Linux on x86-64."""
 
 import ctypes
@@ -8,7 +8,7 @@ import signal
 TRACE_ME, GET_REGISTERS, SET_REGISTERS, GO_TO_CALL, SET_OPTIONS = 0, 12, 13, 24, 0x4200
 KILL_WITH_TRACER = 0x100000
 STOPS_OF_CALLS = 1
-RESULT, NUMBER = 10, 15  # `rax` and `orig_rax` in `struct user_regs_struct`
+RESULT, NUMBER, FLAGS = 10, 15, 9  # `rax`, `orig_rax` and `r8` in `struct user_regs_struct`
 CALLS = {1: "write", 3: "close", 74: "fsync", 82: "rename", 87: "unlink", 91: "fchmod", 257: "openat", 0: "read",
          73: "flock", 264: "renameat", 316: "renameat2", 263: "unlinkat"}
 
@@ -39,61 +39,40 @@ def start(arguments, typed, folder):
     return process
 
 
-def run_with(arguments, typed, folder, call, meanwhile):
-    """Runs the program to its end, and does `meanwhile` before its first system call of this name. Gives the status."""
+KILL = -1
+
+
+def trace(arguments, typed, folder, visit):
+    """Runs the program, and asks `visit` before each of its system calls: with how many came before, the name of the call and
+    its fifth argument, the flags of `renameat2`. After `None` the call is made, after an error it isn't and gives that error,
+    and after `KILL` the program is gone. Gives the status, or `None` for a program that was killed."""
     process = start([str(argument) for argument in arguments], typed, folder)
     registers = (ctypes.c_ulonglong * 27)()
-    enters, is_done = True, False
+    count, enters, error = 0, True, None
     ptrace(GO_TO_CALL, process)
     while True:
         _, status = os.waitpid(process, 0)
         if os.WIFEXITED(status):
-            return os.WEXITSTATUS(status) if is_done else None
-        reason = os.WSTOPSIG(status)
-        if reason != signal.SIGTRAP | 0x80:
-            ptrace(GO_TO_CALL, process, None, reason)
-            continue
-        if enters and not is_done:
-            ptrace(GET_REGISTERS, process, None, registers)
-            if CALLS.get(registers[NUMBER]) == call:
-                meanwhile()
-                is_done = True
-        enters = not enters
-        ptrace(GO_TO_CALL, process)
-
-
-def run_to(arguments, typed, folder, place, error=None):
-    """Counts the system calls from 0. Before the call at `place` the program is killed. With an error, the call isn't made
-    and gives that error instead. Returns the name of the call and the status, which is `None` if the program was killed.
-    The name is `None` if it ended before that call."""
-    process = start([str(argument) for argument in arguments], typed, folder)
-    registers = (ctypes.c_ulonglong * 27)()
-    count, enters, name = 0, True, None
-    ptrace(GO_TO_CALL, process)
-    while True:
-        _, status = os.waitpid(process, 0)
-        if os.WIFEXITED(status):
-            return name, os.WEXITSTATUS(status)
+            return os.WEXITSTATUS(status)
         if os.WIFSIGNALED(status):
-            return name, None
+            return None
         reason = os.WSTOPSIG(status)
         if reason != signal.SIGTRAP | 0x80:
             ptrace(GO_TO_CALL, process, None, reason)
             continue
-        if enters and count == place:
-            ptrace(GET_REGISTERS, process, None, registers)
-            name = CALLS.get(registers[NUMBER], str(registers[NUMBER]))
-            if error is None:
+        ptrace(GET_REGISTERS, process, None, registers)
+        if enters:
+            error = visit(count, CALLS.get(registers[NUMBER], str(registers[NUMBER])), registers[FLAGS])
+            count += 1
+            if error == KILL:
                 os.kill(process, signal.SIGKILL)
                 os.waitpid(process, 0)
-                return name, None
-            registers[NUMBER] = 2**64 - 1
-            ptrace(SET_REGISTERS, process, None, registers)
-        if not enters:
-            if count == place:
-                ptrace(GET_REGISTERS, process, None, registers)
-                registers[RESULT] = 2**64 - error
+                return None
+            if error:
+                registers[NUMBER] = 2**64 - 1
                 ptrace(SET_REGISTERS, process, None, registers)
-            count += 1
+        elif error:
+            registers[RESULT] = 2**64 - error
+            ptrace(SET_REGISTERS, process, None, registers)
         enters = not enters
         ptrace(GO_TO_CALL, process)
