@@ -1,0 +1,14 @@
+//! Opens the outer layers of a KeePass file, KDBX 4.0 and 4.1: header, keys, blocks, cipher and packing.
+//!
+//! Written from the format's description, <https://keepass.info/help/kb/kdbx.html>. The order of the work is that of the
+//! `keepass` crate, commit 4abbda8b4c2610695b421f5101098000c1fd349f, file `src/format/kdbx4/parse.rs`, licensed MIT.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod dictionary;
+mod errors;
+mod fields;
+
+pub use errors::{Error, Excess, Feature, Place};
+pub use fields::{Field, read_fields};

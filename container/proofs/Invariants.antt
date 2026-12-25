@@ -1,0 +1,33 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from Rattle.container.crate.given use dictionary-named-given, dictionary-read_dictionary-given, fields-only-given, fields-read_fields-given
+from Rattle.container.specs use NoneIsLast, Selects, held, values_of, written_fields, written_items
+from native.List use length
+from std.List use List, ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub fields-read_fields {𝓁} : fields-read_fields-given {𝓁, _}
+fields-read_fields = record {
+  loop-rest = λ now. (now.text.now ≡ written_fields now.fields ++ now.rest.now) × NoneIsLast now.fields;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub fields-only {𝓁} : fields-only-given {𝓁, _}
+fields-only = record {
+  loop-field = λ now.
+      values_of now.id now.fields.now ≡ held (λ it. it.now) now.found ++ values_of now.id now.field-iterator;
+}
+
+abbrev pub dictionary-read_dictionary {𝓁} : dictionary-read_dictionary-given {𝓁, _}
+dictionary-read_dictionary = record {
+  loop-rest = λ now. now.after.now ≡ written_items now.items ++ now.rest.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub dictionary-named {𝓁} : dictionary-named-given {𝓁, _}
+dictionary-named = record {
+  loop-item = λ now. (values : List (List ℕ))
+      → Selects now.name.now now.item-iterator values
+      → Selects now.name.now now.items.now (held (λ it. it.now) now.found ++ values);
+}

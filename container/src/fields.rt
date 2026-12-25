@@ -1,0 +1,56 @@
+//! Fields one after another: an id, a length and a value. The file's header and the content's have this form.
+
+use super::errors::{Error, Place};
+
+#[derive(Clone, Copy)]
+pub struct Field<'a> {
+    pub id: u8,
+    pub value: &'a [u8],
+}
+
+/// All fields up to the first with id 0, which is the last, and what is behind it. `None` if there is no such field.
+pub fn read_fields(text: &[u8]) -> Option<(Vec<Field<'_>>, &[u8])>
+    ensures {
+        (parts : _) → result ≡ Some parts
+            → (text.now ≡ specs.written_fields parts.0 ++ parts.1.now) × specs.IsEnded parts.0
+    }
+{
+    let mut fields = Vec::new();
+    let mut rest = text;
+    while let Some((&[id], after)) = rest.split_first_chunk::<1>() {
+        let (value, after) = sized(after)?;
+        fields.push(Field { id, value });
+        rest = after;
+        if id == 0 {
+            return Some((fields, rest));
+        }
+    }
+    None
+}
+
+/// A length in four bytes and as many bytes as it says, and what is behind them.
+pub fn sized(text: &[u8]) -> Option<(&[u8], &[u8])>
+    ensures {
+        (parts : _) → result ≡ Some parts
+            → (text.now ≡ specs.sized parts.0.now ++ parts.1.now) × (length parts.0.now < 2 ^ 32)
+    }
+{
+    let (&count, after) = text.split_first_chunk::<4>()?;
+    after.split_at_checked(u32::from_le_bytes(count) as usize)
+}
+
+/// The value of the only field with this id. An error if there is none, or more than one.
+pub fn only<'a>(fields: &[Field<'a>], id: u8) -> Result<&'a [u8], Error>
+    ensures { (value : _) → result ≡ Ok value → specs.values_of id fields.now ≡ [ value.now ] }
+{
+    let mut found = None;
+    for &field in fields {
+        if field.id == id {
+            if found.is_some() {
+                return Err(Error::Damaged(Place::Header));
+            }
+            found = Some(field.value);
+        }
+    }
+    found.ok_or(Error::Damaged(Place::Header))
+}

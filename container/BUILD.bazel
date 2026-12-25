@@ -1,0 +1,19 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+package(default_visibility = ["//visibility:public"])
+
+rattle_library(
+    name = "container",
+    deps = [
+        "//encoding",
+        "//gzip",
+        "//hashing/sha512",
+        "//sealing/aes",
+        "//sealing/chacha20",
+        "//xml",
+        "@passhash//hashing/argon2",
+        "@passhash//hashing/kdf",
+        "@passhash//hashing/sha256",
+        "@rattle//library/std",
+    ],
+)

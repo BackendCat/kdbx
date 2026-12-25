@@ -1,0 +1,104 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Fields ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
+from Rattle.container.crate.needs use
+    dictionary-named-loop-item-preserved-goal, dictionary-named-returns-goal,
+    dictionary-read_dictionary-loop-rest-preserved-goal, fields-read_fields-loop-rest-preserved-goal,
+    fields-read_fields-returns-then-id-eq0-goal, fields-sized-returns-goal
+from Rattle.container.specs use IsEnded, NoneIsLast, Selects, end, held, other, sized, this, written_fields, written_items
+from Rattle.container.specs.Lemmas.Steps use ended, fields-next, items-next, none_is_last-next, whole, written_fields-append, written_items-append
+from Rattle.container.types use dictionary-Item as Item, fields-Field as Field
+from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
+from Rattle.core.specs.Numbers.Bits use little_endian
+from native.List use length, lengths
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌
+from std.Option use none, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub fields-sized-returns {𝓁} : fields-sized-returns-goal {𝓁}
+fields-sized-returns known parts found =
+    let text = known.args.text.now in
+    let count = known.from_le_bytes.result in
+    let after = known.in_ok-count.field-0.1.now in
+    let four : text ≡ known.in_ok-count.field-0.0.now ++ after = grind with_elements in
+    let rest : after ≡ parts.0.now ++ parts.1.now =
+      whole count after parts.0.now parts.1.now (grind only (found, known.split_at_checked.ensures.value))
+        (grind only (found, known.split_at_checked.ensures.value)) in
+    let many : length parts.0.now ≡ count = grind with_elements in
+    let digits : known.in_ok-count.field-0.0.now ≡ little_endian 4 (length parts.0.now) =
+      sym known.from_le_bytes.ensures.value.1 ∙ ap (little_endian 4) (sym many) in
+    (four ∙ (λ i. digits i ++ rest i) ∙ sym (append_assoc (little_endian 4 (length parts.0.now)) parts.0.now parts.1.now),
+      subst (λ n. n < 2 ^ 32) (sym many) known.from_le_bytes.range)
+
+pub fields-read_fields-loop-rest-preserved {𝓁} : fields-read_fields-loop-rest-preserved-goal {𝓁}
+fields-read_fields-loop-rest-preserved known =
+    let id = known.element-value-field-0-field-0.value in
+    let after = known.in-Some.field-0.1.now in
+    let one : known.loop-rest.rest.now ≡ id ∷ after = grind with_elements in
+    let field : Field = record { id = id; value = known.in_ok-value.field-0.0 } in
+    let text_is =
+      fields-next known.loop-rest.fields field known.args.text.now known.loop-rest.rest.now after
+        known.in_ok-value.field-0.1.now known.loop-rest.invariant.0 one
+        (known.sized-value.ensures.value known.in_ok-value.field-0 known.in_ok-value.is).0 in
+    let grown = sym known.push.ensures.value in
+    (subst (λ fields. known.args.text.now ≡ written_fields fields ++ known.in_ok-value.field-0.1.now) grown text_is,
+      subst NoneIsLast grown (none_is_last-next known.loop-rest.fields field known.loop-rest.invariant.1 known.if-id-eq0.is))
+
+pub fields-read_fields-returns-then-id-eq0 {𝓁} : fields-read_fields-returns-then-id-eq0-goal {𝓁}
+fields-read_fields-returns-then-id-eq0 known parts found =
+    let id = known.element-value-field-0-field-0.value in
+    let after = known.in-Some.field-0.1.now in
+    let one : known.loop-rest.rest.now ≡ id ∷ after = grind with_elements in
+    let field : Field = record { id = id; value = known.in_ok-value.field-0.0 } in
+    let text_is =
+      fields-next known.loop-rest.fields field known.args.text.now known.loop-rest.rest.now after
+        known.in_ok-value.field-0.1.now known.loop-rest.invariant.0 one
+        (known.sized-value.ensures.value known.in_ok-value.field-0 known.in_ok-value.is).0 in
+    let grown = sym known.push.ensures.value in
+    let same = some-injective _ _ found in
+    (subst (λ fields. known.args.text.now ≡ written_fields fields ++ known.in_ok-value.field-0.1.now) grown text_is
+      ∙ ap (λ it. written_fields it.0 ++ it.1.now) same,
+      subst IsEnded (grown ∙ ap (λ it. it.0) same)
+        (ended known.loop-rest.fields field known.loop-rest.invariant.1 known.if-id-eq0.is))
+
+pub dictionary-read_dictionary-loop-rest-preserved {𝓁} : dictionary-read_dictionary-loop-rest-preserved-goal {𝓁}
+dictionary-read_dictionary-loop-rest-preserved known =
+    let kind = known.element-value-field-0-field-0-3.value in
+    let after = known.in-Some-split_first_chunk.field-0.1.now in
+    let one : known.loop-rest.rest.now ≡ kind ∷ after = grind with_elements in
+    let item : Item = record { kind = kind; name = known.in_ok-name.field-0.0; value = known.in_ok-value.field-0.0 } in
+    subst (λ items. known.in-Some.field-0.1.now ≡ written_items items ++ known.in_ok-value.field-0.1.now) (sym known.push.ensures.value)
+      (items-next known.loop-rest.items item known.in-Some.field-0.1.now known.loop-rest.rest.now after
+        known.in_ok-name.field-0.1.now known.in_ok-value.field-0.1.now known.loop-rest.invariant one
+        (known.sized-name.ensures.value known.in_ok-name.field-0 known.in_ok-name.is).0
+        (known.sized-value.ensures.value known.in_ok-value.field-0 known.in_ok-value.is).0)
+
+pub dictionary-named-loop-item-preserved {𝓁} : dictionary-named-loop-item-preserved-goal {𝓁}
+dictionary-named-loop-item-preserved known values selected =
+    let item = known.in-Some.field-0.now in
+    let left = known.borrow-next.new in
+    let front : known.loop-item.item-iterator ≡ item ∷ left = grind with_lists in
+    elim known.if-eq.branch [
+      | inl way ↦
+          let none_yet : known.loop-item.found ≡ none = grind only (way.is_some.ensures.value, way.if-is_some.is) in
+          let same : item.name.now ≡ known.args.name.now = grind with_elements in
+          subst (λ found. Selects known.args.name.now known.args.items.now (held (λ it. it.now) found ++ values)) (sym way.found-is)
+            (subst (λ found. Selects known.args.name.now known.args.items.now (held (λ it. it.now) found ++ item.value.now ∷ values)) none_yet
+              (known.loop-item.invariant (item.value.now ∷ values)
+                (subst (λ items. Selects known.args.name.now items (item.value.now ∷ values)) (sym front)
+                  (this item left values same selected))))
+      | inr way ↦
+          let apart : item.name.now ≢ known.args.name.now = grind with_elements in
+          subst (λ found. Selects known.args.name.now known.args.items.now (held (λ it. it.now) found ++ values)) (sym way.found-is)
+            (known.loop-item.invariant values
+              (subst (λ items. Selects known.args.name.now items values) (sym front) (other item left values apart selected)))
+    ]
+
+pub dictionary-named-returns {𝓁} : dictionary-named-returns-goal {𝓁}
+dictionary-named-returns known value found =
+    let none_left : known.loop-item.item-iterator ≡ [] = grind with_lists in
+    let same : known.loop-item.found ≡ value = grind only found in
+    subst (Selects known.args.name.now known.args.items.now)
+      (append-nil (held (λ it. it.now) known.loop-item.found) ∙ ap (held (λ it. it.now)) same)
+      (known.loop-item.invariant [] (subst (λ items. Selects known.args.name.now items []) (sym none_left) end))

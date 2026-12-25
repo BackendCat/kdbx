@@ -1,0 +1,65 @@
+-- What a KDBX 4 file is, from the outside in, after keepass.info/help/kb/kdbx.html. A reader has to trust this file.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.container.types use dictionary-Item as Item, fields-Field as Field
+from Rattle.core.specs.Numbers.Bits use little_endian
+from native.Bool use eqb
+from native.List use length
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- What each function may do besides computing: also to be read and trusted.
+pub mod Allows
+-- Theorems about the definitions below. AnTT checks them, so a reader can skip their proofs.
+pub mod Lemmas
+
+-- ---- Fields
+
+abbrev pub sized : (value : List ℕ) → List ℕ
+sized value = little_endian 4 (length value) ++ value
+
+abbrev pub written_fields : List Field → List ℕ
+written_fields [] = []
+written_fields (first ∷ rest) = first.id ∷ sized first.value.now ++ written_fields rest
+
+-- The last field has id 0, and no other has.
+abbrev pub IsEnded : List Field → Type 0
+IsEnded [] = ⊥
+IsEnded (first ∷ rest) = ((first.id ≡ 0) × (rest ≡ [])) ⊎ ((first.id ≢ 0) × IsEnded rest)
+
+abbrev pub NoneIsLast : List Field → Type 0
+NoneIsLast [] = Unit {0}
+NoneIsLast (first ∷ rest) = (first.id ≢ 0) × NoneIsLast rest
+
+-- The values of all fields with this id.
+abbrev pub values_of : (id : ℕ) → List Field → List (List ℕ)
+values_of _ [] = []
+values_of id (first ∷ rest) = cond (eqb first.id id) [ first.value.now ] [] ++ values_of id rest
+
+-- ---- Named values
+
+abbrev pub written_items : List Item → List ℕ
+written_items [] = []
+written_items (first ∷ rest) = first.kind ∷ sized first.name.now ++ sized first.value.now ++ written_items rest
+
+abbrev pub written_dictionary : List Item → List ℕ
+written_dictionary items = [ 0, 1 ] ++ written_items items ++ [ 0 ]
+
+-- `values` are those of all items with this name.
+pub data Selects (name : List ℕ) : (items : List Item) (values : List (List ℕ)) → Type 0 where
+  end : Selects name [] []
+  this : (item : Item) (items : List Item) (values : List (List ℕ))
+      → item.name.now ≡ name
+      → Selects name items values
+      → Selects name (item ∷ items) (item.value.now ∷ values)
+  other : (item : Item) (items : List Item) (values : List (List ℕ))
+      → item.name.now ≢ name
+      → Selects name items values
+      → Selects name (item ∷ items) values
+
+abbrev pub held : {A : Type 0} (bytes_of : A → List ℕ) → Option A → List (List ℕ)
+held _ none = []
+held bytes_of (some value) = [ bytes_of value ]

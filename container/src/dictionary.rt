@@ -1,0 +1,46 @@
+//! The parameters of a key derivation: named values in one field of the header.
+
+use super::errors::{Error, Place};
+use super::fields::sized;
+
+#[derive(Clone, Copy)]
+pub struct Item<'a> {
+    /// What type the value has. The names decide that already, so nothing here depends on it.
+    pub kind: u8,
+    pub name: &'a [u8],
+    pub value: &'a [u8],
+}
+
+pub fn read_dictionary(text: &[u8]) -> Option<Vec<Item<'_>>>
+    ensures { (items : _) → result ≡ Some items → text.now ≡ specs.written_dictionary items }
+{
+    let Some((&[0, 1], after)) = text.split_first_chunk::<2>() else { return None };
+    let mut items = Vec::new();
+    let mut rest = after;
+    while let Some((&[kind], after)) = rest.split_first_chunk::<1>() {
+        if kind == 0 {
+            return if after.is_empty() { Some(items) } else { None };
+        }
+        let (name, after) = sized(after)?;
+        let (value, after) = sized(after)?;
+        items.push(Item { kind, name, value });
+        rest = after;
+    }
+    None
+}
+
+/// The value of the only item with this name. `None` if there is no such item, an error if there is more than one.
+pub fn named<'a>(items: &[Item<'a>], name: &[u8]) -> Result<Option<&'a [u8]>, Error>
+    ensures { (value : _) → result ≡ Ok value → specs.Selects name.now items.now (specs.held (λ it. it.now) value) }
+{
+    let mut found = None;
+    for &item in items {
+        if item.name == name {
+            if found.is_some() {
+                return Err(Error::Damaged(Place::Header));
+            }
+            found = Some(item.value);
+        }
+    }
+    Ok(found)
+}

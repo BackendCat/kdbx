@@ -1,0 +1,57 @@
+//! Why a file gives no content.
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Error {
+    /// The file doesn't start as a KeePass file does.
+    NotKeePass,
+    /// A KeePass file of another version than 4.0 and 4.1.
+    Version { major: u16, minor: u16 },
+    /// The file is whole, as far as that can be seen, and uses something that this crate doesn't read.
+    Unsupported(Feature),
+    Damaged(Place),
+    /// The password or the key file is not the right one. Or somebody changed the header and its hash together.
+    WrongKey,
+    /// The key file is one of KeePass, and it is damaged or of a version that this crate doesn't read.
+    KeyFile,
+    TooCostly(Excess),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Feature {
+    Twofish,
+    Cipher,
+    Derivation,
+    /// Argon2 of version 0x10, or with a secret or associated data.
+    Argon2,
+    Compression,
+    /// A gzip header with optional fields.
+    Gzip,
+    /// Another cipher than ChaCha20 for the protected values.
+    Stream,
+    Doctype,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    Header,
+    /// The first block that is not what was written, counted from 0.
+    Block(u64),
+    /// Behind the last block.
+    End,
+    /// What the blocks decrypt to is not padded, or not packed, as it should be.
+    Packing,
+    /// The fields in front of the document.
+    Fields,
+    Document,
+    /// A protected value.
+    Protected,
+}
+
+/// Which of the `Limits` the file goes over. Nothing of that work was done.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Excess {
+    Memory,
+    Mixing,
+    Rounds,
+    Content,
+}
