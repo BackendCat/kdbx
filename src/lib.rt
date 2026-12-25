@@ -12,10 +12,12 @@
 
 mod changes;
 mod content;
+mod declaration;
 mod document;
 mod edits;
 mod events;
 mod expected;
+mod namespaces;
 mod outline;
 mod places;
 mod vault;

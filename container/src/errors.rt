@@ -38,6 +38,12 @@ pub enum Feature {
     Stream,
     /// CDATA, or a text beside elements or comments. KeePass writes none of these.
     MixedText,
+    /// The document declares another encoding than UTF-8, or it is to be changed and declares US-ASCII.
+    Encoding,
+    /// An element that is to be moved or copied, or one around it, has a name of an XML namespace.
+    Namespace,
+    /// An entry that is to be changed has two fields of one name.
+    TwoFields,
     /// An entity in an attribute or in an encrypted value.
     Entity,
     /// A time as text in a file that is to be changed. Version 4 has them as numbers.

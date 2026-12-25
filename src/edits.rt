@@ -11,8 +11,10 @@ ghost { from Rattle.xml.specs use written_all };
 ghost { from native.List use drop, take };
 
 use super::changes::{Change, changed, is_element};
+use super::declaration::takes_any_text;
 use super::document::Document;
 use super::expected::{HistoryLimits, is_same, with_added, with_filed, with_group, with_renamed, with_set};
+use super::namespaces::{refuse_around, refuse_inside};
 use super::outline::{self, Element, at_path, child, children, outline};
 use super::places::{
     BIN, BIN_CHANGED, BIN_ENABLED, ENTRY, FIELD, FILE, GROUP, HISTORY, HISTORY_ITEMS, HISTORY_SIZE, ID, META, MODIFIED, MOVED,
@@ -47,6 +49,12 @@ impl<'a> Document<'a> {
         Ok(HistoryLimits { items: items.map(|count| count as usize), size })
     }
 
+    /// The pieces, if new texts can be written among them.
+    fn editable(&self) -> Result<Vec<Piece<'_>>, Error> {
+        let pieces = xml::read(&self.text).ok_or(DAMAGED)?;
+        if takes_any_text(&pieces)? { Ok(pieces) } else { Err(Error::Unsupported(Feature::Encoding)) }
+    }
+
     /// Gives the fields of an entry new values. A field that the entry has keeps its place and stays as protected as it was,
     /// and one that it does not have is added. The entry as it was becomes its last earlier version, and the oldest ones go,
     /// until the limits are kept. `now` is in seconds since 1970, here and below.
@@ -63,9 +71,11 @@ impl<'a> Document<'a> {
         }
     {
         let before = self.view()?;
-        let pieces = xml::read(&self.text).ok_or(DAMAGED)?;
+        let pieces = self.editable()?;
         let elements = outline(&pieces)?;
         let own = outline::entry(&elements, entry)?;
+        refuse_around(&pieces, &elements, own)?;
+        refuse_inside(&pieces, &elements, own)?;
         let mut changes = Vec::new();
         set_values(&mut changes, &pieces, &elements, own, &before, entry, &fields)?;
         set_time(&mut changes, &pieces, &elements, own, &MODIFIED, now)?;
@@ -81,9 +91,11 @@ impl<'a> Document<'a> {
         }
     {
         let before = self.view()?;
-        let pieces = xml::read(&self.text).ok_or(DAMAGED)?;
+        let pieces = self.editable()?;
         let elements = outline(&pieces)?;
-        let place = end_of_entries(&elements, outline::group(&elements, group)?)?;
+        let own = outline::group(&elements, group)?;
+        refuse_around(&pieces, &elements, own)?;
+        let place = end_of_entries(&elements, own)?;
         let mut changes = Vec::new();
         changes.push(Change { from: place, to: place, text: writing::entry(&fields, id, now)? });
         let expected = with_added(before, entries_before(&elements, place, None), group, fields).ok_or(Error::Unwritable)?;
@@ -98,10 +110,14 @@ impl<'a> Document<'a> {
         if before.entries.get(entry).is_none_or(|it| it.version_of.is_some()) {
             return Err(Error::NotThere);
         }
-        let pieces = xml::read(&self.text).ok_or(DAMAGED)?;
+        let pieces = self.editable()?;
         let elements = outline(&pieces)?;
+        let own = outline::entry(&elements, entry)?;
+        refuse_around(&pieces, &elements, own)?;
+        refuse_around(&pieces, &elements, outline::group(&elements, group)?)?;
+        refuse_inside(&pieces, &elements, own)?;
         let mut changes = Vec::new();
-        set_time(&mut changes, &pieces, &elements, outline::entry(&elements, entry)?, &MOVED, now)?;
+        set_time(&mut changes, &pieces, &elements, own, &MOVED, now)?;
         let timed = self.with_changes(&changes, false)?;
 
         let pieces = xml::read(&timed.text).ok_or(DAMAGED)?;
@@ -135,9 +151,10 @@ impl<'a> Document<'a> {
         }
     {
         let before = self.view()?;
-        let pieces = xml::read(&self.text).ok_or(DAMAGED)?;
+        let pieces = self.editable()?;
         let elements = outline(&pieces)?;
         let own = outline::group(&elements, group)?;
+        refuse_around(&pieces, &elements, own)?;
         let mut changes = Vec::new();
         match child(&elements, own, &NAME) {
             Some(index) => add(&mut changes, filled(&pieces, &elements, index, &writing::escaped(name)?)?),
@@ -165,9 +182,11 @@ impl<'a> Document<'a> {
         }
     {
         let before = self.view()?;
-        let pieces = xml::read(&self.text).ok_or(DAMAGED)?;
+        let pieces = self.editable()?;
         let elements = outline(&pieces)?;
-        let place = elements.get(outline::group(&elements, parent)?).ok_or(DAMAGED)?.end;
+        let own = outline::group(&elements, parent)?;
+        refuse_around(&pieces, &elements, own)?;
+        let place = elements.get(own).ok_or(DAMAGED)?.end;
         let mut changes = Vec::new();
         changes.push(Change { from: place, to: place, text: writing::group(name, icon, id, now)? });
         let expected = with_group(before, groups_before(&elements, place), parent, name.to_vec()).ok_or(Error::Unwritable)?;
@@ -176,7 +195,7 @@ impl<'a> Document<'a> {
 
     /// The group that is the recycle bin. `None` if there is none and the file wants one.
     fn bin_for(&self, entry: usize) -> Result<Option<usize>, Error> {
-        let pieces = xml::read(&self.text).ok_or(DAMAGED)?;
+        let pieces = self.editable()?;
         let elements = outline(&pieces)?;
         if let Some(index) = at_path(&elements, &[&FILE, &META, &BIN_ENABLED]) {
             if text_in(&pieces, &elements, index).eq_ignore_ascii_case(b"False") {
@@ -207,9 +226,10 @@ impl<'a> Document<'a> {
         ensures { (edited : _) → result ≡ Ok edited → IsEdit false IsSameView self.now edited }
     {
         let before = self.view()?;
-        let pieces = xml::read(&self.text).ok_or(DAMAGED)?;
+        let pieces = self.editable()?;
         let elements = outline(&pieces)?;
         let meta = at_path(&elements, &[&FILE, &META]).ok_or(DAMAGED)?;
+        refuse_around(&pieces, &elements, meta)?;
         let mut changes = Vec::new();
         for (name, text) in [(&BIN as &[u8], to_base64(id)), (&BIN_CHANGED, writing::time(now))] {
             match child(&elements, meta, name) {
@@ -346,7 +366,10 @@ fn set_values(
     for field in fields {
         let mut place = None;
         for index in 0..old.len() {
-            if place.is_none() && same(&old[index].name, &field.name) {
+            if same(&old[index].name, &field.name) {
+                if place.is_some() {
+                    return Err(Error::Unsupported(Feature::TwoFields));
+                }
                 place = Some(index);
             }
         }

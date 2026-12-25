@@ -1,0 +1,49 @@
+//! Where a document has names of an XML namespace. A prefix gets its meaning from an element around it, so an element that
+//! goes elsewhere could mean something else there. KeePass writes no such names, and an edit near them is refused.
+
+use super::outline::Element;
+use container::{Error, Feature, Place};
+use xml::{Piece, Tag};
+
+const DAMAGED: Error = Error::Damaged(Place::Document);
+const REFUSED: Error = Error::Unsupported(Feature::Namespace);
+
+/// An error if this element or one around it declares a namespace.
+pub fn refuse_around(pieces: &[Piece<'_>], elements: &[Element<'_>], index: usize) -> Result<(), Error> {
+    let mut above = Some(index);
+    // No element has more around it than there are.
+    for _ in elements {
+        let Some(index) = above else { return Ok(()) };
+        let element = elements.get(index).ok_or(DAMAGED)?;
+        if pieces.get(element.start).and_then(tag_of).is_some_and(declares) {
+            return Err(REFUSED);
+        }
+        above = element.parent;
+    }
+    Ok(())
+}
+
+/// An error if this element or one inside of it declares a namespace or has a name of one.
+pub fn refuse_inside(pieces: &[Piece<'_>], elements: &[Element<'_>], index: usize) -> Result<(), Error> {
+    let element = elements.get(index).ok_or(DAMAGED)?;
+    let own = pieces.get(element.start..=element.end).ok_or(DAMAGED)?;
+    for tag in own.iter().filter_map(tag_of) {
+        // The prefix `xml` means the same everywhere.
+        let has_prefix = tag.attributes.iter().any(|it| it.name.contains(&b':') && !it.name.starts_with(b"xml:"));
+        if tag.name.contains(&b':') || has_prefix || declares(tag) {
+            return Err(REFUSED);
+        }
+    }
+    Ok(())
+}
+
+fn tag_of<'p, 'a>(piece: &'p Piece<'a>) -> Option<&'p Tag<'a>> {
+    match piece {
+        Piece::Open(tag) | Piece::Empty(tag) => Some(tag),
+        _ => None,
+    }
+}
+
+fn declares(tag: &Tag<'_>) -> bool {
+    tag.attributes.iter().any(|it| it.name == b"xmlns" || it.name.starts_with(b"xmlns:"))
+}

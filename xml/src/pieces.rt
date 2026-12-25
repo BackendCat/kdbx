@@ -122,6 +122,12 @@ fn piece(text: &[u8]) -> Option<(Piece<'_>, &[u8])>
     Some((Piece::Open(tag), behind(rest, b">")?))
 }
 
+/// The attributes in an instruction such as `xml version="1.0"`, if it is written as a start tag is.
+pub fn attributes_in<'a>(instruction: &'a [u8]) -> Option<Vec<Attribute<'a>>> {
+    let (tag, rest) = tag(instruction)?;
+    if rest.is_empty() { Some(tag.attributes) } else { None }
+}
+
 fn tag(text: &[u8]) -> Option<(Tag<'_>, &[u8])>
     ensures all { (read : _) → result ≡ Some read → text.now ≡ specs.written_tag read.0 ++ read.1.now }
     ensures formed { (read : _) → result ≡ Some read → specs.IsTag read.0 }

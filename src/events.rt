@@ -3,6 +3,7 @@
 //! An element that holds a text beside anything else, a comment too, has no such event. No KeePass program writes one, and
 //! guessing could show a wrong value.
 
+use super::declaration::is_ascii;
 use container::{Error, Feature, Place};
 use encoding::from_base64;
 use xml::{Piece, Tag, meaning};
@@ -53,7 +54,10 @@ fn next<'a>(pieces: &'a [Piece<'a>], events: &mut Vec<Event<'a>>, sealed: &mut V
     let after = &pieces[1..];
     match &pieces[0] {
         Piece::Comment(_) => Ok(after),
-        Piece::Instruction(_) => Ok(after),
+        Piece::Instruction(instruction) => {
+            is_ascii(instruction)?;
+            Ok(after)
+        }
         Piece::Raw(_) => Err(Error::Unsupported(Feature::MixedText)),
         Piece::Text(text) => if is_blank(text) { Ok(after) } else { Err(Error::Unsupported(Feature::MixedText)) },
         Piece::Close(_, _) => {

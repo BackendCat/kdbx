@@ -12,7 +12,7 @@ import shutil
 from checking import BUILT, WORK, check, dump, exported, opened, report, run, skip
 from lxml import etree
 from sealing import ARGON2D, CHACHA20, Stream, argon2_items, content, seal
-from trees import complete, document, everything, string
+from trees import complete, document, everything, identity, string
 
 NOW = 1_800_000_000
 NEW_ID = bytes(range(16))
@@ -239,6 +239,12 @@ def refused(name, payload, error, *edits):
     check(f"{name}: no file", new_path.exists(), False)
 
 
+def sealed_at(payload):
+    path = WORK / "model.kdbx"
+    path.write_bytes(seal(payload))
+    return path
+
+
 def made_up(**options):
     return content(complete(Stream(b"i" * 64), **options), [b"attached"])
 
@@ -281,6 +287,76 @@ def every_refusal():
         refused(f"the character {ord(character)}", made_up(), "character", ("set", 0, [("Password", character, True)]))
     as_text = f"<Group><Name>g</Name><Entry><Times><LastModificationTime>2020-01-01T00:00:00Z</LastModificationTime></Times>{string('Title', 't')}</Entry></Group>"
     refused("a time as text", content(document(as_text), []), "unsupported-text-time", ("set", 0, []))
+
+
+def encodings():
+    """What is not in UTF-8 is not read, since its texts would be shown wrongly. US-ASCII is read, and not changed."""
+    def declared(declaration):
+        document = complete(Stream(b"i" * 64))
+        start = document.index(b"?>") + 2
+        assert document.startswith(b"<?xml ")
+        return content(declaration + document[start:], [b"attached"])
+
+    every = [("add", 0, []), ("set", 0, []), ("move", 0, 1), ("recycle", 0), ("rename", 0, "x"), ("group", 0, "x")]
+    for quote in "'", '"':
+        for name in "utf-8", "UTF-8", "Utf8":
+            payload = declared(f"<?xml version={quote}1.0{quote} encoding={quote}{name}{quote}?>".encode())
+            edited(f"declared as {quote}{name}{quote}", payload, *every[:1])
+        for name in "ISO-8859-1", "windows-1252", "utf-16", "UTF-7", "", "latin1":
+            payload = declared(f"<?xml version={quote}1.0{quote} encoding = {quote}{name}{quote} standalone='yes' ?>".encode())
+            refused(f"declared as {quote}{name}{quote}", payload, "unsupported-encoding", *every[:1])
+        for name in "US-ASCII", "us-ascii", "ascii":
+            payload = declared(f"<?xml version={quote}1.0{quote} encoding={quote}{name}{quote}?>".encode())
+            path = WORK / "ascii.kdbx"
+            path.write_bytes(seal(payload))
+            check(f"declared as {quote}{name}{quote}: read", dump(path)[0], 0)
+            for edit in every:
+                refused(f"declared as {quote}{name}{quote}: {edit[0]}", payload, "unsupported-encoding", edit)
+    edited("nothing declared", declared(b""), *every[:1])
+    edited("no encoding declared", declared(b"<?xml version='1.0'?>"), *every[:1])
+    edited("another instruction", declared(b"<?xml-style encoding='latin1'?>"), *every[:1])
+    for name, declaration in [
+        ("two encodings", b"<?xml version='1.0' encoding='utf-8' encoding='latin1'?>"),
+        ("no quotes", b"<?xml version='1.0' encoding=latin1?>"),
+        ("an attribute of another name", b"<?xml version='1.0' ENCODING='latin1'?>"),
+    ]:
+        refused(name, declared(declaration), "damaged-document", *every[:1])
+
+
+def namespaces():
+    """A prefix means what an element around it says, so nothing that has one goes elsewhere."""
+    whole = complete(Stream(b"i" * 64))
+    top, group = b"<KeePassFile>", b"<Group><UUID>" + identity(20).encode()
+    assert whole.count(top) == 1 and whole.count(group) == 1
+    at_top = [(it, whole.replace(top, top[:-1] + it + b">")) for it in (b' xmlns="urn:kept"', b" xmlns:kept='urn:kept'")]
+    every = [("set", 0, []), ("add", 1, []), ("move", 0, 1), ("recycle", 0), ("rename", 1, "x"), ("group", 1, "x")]
+    for declaration, document in at_top:
+        for edit in every:
+            refused(f"{declaration} at the top: {edit[0]}", content(document, [b"attached"]), "unsupported-namespace", edit)
+
+    in_group = content(whole.replace(group, group.replace(b"<Group>", b'<Group xmlns:kept="urn:kept">')), [b"attached"])
+    model = Model(sealed_at(in_group))
+    inside = next(i for i, it in enumerate(model.entries()) if it.getparent() is model.group(1))
+    for edit in [("set", inside, []), ("add", 1, []), ("move", inside, 0), ("move", 0, 1), ("recycle", inside), ("rename", 1, "x"), ("group", 1, "x")]:
+        refused(f"a namespace of a group: {edit}", in_group, "unsupported-namespace", edit)
+    edited("a namespace of another group", in_group, ("set", 0, [("Title", "x", False)]), ("add", 0, []))
+
+    for name, odd in [("a prefixed element", b"<kept:Odd/>"), ("a prefixed attribute", b"<Odd kept:is='1'/>"), ("a declaration inside", b"<Odd xmlns='urn:kept'/>")]:
+        document = whole.replace(b"<Entry>", b"<Entry>" + odd, 1)
+        for edit in [("set", 0, []), ("move", 0, 1), ("recycle", 0)]:
+            refused(f"{name}: {edit[0]}", content(document, [b"attached"]), "unsupported-namespace", edit)
+        if b"kept:" not in odd:
+            edited(f"{name}, beside the edit", content(document, [b"attached"]), ("add", 0, []))
+    spaced = whole.replace(b"<Entry>", b"<Entry><Odd xml:space='preserve'> </Odd>", 1)
+    edited("the prefix of XML itself", content(spaced, [b"attached"]), ("set", 0, [("Title", "x", False)]), ("move", 0, 1))
+
+
+def two_fields_of_one_name():
+    whole = complete(Stream(b"i" * 64))
+    twice = whole.replace(b"<Entry>", b"<Entry>" + string("Same", "1").encode() + string("Same", "2").encode(), 1)
+    payload = content(twice, [b"attached"])
+    refused("one of two fields of a name", payload, "unsupported-two-fields", ("set", 0, [("Same", "x", False)]))
+    edited("beside two fields of a name", payload, ("set", 0, [("Title", "x", False)]), by_keepassxc=False)
 
 
 def bare_elements():
@@ -333,6 +409,9 @@ if not shutil.which("keepassxc-cli"):
     skip("KeePassXC reads what is edited", "keepassxc-cli is not here")
 every_edit()
 every_refusal()
+encodings()
+namespaces()
+two_fields_of_one_name()
 bare_elements()
 known_names_elsewhere()
 random_edits()

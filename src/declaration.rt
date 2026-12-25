@@ -1,0 +1,47 @@
+//! The encoding that a document says it has. This crate reads UTF-8, and in any other one it would show wrong texts.
+
+use container::{Error, Feature, Place};
+use xml::Piece;
+
+const DAMAGED: Error = Error::Damaged(Place::Document);
+
+/// Whether the document may have new texts. The declared encoding US-ASCII is a part of UTF-8, so such a document can be read,
+/// but a new character could be outside of it.
+pub fn takes_any_text(pieces: &[Piece<'_>]) -> Result<bool, Error> {
+    for piece in pieces {
+        if let Piece::Instruction(instruction) = piece {
+            if is_ascii(instruction)? {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// Whether an instruction declares US-ASCII. An error if it declares anything but that or UTF-8.
+pub fn is_ascii(instruction: &[u8]) -> Result<bool, Error> {
+    let Some((target, behind)) = instruction.split_at_checked(3) else { return Ok(false) };
+    let is_other = behind.first().is_some_and(|byte| !b" \t\r\n".contains(byte));
+    if !target.eq_ignore_ascii_case(b"xml") || is_other {
+        return Ok(false);
+    }
+
+    let mut encoding = None;
+    for attribute in xml::attributes_in(instruction).ok_or(DAMAGED)? {
+        if attribute.name == b"version" || attribute.name == b"standalone" {
+            continue;
+        }
+        if attribute.name != b"encoding" || encoding.is_some() {
+            return Err(DAMAGED);
+        }
+        encoding = Some(attribute.value);
+    }
+    let Some(encoding) = encoding else { return Ok(false) };
+    if encoding.eq_ignore_ascii_case(b"UTF-8") || encoding.eq_ignore_ascii_case(b"UTF8") {
+        return Ok(false);
+    }
+    if encoding.eq_ignore_ascii_case(b"US-ASCII") || encoding.eq_ignore_ascii_case(b"ASCII") {
+        return Ok(true);
+    }
+    Err(Error::Unsupported(Feature::Encoding))
+}
