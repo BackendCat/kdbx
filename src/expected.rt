@@ -1,0 +1,134 @@
+//! What the view has to be after an edit, made out of the view before it. So an edit can be compared with it.
+
+
+ghost { from Rattle.kdbx.specs.Edits use all_moved, attachments_size, fields_size, fits, is_within, kept, less, total_size, with_value, with_values };
+ghost { from native.List use get_or };
+ghost { from std.List use map };
+
+use super::places::same;
+use super::vault::{Entry, EntryField, Vault};
+
+/// How many earlier versions of an entry a file keeps. `None` stands for no limit.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct HistoryLimits {
+    pub items: Option<usize>,
+    /// In bytes, over the fields and attachments of all versions of the entry.
+    pub size: Option<u64>,
+}
+
+/// Whether two views are the same.
+pub fn is_same(a: &Vault<'_>, b: &Vault<'_>) -> bool
+    ensures { result ≡ true → a.now ≡ b.now }
+{
+    a == b
+}
+
+/// The fields after new values have been set.
+pub fn with_values(fields: Vec<EntryField>, new: Vec<EntryField>) -> Vec<EntryField>
+    ensures { result ≡ with_values new fields }
+{
+    let mut fields = fields;
+    for field in new {
+        fields = with_value(fields, field);
+    }
+    fields
+}
+
+fn with_value(fields: Vec<EntryField>, new: EntryField) -> Vec<EntryField>
+    ensures { result ≡ with_value new fields }
+{
+    let mut result = Vec::new();
+    let mut new = Some(new);
+    for field in fields {
+        let mut field = field;
+        if let Some(it) = new {
+            if same(&field.name, &it.name) {
+                field.value = it.value;
+                new = None;
+            } else {
+                new = Some(it);
+            }
+        }
+        result.push(field);
+    }
+    if let Some(it) = new {
+        result.push(it);
+    }
+    result
+}
+
+/// Entries behind a stretch of `before` entries, after `now` entries have taken their place.
+pub fn all_moved(before: usize, now: usize, entries: Vec<Entry>) -> Option<Vec<Entry>>
+    ensures { (moved : _) → result ≡ Some moved → moved ≡ all_moved before now entries }
+{
+    let mut moved = Vec::new();
+    for entry in entries {
+        let mut entry = entry;
+        if let Some(index) = entry.version_of {
+            entry.version_of = Some(index.checked_add(now)?.checked_sub(before)?);
+        }
+        moved.push(entry);
+    }
+    Some(moved)
+}
+
+/// The versions without the oldest ones, so that the rest fits.
+pub fn kept(limits: &HistoryLimits, binaries: &[&[u8]], versions: Vec<Entry>) -> Vec<Entry>
+    ensures { result ≡ kept limits.now (map (λ it. it.now) binaries.now) versions }
+{
+    let mut versions = versions;
+    while !versions.is_empty() && !fits(limits, binaries, &versions) {
+        versions.remove(0);
+    }
+    versions
+}
+
+fn fits(limits: &HistoryLimits, binaries: &[&[u8]], versions: &[Entry]) -> bool
+    ensures { result ≡ fits limits.now (map (λ it. it.now) binaries.now) versions.now }
+{
+    if let Some(items) = limits.items {
+        if versions.len() > items {
+            return false;
+        }
+    }
+    let Some(size) = limits.size else { return true };
+    are_within(size, binaries, versions)
+}
+
+/// Whether the versions together are of this size or smaller.
+fn are_within(size: u64, binaries: &[&[u8]], versions: &[Entry]) -> bool
+    ensures { result ≡ is_within (total_size (map (λ it. it.now) binaries.now) versions.now) (Some size) }
+{
+    let mut left = size;
+    for version in versions {
+        match without_entry(left, binaries, version) {
+            Some(rest) => left = rest,
+            None => return false,
+        }
+    }
+    true
+}
+
+/// What is left of a size without this entry, if it fits.
+fn without_entry(size: u64, binaries: &[&[u8]], entry: &Entry) -> Option<u64>
+    ensures { result ≡ less size (fields_size entry.now.fields + attachments_size (map (λ it. it.now) binaries.now) entry.now.attachments) }
+{
+    let mut left = size;
+    for field in &entry.fields {
+        left = left.checked_sub(field.name.len() as u64)?.checked_sub(field.value.len() as u64)?;
+    }
+    for attachment in &entry.attachments {
+        let count = size_of(binaries, attachment.binary);
+        left = left.checked_sub(attachment.name.len() as u64)?.checked_sub(count as u64)?;
+    }
+    Some(left)
+}
+
+fn size_of(binaries: &[&[u8]], index: usize) -> usize
+    ensures { result ≡ length (get_or (map (λ it. it.now) binaries.now) index []) }
+{
+    match binaries.get(index) {
+        Some(binary) => binary.len(),
+        None => 0,
+    }
+}

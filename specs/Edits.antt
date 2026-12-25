@@ -1,0 +1,91 @@
+-- What a view is after an edit, told by the view before it. A reader has to trust this file too.
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.kdbx.specs use IsVault, same
+from Rattle.kdbx.specs.Changes use IsChangeOf, is_element
+from Rattle.kdbx.specs.Document use IsDocument, IsViewOf
+from Rattle.kdbx.specs.Reading use change, renamed
+from Rattle.kdbx.types use
+    document-Document as Document, expected-HistoryLimits as HistoryLimits, places-ENTRY as ENTRY, vault-Attachment as Attachment,
+    vault-Entry as Entry, vault-EntryField as EntryField, vault-Group as Group, vault-Vault as Vault
+from Rattle.xml.specs use written_all
+from Rattle.xml.types use pieces-Piece as Piece
+from native.Bool use leb, ltb
+from native.List use get_or, length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- Fields
+
+-- The first field with this name gets the new value and stays as protected as it was. If there is none, the new one is added.
+abbrev pub with_value : EntryField → List EntryField → List EntryField
+with_value new [] = [ new ]
+with_value new (it ∷ rest) =
+    cond (same it.name new.name) (record it { value = new.value } ∷ rest) (it ∷ with_value new rest)
+
+abbrev pub with_values : List EntryField → List EntryField → List EntryField
+with_values [] fields = fields
+with_values (new ∷ later) fields = with_values later (with_value new fields)
+
+-- ---- Entries that move up or down
+
+-- An index of an entry behind a stretch of `before` entries, after `now` entries have taken their place.
+abbrev pub moved : (before now : ℕ) → ℕ → ℕ
+moved before now index = (index + now) - before
+
+abbrev pub moved_version : (before now : ℕ) → Entry → Entry
+moved_version before now it = record it { version_of = of it.version_of }
+  where
+    of : Option ℕ → Option ℕ
+    of none = none
+    of (some index) = some (moved before now index)
+
+abbrev pub all_moved : (before now : ℕ) → List Entry → List Entry
+all_moved before now entries = map (moved_version before now) entries
+
+-- ---- Earlier versions
+
+abbrev pub version_of : (index : ℕ) → Entry → Entry
+version_of index it = record it { version_of = some index }
+
+-- All of them are earlier versions of this entry, and what follows them is no version.
+abbrev pub AreVersions : (index : ℕ) → List Entry → Type 0
+AreVersions index [] = Unit {0}
+AreVersions index (it ∷ rest) = (it.version_of ≡ some index) × AreVersions index rest
+
+abbrev pub StartsAnew : List Entry → Type 0
+StartsAnew [] = Unit {0}
+StartsAnew (it ∷ _) = it.version_of ≡ none
+
+abbrev pub fields_size : List EntryField → ℕ
+fields_size [] = 0
+fields_size (it ∷ rest) = length it.name + length it.value + fields_size rest
+
+abbrev pub attachments_size : (binaries : List (List ℕ)) → List Attachment → ℕ
+attachments_size binaries [] = 0
+attachments_size binaries (it ∷ rest) = length it.name + length (get_or binaries it.binary []) + attachments_size binaries rest
+
+abbrev pub total_size : (binaries : List (List ℕ)) → List Entry → ℕ
+total_size binaries [] = 0
+total_size binaries (it ∷ rest) = fields_size it.fields + attachments_size binaries it.attachments + total_size binaries rest
+
+-- What is left of a size, if so much fits into it.
+abbrev pub less : (size count : ℕ) → Option ℕ
+less size count = cond (leb count size) (some (size - count)) none
+
+abbrev pub is_within : (count : ℕ) → (limit : Option ℕ) → Bool
+is_within count none = true
+is_within count (some limit) = leb count limit
+
+abbrev pub fits : HistoryLimits → (binaries : List (List ℕ)) → List Entry → Bool
+fits limits binaries versions =
+    is_within (length versions) limits.items && is_within (total_size binaries versions) limits.size
+
+-- The oldest versions, which come first, are dropped until the rest fits.
+abbrev pub kept : HistoryLimits → (binaries : List (List ℕ)) → List Entry → List Entry
+kept limits binaries [] = []
+kept limits binaries (oldest ∷ later) =
+    cond (fits limits binaries (oldest ∷ later)) (oldest ∷ later) (kept limits binaries later)

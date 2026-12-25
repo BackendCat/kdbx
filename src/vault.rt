@@ -14,7 +14,7 @@ use container::{Error, Feature, Field, Place as Damage, only};
 use sha512::sha512;
 use xml::number;
 
-#[derive(Drop)]
+#[derive(Drop, PartialEq, Eq)]
 pub struct Vault<'a> {
     /// In the order in which they start in the document, as the entries.
     pub groups: Vec<Group>,
@@ -23,14 +23,14 @@ pub struct Vault<'a> {
     pub binaries: Vec<&'a [u8]>,
 }
 
-#[derive(Drop)]
+#[derive(Drop, PartialEq, Eq)]
 pub struct Group {
     /// The index of the group that this one is in.
     pub parent: Option<usize>,
     pub name: Option<Vec<u8>>,
 }
 
-#[derive(Drop)]
+#[derive(Drop, PartialEq, Eq)]
 pub struct Entry {
     /// The index of its group.
     pub group: usize,
@@ -41,14 +41,14 @@ pub struct Entry {
     pub attachments: Vec<Attachment>,
 }
 
-#[derive(Drop)]
+#[derive(Drop, PartialEq, Eq)]
 pub struct EntryField {
     pub name: Vec<u8>,
     pub value: Vec<u8>,
     pub is_protected: bool,
 }
 
-#[derive(Drop)]
+#[derive(Drop, PartialEq, Eq)]
 pub struct Attachment {
     pub name: Vec<u8>,
     /// Its index in the vault's binaries.

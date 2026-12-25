@@ -1,18 +1,19 @@
 -- Changes to a document.
 from RattleGenerated.Prelude use ThisTarget
 mod Edits ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.kdbx.crate.needs use
     changes-changed-loop-change-preserved-goal, changes-is_allowed-returns-goal,
-    changes-is_allowed-returns-then-is_element-goal
+    changes-is_allowed-returns-then-is_element-goal, expected-size_of-returns-goal,
+    expected-with_value-loop-field-preserved-goal
 from Rattle.kdbx.specs.Changes use AreAllowed, MayBecome, is_editable, is_element, replaced
 from Rattle.kdbx.types use places-ENTRY as ENTRY
 from Rattle.xml.specs use written, written_all
 from Rattle.xml.types use pieces-Piece as Piece
-from native.List use drop, drop-drop, drop-take, get_elem?, length, take, take-append-drop
+from native.List use drop, drop-drop, drop-take, get_elem?, get_or, length, take, take-append-drop
 from std.Bool use false, true
-from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -83,4 +84,48 @@ changes-is_allowed-returns known agreed =
             subst (λ it. MayBecome pieces change.from it change.text) (sym way.in-Empty.is)
               (drop (length start) change.text, editable, is_new)))
       | inr (inr way) ↦ absurd (grind only (agreed, way.value-is))
+    ]
+
+-- ---- The view that an edit has to give
+
+at_mapped : {A : Type 0} (f : A → List ℕ) (items : List A) (index : ℕ) (item : A)
+    → get_elem? items index ≡ some item
+    → get_or (map f items) index [] ≡ f item
+at_mapped f [] index item found = absurd (grind only found)
+at_mapped f (first ∷ rest) zero item found = ap f (grind only found)
+at_mapped f (first ∷ rest) (suc index) item found = at_mapped f rest index item found
+
+behind_mapped : {A : Type 0} (f : A → List ℕ) (items : List A) (index : ℕ)
+    → length items ≤ index
+    → get_or (map f items) index [] ≡ []
+behind_mapped f [] index behind = refl
+behind_mapped f (first ∷ rest) zero behind = absurd omega
+behind_mapped f (first ∷ rest) (suc index) behind = behind_mapped f rest index omega
+
+pub expected-size_of-returns {𝓁} : expected-size_of-returns-goal {𝓁}
+expected-size_of-returns known =
+    let binaries = known.args.binaries.now in
+    let index = known.args.index in
+    elim known.match-get.branch [
+      | inl way ↦
+          let there : get_elem? binaries index ≡ some way.in-Some.field-0.now = grind with_elements in
+          way.value-is ∙ way.len.ensures.value ∙ ap length (sym (at_mapped (λ it. it.now) binaries index _ there))
+      | inr way ↦
+          let behind : length binaries ≤ index = grind with_elements in
+          way.value-is ∙ ap length (sym (behind_mapped (λ it. it.now) binaries index behind))
+    ]
+
+pub expected-with_value-loop-field-preserved {𝓁} : expected-with_value-loop-field-preserved-goal {𝓁}
+expected-with_value-loop-field-preserved known =
+    let field = known.in-Some.field-0 in
+    let left = known.borrow-next.new in
+    let front : known.loop-field.field-iterator ≡ field ∷ left = grind with_lists in
+    let result = known.loop-field.result in
+    let before = known.loop-field.invariant in
+    elim known.after-match-new.branch [
+      | inl way ↦ elim way.if-same.branch [
+          | inl own ↦ grind (with_lists, append_assoc)
+          | inr own ↦ grind (with_lists, append_assoc)
+        ]
+      | inr way ↦ grind (with_lists, append_assoc)
     ]

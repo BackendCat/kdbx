@@ -11,6 +11,7 @@ mod changes;
 mod content;
 mod document;
 mod events;
+mod expected;
 mod places;
 mod vault;
 
