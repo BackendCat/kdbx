@@ -1,12 +1,13 @@
 //! What the view has to be after an edit, made out of the view before it. So an edit can be compared with it.
 
 
-ghost { from Rattle.kdbx.specs.Edits use all_moved, attachments_size, fields_size, fits, is_within, kept, less, total_size, with_value, with_values };
-ghost { from native.List use get_or };
+ghost { from Rattle.kdbx.specs.Edits use AreVersions, IsAdded, IsAt, IsFiled, IsGroupAdded, IsRenamed, AreFieldsSet, StartsAnew, all_moved, attachments_size, behind_new, below_new, fields_size, filed, fits, in_new, is_within, kept, less, total_size, with_value, with_values };
+ghost { from Rattle.kdbx.specs.Reading use change, renamed };
+ghost { from native.List use drop, get_or, take };
 ghost { from std.List use map };
 
 use super::places::same;
-use super::vault::{Entry, EntryField, Vault};
+use super::vault::{Attachment, Entry, EntryField, Group, Vault};
 
 /// How many earlier versions of an entry a file keeps. `None` stands for no limit.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -21,6 +22,218 @@ pub fn is_same(a: &Vault<'_>, b: &Vault<'_>) -> bool
     ensures { result ≡ true → a.now ≡ b.now }
 {
     a == b
+}
+
+/// The view after new values are set, and how many earlier versions the entry has in it. `None` if there is no such entry, if
+/// it is an earlier version, or if its versions have earlier versions themselves.
+pub fn with_set<'a>(before: Vault<'a>, index: usize, new: Vec<EntryField>, limits: &HistoryLimits) -> Option<(Vault<'a>, usize)>
+    ensures { (it : _) → result ≡ Some it → AreFieldsSet index new limits.now before it.0 }
+{
+    let Vault { groups, entries, binaries } = before;
+    let (mut entries, it, versions, rest) = parted(entries, index)?;
+    let count = versions.len();
+    let mut versions = versions;
+    let mut old = copied(&it);
+    old.version_of = Some(index);
+    versions.push(old);
+    let mut left = kept(limits, &binaries, versions);
+    let left_count = left.len();
+    let mut rest = all_moved(count, left_count, rest)?;
+    let mut it = it;
+    it.fields = with_values(it.fields, new);
+    entries.push(it);
+    entries.append(&mut left);
+    entries.append(&mut rest);
+    Some((Vault { groups, entries, binaries }, left_count))
+}
+
+/// The view with a new entry, which has `at` entries before it.
+pub fn with_added<'a>(before: Vault<'a>, at: usize, group: usize, fields: Vec<EntryField>) -> Option<Vault<'a>>
+    ensures { (after : _) → result ≡ Some after → IsAdded group fields before after }
+{
+    let Vault { groups, entries, binaries } = before;
+    let (mut entries, rest) = split(entries, at)?;
+    let mut rest = all_moved(0, 1, rest)?;
+    entries.push(Entry { group, version_of: None, fields, attachments: Vec::new() });
+    entries.append(&mut rest);
+    Some(Vault { groups, entries, binaries })
+}
+
+/// The view with an entry in another group, where `at` of the other entries are before it.
+pub fn with_filed<'a>(before: Vault<'a>, index: usize, group: usize, at: usize) -> Option<Vault<'a>>
+    ensures { (after : _) → result ≡ Some after → IsFiled index group before after }
+{
+    let Vault { groups, entries, binaries } = before;
+    let (mut others, it, versions, rest) = parted(entries, index)?;
+    let count = versions.len().checked_add(1)?;
+    let mut rest = all_moved(count, 0, rest)?;
+    others.append(&mut rest);
+    let (mut entries, last) = split(others, at)?;
+    let mut last = all_moved(0, count, last)?;
+    let mut own = Vec::new();
+    own.push(it);
+    let mut versions = versions;
+    own.append(&mut versions);
+    let mut own = all_filed(group, at, own);
+    entries.append(&mut own);
+    entries.append(&mut last);
+    Some(Vault { groups, entries, binaries })
+}
+
+/// The view with another name of a group, which has to have one.
+pub fn with_renamed<'a>(before: Vault<'a>, index: usize, name: Vec<u8>) -> Option<Vault<'a>>
+    ensures { (after : _) → result ≡ Some after → IsRenamed index name before after }
+{
+    let Vault { groups, entries, binaries } = before;
+    let mut groups = groups;
+    if index >= groups.len() {
+        return None;
+    }
+    set_group_name(&mut groups, index, name);
+    Some(Vault { groups, entries, binaries })
+}
+
+/// The view with a new group, which has `at` groups before it.
+pub fn with_group<'a>(before: Vault<'a>, at: usize, parent: usize, name: Vec<u8>) -> Option<Vault<'a>>
+    ensures { (after : _) → result ≡ Some after → IsGroupAdded parent name before after }
+{
+    let Vault { groups, entries, binaries } = before;
+    let mut groups = groups;
+    if at > groups.len() {
+        return None;
+    }
+    let rest = groups.split_off(at);
+    let mut rest = below_new(at, rest)?;
+    groups.push(Group { parent: Some(parent), name: Some(name) });
+    groups.append(&mut rest);
+    let entries = in_new(at, entries)?;
+    Some(Vault { groups, entries, binaries })
+}
+
+fn set_group_name(groups: &mut Vec<Group>, index: usize, name: Vec<u8>)
+    requires { index < length groups.old }
+    ensures { groups.new ≡ change index (renamed (Some name)) groups.old }
+{
+    groups[index].name = Some(name);
+}
+
+fn below_new(new: usize, groups: Vec<Group>) -> Option<Vec<Group>>
+    ensures { (moved : _) → result ≡ Some moved → moved ≡ map (below_new new) groups }
+{
+    let mut moved = Vec::new();
+    for group in groups {
+        let mut group = group;
+        if let Some(parent) = group.parent {
+            group.parent = Some(behind_new(new, parent)?);
+        }
+        moved.push(group);
+    }
+    Some(moved)
+}
+
+fn in_new(new: usize, entries: Vec<Entry>) -> Option<Vec<Entry>>
+    ensures { (moved : _) → result ≡ Some moved → moved ≡ map (in_new new) entries }
+{
+    let mut moved = Vec::new();
+    for entry in entries {
+        let mut entry = entry;
+        entry.group = behind_new(new, entry.group)?;
+        moved.push(entry);
+    }
+    Some(moved)
+}
+
+fn behind_new(new: usize, index: usize) -> Option<usize>
+    ensures { (moved : _) → result ≡ Some moved → moved ≡ behind_new new index }
+{
+    if index < new { Some(index) } else { index.checked_add(1) }
+}
+
+/// The entries before the one at this index, itself, its earlier versions, and the entries behind them.
+fn parted(entries: Vec<Entry>, index: usize) -> Option<(Vec<Entry>, Entry, Vec<Entry>, Vec<Entry>)>
+    ensures { (it : _) → result ≡ Some it → IsAt index entries it.0 it.1 it.2 it.3 }
+{
+    let mut entries = entries;
+    if index >= entries.len() {
+        return None;
+    }
+    let mut behind = entries.split_off(index);
+    let it = behind.remove(0);
+    if it.version_of.is_some() {
+        return None;
+    }
+    let count = version_count(&behind, index)?;
+    let rest = behind.split_off(count);
+    Some((entries, it, behind, rest))
+}
+
+/// How many of the first entries are earlier versions of the one at this index. `None` if one that is not follows them.
+fn version_count(entries: &[Entry], index: usize) -> Option<usize>
+    ensures {
+        (count : _) → result ≡ Some count
+            → (count ≤ length entries.now) × AreVersions index (take count entries.now) × StartsAnew (drop count entries.now)
+    }
+{
+    let mut count = 0;
+    while count < entries.len() {
+        match entries[count].version_of {
+            None => return Some(count),
+            Some(own) => {
+                if own != index {
+                    return None;
+                }
+            }
+        }
+        count += 1;
+    }
+    Some(count)
+}
+
+/// The entries in two parts, if no entry is cut from its versions.
+fn split(entries: Vec<Entry>, at: usize) -> Option<(Vec<Entry>, Vec<Entry>)>
+    ensures {
+        (it : _) → result ≡ Some it → (entries ≡ it.0 ++ it.1) × (length it.0 ≡ at) × StartsAnew it.1
+    }
+{
+    let mut entries = entries;
+    if at > entries.len() || (at < entries.len() && entries[at].version_of.is_some()) {
+        return None;
+    }
+    let rest = entries.split_off(at);
+    Some((entries, rest))
+}
+
+fn copied(entry: &Entry) -> Entry
+    ensures { result ≡ entry.now }
+{
+    let mut fields = Vec::new();
+    for field in &entry.fields {
+        fields.push(EntryField {
+            name: field.name.clone(),
+            value: field.value.clone(),
+            is_protected: field.is_protected,
+        });
+    }
+    let mut attachments = Vec::new();
+    for attachment in &entry.attachments {
+        attachments.push(Attachment { name: attachment.name.clone(), binary: attachment.binary });
+    }
+    Entry { group: entry.group, version_of: entry.version_of, fields, attachments }
+}
+
+fn all_filed(group: usize, index: usize, entries: Vec<Entry>) -> Vec<Entry>
+    ensures { result ≡ map (filed group index) entries }
+{
+    let mut moved = Vec::new();
+    for entry in entries {
+        let mut entry = entry;
+        entry.group = group;
+        if entry.version_of.is_some() {
+            entry.version_of = Some(index);
+        }
+        moved.push(entry);
+    }
+    moved
 }
 
 /// The fields after new values have been set.

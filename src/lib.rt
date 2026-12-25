@@ -12,8 +12,10 @@ mod content;
 mod document;
 mod events;
 mod expected;
+mod outline;
 mod places;
 mod vault;
+mod writing;
 
 pub use container::{
     Error, Excess, Feature, Field, Fresh, Header, Limits, NoRandomness, Opened, Place, Secret, open_container as open,

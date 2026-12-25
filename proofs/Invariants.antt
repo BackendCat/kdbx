@@ -1,8 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.kdbx.crate.given use
-    changes-changed-given, changes-is_whole-given, expected-all_moved-given, expected-are_within-given, expected-kept-given,
+    changes-changed-given, changes-is_whole-given, expected-all_filed-given, expected-all_moved-given, expected-are_within-given, expected-kept-given,
+    expected-below_new-given, expected-copied-given, expected-in_new-given, expected-version_count-given,
     expected-with_value-given, expected-with_values-given, expected-without_entry-given,
     document-are_alike-given, document-with_key-given, document-with_values-given,
     events-attribute-given, events-is_blank-given, events-read_events-given, vault-binaries-given, vault-pair-given,
@@ -11,13 +12,13 @@ from Rattle.kdbx.specs use Each, IsBinary, IsBlank, Nodes, Reads, Selects, binar
 from Rattle.kdbx.specs.Changes use AreAllowed, is_whole, replaced
 from Rattle.kdbx.specs.Document use IsInProtected, is_text, rekeyed
 from Rattle.kdbx.specs.Edits use
-    all_moved, attachments_size, fields_size, is_within, kept, less, total_size, with_value, with_values
+    AreVersions, all_moved, attachments_size, below_new, fields_size, filed, in_new, is_within, kept, less, total_size, with_value, with_values
 from Rattle.kdbx.specs.Reading use Closes, Completes, IsSound
 from Rattle.kdbx.types use
     events-Event as Event, events-Leaf as Leaf, places-KEY as KEY, places-Place as Place, places-VALUE as VALUE,
     vault-Entry as Entry, vault-EntryField as EntryField, vault-Group as Group
 from Rattle.xml.types use pieces-Piece as Piece
-from native.List use drop, get_elem?, length
+from native.List use drop, get_elem?, length, take
 from std.List use List, [], map, reverse, ◌++◌, ◌∷◌
 from std.Bool use true
 from std.Logic use ◌⊎◌
@@ -176,4 +177,32 @@ expected-without_entry = record {
       ≡ less now.size
           (fields_size now.entry.now.fields
             + attachments_size (map (λ it. it.now) now.binaries.now) now.entry.now.attachments);
+}
+
+abbrev pub expected-below_new {𝓁} : expected-below_new-given {𝓁, _}
+expected-below_new = record {
+  loop-group = λ now. now.moved ++ map (below_new now.new) now.group-iterator ≡ map (below_new now.new) now.args.groups;
+}
+
+abbrev pub expected-in_new {𝓁} : expected-in_new-given {𝓁, _}
+expected-in_new = record {
+  loop-entry = λ now. now.moved ++ map (in_new now.new) now.entry-iterator ≡ map (in_new now.new) now.args.entries;
+}
+
+abbrev pub expected-all_filed {𝓁} : expected-all_filed-given {𝓁, _}
+expected-all_filed = record {
+  loop-entry = λ now.
+      now.moved ++ map (filed now.group now.index) now.entry-iterator ≡ map (filed now.group now.index) now.args.entries;
+}
+
+abbrev pub expected-copied {𝓁} : expected-copied-given {𝓁, _}
+expected-copied = record {
+  loop-field = λ now. now.fields ++ now.field-iterator ≡ now.entry.now.fields;
+  loop-attachment = λ now. now.attachments ++ now.attachment-iterator ≡ now.entry.now.attachments;
+}
+
+abbrev pub expected-version_count {𝓁} : expected-version_count-given {𝓁, _}
+expected-version_count = record {
+  loop-count = λ now. (now.count ≤ length now.entries.now) × AreVersions now.index (take now.count now.entries.now);
+  loop-count-measure = λ now. length now.entries - now.count;
 }

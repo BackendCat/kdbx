@@ -3,19 +3,24 @@ from RattleGenerated.Prelude use ThisTarget
 mod Edits ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
+from Rattle.kdbx.crate.proofs.Changes use changed_place
 from Rattle.kdbx.crate.needs use
     changes-changed-loop-change-preserved-goal, changes-is_allowed-returns-goal,
-    changes-is_allowed-returns-then-is_element-goal, expected-size_of-returns-goal,
-    expected-with_value-loop-field-preserved-goal
+    changes-is_allowed-returns-then-is_element-goal, expected-parted-returns-goal,
+    expected-set_group_name-returns-goal, expected-size_of-returns-goal, expected-split-returns-goal,
+    expected-version_count-loop-count-preserved-goal, expected-version_count-returns-in-None-goal,
+    expected-with_group-returns-goal, expected-with_value-loop-field-preserved-goal
 from Rattle.kdbx.specs.Changes use AreAllowed, MayBecome, is_editable, is_element, replaced
-from Rattle.kdbx.types use places-ENTRY as ENTRY
+from Rattle.kdbx.specs.Edits use AreVersions, IsAt, IsGroupAdded, StartsAnew, below_new, in_new
+from Rattle.kdbx.specs.Reading use renamed
+from Rattle.kdbx.types use places-ENTRY as ENTRY, vault-Entry as Entry, vault-Group as Group
 from Rattle.xml.specs use written, written_all
 from Rattle.xml.types use pieces-Piece as Piece
-from native.List use drop, drop-drop, drop-take, get_elem?, get_or, length, take, take-append-drop
+from native.List use drop, drop-drop, drop-take, get_elem?, get_or, length, set, take, take-append-drop
 from std.Bool use false, true
 from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
-from std.Option use some
+from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub changes-changed-loop-change-preserved {𝓁} : changes-changed-loop-change-preserved-goal {𝓁}
@@ -129,3 +134,125 @@ expected-with_value-loop-field-preserved known =
         ]
       | inr way ↦ grind (with_lists, append_assoc)
     ]
+
+-- ---- Entries in two parts
+
+starts_anew : (entries : List Entry) (at : ℕ) (entry : Entry)
+    → get_elem? entries at ≡ some entry
+    → entry.version_of ≡ none
+    → StartsAnew (drop at entries)
+starts_anew [] at entry there own = absurd (grind only there)
+starts_anew (first ∷ rest) zero entry there own =
+    let same : first ≡ entry = grind only there in ap (λ it. it.version_of) same ∙ own
+starts_anew (first ∷ rest) (suc at) entry there own = starts_anew rest at entry there own
+
+ends_there : (entries : List Entry) (at : ℕ) → length entries ≤ at → StartsAnew (drop at entries)
+ends_there [] zero behind = tt
+ends_there [] (suc at) behind = tt
+ends_there (first ∷ rest) zero behind = absurd omega
+ends_there (first ∷ rest) (suc at) behind = ends_there rest at omega
+
+one_more_version : (index : ℕ) (entries : List Entry) (count : ℕ) (entry : Entry)
+    → AreVersions index (take count entries)
+    → get_elem? entries count ≡ some entry
+    → entry.version_of ≡ some index
+    → AreVersions index (take (suc count) entries)
+one_more_version index [] count entry all there own = absurd (grind only there)
+one_more_version index (first ∷ rest) zero entry all there own =
+    let same : first ≡ entry = grind only there in (ap (λ it. it.version_of) same ∙ own, tt)
+one_more_version index (first ∷ rest) (suc count) entry (this, all) there own =
+    (this, one_more_version index rest count entry all there own)
+
+pub expected-version_count-returns-in-None {𝓁} : expected-version_count-returns-in-None-goal {𝓁}
+expected-version_count-returns-in-None known count found =
+    let entries = known.args.entries.now in
+    let same : known.loop-count.count ≡ count = grind only found in
+    let (fits, all) = known.loop-count.invariant in
+    subst (λ it. (it ≤ length entries) × AreVersions known.args.index (take it entries) × StartsAnew (drop it entries)) same
+      (fits, all, starts_anew entries known.loop-count.count known.element-entries.value known.element-entries.is known.in-None.is)
+
+pub expected-version_count-loop-count-preserved {𝓁} : expected-version_count-loop-count-preserved-goal {𝓁}
+expected-version_count-loop-count-preserved known =
+    let entries = known.args.entries.now in
+    let own : known.element-entries.value.version_of ≡ some known.args.index = grind in
+    let next = one_more_version known.args.index entries known.loop-count.count known.element-entries.value
+        known.loop-count.invariant.1 known.element-entries.is own in
+    grind next
+
+pub expected-split-returns {𝓁} : expected-split-returns-goal {𝓁}
+expected-split-returns known parts found =
+    let entries = known.args.entries in
+    let at = known.args.at in
+    let same : (known.borrow-split_off.new, known.split_off-rest.result) ≡ parts = grind only found in
+    let anew : StartsAnew (drop at entries) =
+      elim known.not-then-at-len.branch [
+        | inl way ↦ ends_there entries at (grind only (way.if-at-len-else-at-len.is, known.len-else-at-len.ensures.value))
+        | inr way ↦ starts_anew entries at way.element-value.value (grind with_elements) grind
+      ] in
+    subst (λ it. (entries ≡ it.0 ++ it.1) × (length it.0 ≡ at) × StartsAnew it.1) same
+      (sym (take-append-drop at entries)
+          ∙ (λ i. sym known.split_off-rest.ensures.front i ++ sym known.split_off-rest.ensures.rest i),
+        known.split_off-rest.ensures.keeps,
+        subst StartsAnew (sym known.split_off-rest.ensures.rest) anew)
+
+pub expected-set_group_name-returns {𝓁} : expected-set_group_name-returns-goal {𝓁}
+expected-set_group_name-returns known =
+    let there : get_elem? known.args.groups.old known.args.index ≡ some known.element-value.value = grind with_elements in
+    let written : known.args.groups.new
+          ≡ set known.args.groups.old known.args.index (renamed (some known.args.name) known.element-value.value) =
+      grind with_elements in
+    written ∙ changed_place known.args.index (renamed (some known.args.name)) known.args.groups.old known.element-value.value there
+
+pub expected-with_group-returns {𝓁} : expected-with_group-returns-goal {𝓁}
+expected-with_group-returns known after found =
+    let before = known.args.before in
+    let at = known.args.at in
+    let new : Group = record { parent = some known.args.parent; name = some known.args.name } in
+    let front = known.borrow-split_off.new in
+    let rest = known.split_off-rest.result in
+    let count : length front ≡ at = known.split_off-rest.ensures.keeps in
+    let is_rest : known.in_ok-rest.field-0 ≡ map (below_new at) rest = known.below_new-rest.ensures.value _ known.in_ok-rest.is in
+    let is_entries : known.in_ok-entries.field-0 ≡ map (in_new at) before.entries =
+      known.in_new-entries.ensures.value _ known.in_ok-entries.is in
+    let whole : before.groups ≡ front ++ rest =
+      sym (take-append-drop at before.groups)
+      ∙ (λ i. sym known.split_off-rest.ensures.front i ++ sym known.split_off-rest.ensures.rest i) in
+    let grown : known.borrow-append-2.new ≡ front ++ new ∷ map (below_new at) rest =
+      known.append.ensures.elements ∙ (λ i. known.push.ensures.value i ++ is_rest i) ∙ append_assoc front [ new ] (map (below_new at) rest) in
+    subst (IsGroupAdded known.args.parent known.args.name before) (grind only found)
+      (refl, (front, rest, whole, grown ∙ ap (λ it. front ++ new ∷ map (below_new it) rest) (sym count),
+        is_entries ∙ ap (λ it. map (in_new it) before.entries) (sym count)))
+
+first_there : {A : Type 0} (items : List A) (first : A) → get_elem? items 0 ≡ some first → items ≡ first ∷ drop 1 items
+first_there [] first there = absurd (grind only there)
+first_there (it ∷ rest) first there = ap (λ one. one ∷ rest) (grind only there)
+
+pub expected-parted-returns {𝓁} : expected-parted-returns-goal {𝓁}
+expected-parted-returns known parts found =
+    let entries = known.args.entries in
+    let index = known.args.index in
+    let front = known.borrow-split_off.new in
+    let behind = known.split_off-behind.result in
+    let it = known.remove-it.result in
+    let count = known.in_ok-count.field-0 in
+    let versions = known.borrow-split_off-2.new in
+    let rest = known.split_off-rest.result in
+    let is_first : get_elem? behind 0 ≡ some it = grind with_elements in
+    let is_removed : known.borrow-remove.new ≡ drop 1 behind = grind with_elements in
+    let is_read : known.deref.result.now ≡ known.borrow-remove.new = grind with_elements in
+    let (_, all, anew) = known.version_count-count.ensures.value count known.in_ok-count.is in
+    let later : drop 1 behind ≡ versions ++ rest =
+      sym is_removed ∙ sym (take-append-drop count known.borrow-remove.new)
+      ∙ (λ i. sym known.split_off-rest.ensures.front i ++ sym known.split_off-rest.ensures.rest i) in
+    let whole : entries ≡ front ++ it ∷ (versions ++ rest) =
+      sym (take-append-drop index entries)
+      ∙ (λ i. sym known.split_off-behind.ensures.front i ++ sym known.split_off-behind.ensures.rest i)
+      ∙ ap (λ list. front ++ list) (first_there behind it is_first ∙ ap (λ list. it ∷ list) later) in
+    let is_front : take count known.deref.result.now ≡ versions =
+      ap (take count) is_read ∙ sym known.split_off-rest.ensures.front in
+    let is_rest : drop count known.deref.result.now ≡ rest =
+      ap (drop count) is_read ∙ sym known.split_off-rest.ensures.rest in
+    let same : (front, it, versions, rest) ≡ parts = grind only found in
+    subst (λ parts. IsAt index entries parts.0 parts.1 parts.2 parts.3) same
+      (whole, known.split_off-behind.ensures.keeps, grind,
+        subst (AreVersions index) is_front all, subst StartsAnew is_rest anew)

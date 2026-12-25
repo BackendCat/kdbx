@@ -1,7 +1,7 @@
 -- What a view is after an edit, told by the view before it. A reader has to trust this file too.
 
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌≤◌
-from Rattle.kdbx.specs use IsVault, same
+from Rattle.kdbx.specs use same
 from Rattle.kdbx.specs.Changes use IsChangeOf, is_element
 from Rattle.kdbx.specs.Document use IsDocument, IsViewOf
 from Rattle.kdbx.specs.Reading use change, renamed
@@ -89,3 +89,123 @@ abbrev pub kept : HistoryLimits → (binaries : List (List ℕ)) → List Entry 
 kept limits binaries [] = []
 kept limits binaries (oldest ∷ later) =
     cond (fits limits binaries (oldest ∷ later)) (oldest ∷ later) (kept limits binaries later)
+
+-- ---- The view before an edit, and the view after it
+
+abbrev pub AreOthersSame : Vault → Vault → Type 0
+AreOthersSame before after = (after.groups ≡ before.groups) × (after.binaries ≡ before.binaries)
+
+-- The entry at this index is `it`, with these earlier versions behind it. `rest` is what follows them.
+abbrev pub IsAt : (index : ℕ) → List Entry → (front : List Entry) (it : Entry) (versions rest : List Entry) → Type 0
+IsAt index entries front it versions rest =
+    (entries ≡ front ++ it ∷ (versions ++ rest))
+    × (length front ≡ index)
+    × (it.version_of ≡ none)
+    × AreVersions index versions
+    × StartsAnew rest
+
+-- The entry has the new values. As it was before, it is the last of its earlier versions, of which only those are left that
+-- the limits allow.
+abbrev pub AreFieldsSet : (index : ℕ) → (new : List EntryField) → HistoryLimits → (before after : Vault) → Type 0
+AreFieldsSet index new limits before after =
+    AreOthersSame before after
+    × ((front versions rest left : List Entry) × ((it : Entry)
+        × IsAt index before.entries front it versions rest
+        × (left ≡ kept limits (map (λ binary. binary.now) before.binaries) (versions ++ [ version_of index it ]))
+        × (after.entries
+          ≡ front ++ record it { fields = with_values new it.fields }
+              ∷ (left ++ all_moved (length versions) (length left) rest))))
+
+abbrev pub IsAdded : (group : ℕ) → (fields : List EntryField) → (before after : Vault) → Type 0
+IsAdded group fields before after =
+    AreOthersSame before after
+    × ((front rest : List Entry)
+        × (before.entries ≡ front ++ rest)
+        × StartsAnew rest
+        × (after.entries
+          ≡ front ++ record { group = group; version_of = none; fields = fields; attachments = [] } ∷ all_moved 0 1 rest))
+
+-- An entry in another group, and an earlier version of the entry at `index`, which is there too.
+abbrev pub filed : (group index : ℕ) → Entry → Entry
+filed group index it = record it { group = group; version_of = of it.version_of }
+  where
+    of : Option ℕ → Option ℕ
+    of none = none
+    of (some _) = some index
+
+-- The entry and its versions are taken out, and put in between two other entries.
+abbrev pub IsFiled : (index group : ℕ) → (before after : Vault) → Type 0
+IsFiled index group before after =
+    AreOthersSame before after
+    × ((front versions rest first last : List Entry) × ((it : Entry)
+        × IsAt index before.entries front it versions rest
+        × (front ++ all_moved (suc (length versions)) 0 rest ≡ first ++ last)
+        × StartsAnew last
+        × (after.entries
+          ≡ first ++ (map (filed group (length first)) (it ∷ versions) ++ all_moved 0 (suc (length versions)) last))))
+
+abbrev pub IsRenamed : (index : ℕ) → (name : List ℕ) → (before after : Vault) → Type 0
+IsRenamed index name before after =
+    (after.groups ≡ change index (renamed (some name)) before.groups)
+    × (after.entries ≡ before.entries)
+    × (after.binaries ≡ before.binaries)
+
+-- The index of a group, after one was added in front of the group at `new`.
+abbrev pub behind_new : (new : ℕ) → ℕ → ℕ
+behind_new new index = cond (ltb index new) index (suc index)
+
+abbrev pub below_new : (new : ℕ) → Group → Group
+below_new new it = record it { parent = of it.parent }
+  where
+    of : Option ℕ → Option ℕ
+    of none = none
+    of (some index) = some (behind_new new index)
+
+abbrev pub in_new : (new : ℕ) → Entry → Entry
+in_new new it = record it { group = behind_new new it.group }
+
+abbrev pub IsGroupAdded : (parent : ℕ) → (name : List ℕ) → (before after : Vault) → Type 0
+IsGroupAdded parent name before after =
+    (after.binaries ≡ before.binaries)
+    × ((front rest : List Group)
+        × (before.groups ≡ front ++ rest)
+        × (after.groups ≡ front ++ record { parent = some parent; name = some name } ∷ map (below_new (length front)) rest)
+        × (after.entries ≡ map (in_new (length front)) before.entries))
+
+-- ---- The document before an edit, and the document after it
+
+-- The views are as `Is` says, and the document is the one before with some stretches replaced.
+abbrev pub IsEdit : (may_drop : Bool) (Is : Vault → Vault → Type 0) → (before after : Document) → Type 0
+IsEdit may_drop Is document edited =
+    IsChangeOf may_drop document edited
+    × ((before after : Vault) × IsViewOf document before × IsViewOf edited after × Is before after)
+
+-- One whole entry stands elsewhere. All pieces are the same.
+abbrev pub IsMoveOf : (before after : Document) → Type 0
+IsMoveOf before after =
+    (after.fields ≡ before.fields)
+    × (after.mark.now ≡ before.mark.now)
+    × ((first passed last entry : List Piece)
+        × (is_element ENTRY entry ≡ true)
+        × ((IsDocument before.text (first ++ entry ++ passed ++ last) × (after.text ≡ written_all (first ++ passed ++ entry ++ last)))
+          ⊎ (IsDocument before.text (first ++ passed ++ entry ++ last)
+            × (after.text ≡ written_all (first ++ entry ++ passed ++ last)))))
+
+-- A time in the entry may change before it moves.
+abbrev pub IsMoved : (index group : ℕ) → (before after : Document) → Type 0
+IsMoved index group document moved_document =
+    (timed : Document)
+    × IsChangeOf false document timed
+    × IsMoveOf timed moved_document
+    × ((before after : Vault) × IsViewOf document before × IsViewOf moved_document after × IsFiled index group before after)
+
+abbrev pub IsSameView : (before after : Vault) → Type 0
+IsSameView before after = after ≡ before
+
+-- The entry moves into a group of the document. If there was no recycle bin, the document got one first, which is that group.
+abbrev pub IsRecycled : (index : ℕ) (name : List ℕ) → (before after : Document) → Type 0
+IsRecycled index name document recycled =
+    (ready : Document) × ((bin : ℕ)
+      × ((ready ≡ document)
+        ⊎ ((grown : Document) × IsEdit false (IsGroupAdded 0 name) document grown × IsEdit false IsSameView grown ready))
+      × IsMoved index bin ready recycled)
