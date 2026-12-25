@@ -221,6 +221,27 @@ def known_names_elsewhere():
         edited(f"known names elsewhere: {name}", payload, one, by_keepassxc=False, minor=0)
 
 
+def groups_first():
+    """The layout of files by KeeWeb, made up by hand: groups stand before entries, and what is not set is an empty element."""
+    def entry(number, title, versions=""):
+        return (f"<Entry><UUID>{identity(number)}</UUID><IconID>0</IconID><ForegroundColor/><BackgroundColor/><OverrideURL/><Tags/>{times(number)}"
+                f"{string('Title', title)}{string('Password', 'p')}<AutoType><Enabled>True</Enabled><DataTransferObfuscation>0</DataTransferObfuscation></AutoType>"
+                f"<History>{versions}</History></Entry>")
+    def group(number, name, inside):
+        return (f"<Group><UUID>{identity(number)}</UUID><Name>{name}</Name><Notes/><IconID>49</IconID>{times(number)}<IsExpanded>True</IsExpanded>"
+                f"<DefaultAutoTypeSequence/><EnableAutoType>null</EnableAutoType><EnableSearching>null</EnableSearching>"
+                f"<LastTopVisibleEntry>{identity(0)}</LastTopVisibleEntry>{inside}</Group>")
+    inside = group(20, "Inner", group(21, "Deep", "") + entry(1, "one", entry(1, "old").replace("<History></History>", "")))
+    whole = document(group(10, "Outer", inside + group(30, "Bin", "") + entry(2, "two")))
+    settings = f"<DatabaseName/><Color/><RecycleBinEnabled>True</RecycleBinEnabled><RecycleBinUUID>{identity(30)}</RecycleBinUUID><EntryTemplatesGroup/>"
+    payload = content(whole.replace(b"</Meta>", settings.encode() + b"</Meta>"), [])
+    change = [("Title", "new", False), ("URL", "u", False)]
+    for name, one in [("set", ("set", 0, change)), ("add", ("add", 1, change)), ("add to an empty group", ("add", 2, change)),
+                      ("move out", ("move", 0, 0)), ("move in", ("move", 2, 2)), ("recycle", ("recycle", 0)), ("rename", ("rename", 1, "x")),
+                      ("group", ("group", 0, "x"))]:
+        edited(f"groups before entries: {name}", payload, one)
+
+
 def limits_of_keepassxc():
     """KeePassXC edits the same file, and has to keep the same earlier versions."""
     if not shutil.which("keepassxc-cli"):
@@ -316,6 +337,7 @@ namespaces()
 two_fields_of_one_name()
 bare_elements()
 known_names_elsewhere()
+groups_first()
 limits_of_keepassxc()
 settings()
 random_edits()
