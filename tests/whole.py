@@ -1,7 +1,7 @@
 """Changes files with the program, and compares each as a whole with the old one: the tree, the header, the attachments and
 what has to be random.
 
-Usage: whole.py
+Usage: whole.py. With `keepassxc-cli` also files that KeePassXC wrote, and copies that it merges.
 """
 
 import base64
@@ -9,7 +9,7 @@ import shutil
 import time
 
 import tracing
-from checking import BUILT, WORK, check, opened, report, run, skip
+from checking import BUILT, WORK, check, opened, report, run, saved_by_keepassxc, skip
 from headers import kept_parts, random_parts
 from model import Model, difference, text_of
 from sealing import AES256, ARGON2D, ARGON2ID, CHACHA20, Stream, aes_items, argon2_items, content, seal
@@ -121,8 +121,68 @@ def after_an_error():
     is_fresh("the next save", FILE, seen)
 
 
-if not shutil.which("keepassxc-cli"):
-    skip("KeePassXC opens what is changed", "keepassxc-cli is not here")
+def keepassxc(*arguments, typed=b""):
+    status, _, error = saved_by_keepassxc(*arguments, typed=b"pass\n" + typed)
+    if status:
+        raise RuntimeError(f"{arguments}: {error}")
+
+
+def written_by_keepassxc():
+    """A file as KeePassXC writes it, with an earlier version of its making, custom data and attachments, is changed here."""
+    attached = WORK / "attached.bin"
+    attached.write_bytes(bytes(range(256)) * 5000)
+    fresh_folder(seal(content(complete(Stream(b"i" * 64)), [b"attached"])))
+    keepassxc("edit", "-p", FILE, "Bank", typed=b"by KeePassXC\n")
+    keepassxc("attachment-import", FILE, "Bank", "large.bin", attached)
+    keepassxc("add", "-u", "me", "-p", FILE, "Работа/Of KeePassXC", typed=b"another\n")
+    # KeePassXC leaves out what it does not know, so this tells who wrote the file.
+    check("the file is KeePassXC's", Model(FILE).tree.find(".//Unknown"), None)
+    check("it has custom data", len(list(Model(FILE).tree.iter("CustomData"))) > 1, True)
+
+    def index(title):
+        return [it.findtext("String[Key='Title']/Value") for it in Model(FILE).entries()].index(title)
+
+    seen = [{drawn} for drawn in draws(FILE)]
+    changed("KeePassXC's file, edit", seen, ["edit", "--title", "B", "--password", FILE, "Bank"], b"pass\nnew one\n",
+            "set", index("Bank"), [("Title", "B", False), ("Password", "new one", True)])
+    changed("KeePassXC's file, remove", seen, ["remove", FILE, "Работа/Of KeePassXC"], b"pass\n", "recycle", index("Of KeePassXC"))
+    changed("KeePassXC's file, add", seen, ["add", FILE, "One more"], b"pass\nsecret\n", "add", 0,
+            [("Title", "One more", False), ("Password", "secret", True), ("UserName", "", False), ("URL", "", False), ("Notes", "", False)])
+    brought_out = WORK / "brought-out.bin"
+    keepassxc("attachment-export", FILE, "B", "large.bin", brought_out)
+    check("KeePassXC brings the attachment out", brought_out.read_bytes() == attached.read_bytes(), True)
+    lines = run(PROGRAM, "show", "--reveal", "--history", FILE, "B", typed=b"pass\n")[1].splitlines()
+    check("all passwords of the entry", [line for line in lines if "Password" in line],
+          ["  Password: new one", "  Password: password Bank", "  Password: by KeePassXC", "  Password: by KeePassXC"])
+
+
+def merged():
+    """A change, an addition and a removal win over an older copy, on whose side another entry was changed by KeePassXC. It makes
+    no difference which of the two is merged into the other one."""
+    for into_the_older in (True, False):
+        fresh_folder(seal(content(complete(Stream(b"i" * 64)), [b"attached"])))
+        older = FOLDER / "older.kdbx"
+        older.write_bytes(FILE.read_bytes())
+        for arguments, typed in [(["edit", "--password", FILE, "Bank"], b"mine\n"), (["add", FILE, "One more"], b"new\n"),
+                                 (["remove", FILE, "Работа/Server"], b"")]:
+            check(f"before the merge: {arguments[0]}", run(PROGRAM, *arguments, typed=b"pass\n" + typed)[0], 0)
+        keepassxc("edit", "-p", older, "Почта", typed=b"theirs\n")
+        both = [older, FILE] if into_the_older else [FILE, older]
+        keepassxc("merge", "--same-credentials", *both)
+        name = f"merged into the {'older' if into_the_older else 'newer'} one"
+        listed = run(PROGRAM, "list", both[0], typed=b"pass\n")[1].splitlines()
+        check(f"{name}: each entry once, in its place", sorted(line[3:] for line in listed),
+              sorted(["Почта", "Bank", "One more", "Работа/Deep/Deep one", "Recycle Bin/Old one", "Recycle Bin/Server"]))
+        for entry, password in [("Bank", "mine"), ("One more", "new"), ("Почта", "theirs")]:
+            lines = run(PROGRAM, "show", "--reveal", both[0], entry, typed=b"pass\n")[1].splitlines()
+            check(f"{name}: the password of {entry}", [line for line in lines if line.startswith("  Password")], [f"  Password: {password}"])
+
+
 every_kind()
 after_an_error()
+if shutil.which("keepassxc-cli"):
+    written_by_keepassxc()
+    merged()
+else:
+    skip("files of KeePassXC and its merges", "keepassxc-cli is not here")
 report("whole files")

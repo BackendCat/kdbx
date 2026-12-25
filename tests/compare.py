@@ -17,7 +17,7 @@ from pathlib import Path
 import sealing
 from checking import BUILT, WORK, check, dump, is_read, is_refused, report, run, saved_by_keepassxc, skip
 from pykeepass import PyKeePass
-from sealing import AES256, ARGON2D, ARGON2ID, CHACHA20, TWOFISH, aes_items, argon2_items, content, seal
+from sealing import AES256, ARGON2D, ARGON2ID, CHACHA20, TWOFISH, Stream, aes_items, argon2_items, content, seal
 from trees import document, everything, string
 
 FOLDER = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
@@ -217,6 +217,53 @@ def by_keepass_rs():
 
 # ---- What has to be refused
 
+def most_pieces():
+    """A document takes far more memory than its length, by the number of its pieces. The limit is exact, and a large vault of
+    one person is within it."""
+    limit = 1 << 24
+    title = string("Title", "t")
+    around = document(f"<Group><Name>g</Name><Entry>{title}</Entry></Group>")
+    front, back = around[:-len(b"</Group></Root></KeePassFile>")], b"</Group></Root></KeePassFile>"
+    # Each `<` begins a piece, and so does each text. An attribute counts as four, and here is none: that of the XML
+    # declaration is a part of its one piece.
+    of_around = around.count(b"<") + len(re.findall(rb">[^<]", around))
+    path = WORK / "pieces.kdbx"
+    program = BUILT / "kdbx_cli"
+    for name, piece, weight in [("comments", b"<!---->", 1), ("attributes", b'<a b=""/>', 5)]:
+        many, others = divmod(limit - of_around, weight)
+        payload = content(front + piece * many + b"<!---->" * others + back)
+        path.write_bytes(seal(payload, items=aes_items(rounds=1)))
+        check(f"as many as allowed: {name}", run(program, "list", path, typed=b"pass\n"), (0, "1  t\n", ""))
+        refused(f"one more: {name}", seal(content(front + piece * many + b"<!---->" * (others + 1) + back), items=aes_items(rounds=1)), "too-costly-pieces")
+    refused("a tag with too many attributes", seal(small("<a" + ' b=""' * 1001 + "/>")), "damaged-document")
+    check("a tag with many attributes", in_usual(small("<a" + ' b=""' * 1000 + "/>")), 0)
+
+    stream = Stream(b"i" * 64)
+    leaves = lambda names, value: "".join(f"\n\t\t\t\t\t<{name}>{value}</{name}>" for name in names)
+    times_of_one = leaves(["CreationTime", "LastModificationTime", "LastAccessTime", "ExpiryTime", "Expires", "UsageCount", "LocationChanged"], "WJGh3A4AAAA=")
+    text = lambda name, value: f"\n\t\t\t\t<String>\n\t\t\t\t\t<Key>{name}</Key>\n\t\t\t\t\t{value}\n\t\t\t\t</String>"
+    plain = "".join(text(name, "<Value>somebody@example.org</Value>") for name in ["Notes", "Title", "URL", "UserName"])
+
+    def version(history):
+        password = text("Password", f'<Value Protected="True">{stream.protect(b"0123456789abcdef")}</Value>')
+        return (f"\n\t\t\t<Entry>{leaves(['UUID', 'IconID', 'ForegroundColor', 'BackgroundColor', 'OverrideURL', 'Tags'], 'a')}"
+                f"\n\t\t\t\t<Times>{times_of_one}\n\t\t\t\t</Times>{plain}{password}\n\t\t\t\t<AutoType>"
+                f"{leaves(['Enabled', 'DataTransferObfuscation', 'DefaultSequence'], '0')}\n\t\t\t\t</AutoType>{history()}\n\t\t\t</Entry>")
+
+    earlier = lambda: "<History>" + "".join(version(str) for _ in range(3)) + "\n\t\t\t\t</History>"
+    large = "".join(version(earlier) for _ in range(20_000))
+    path.write_bytes(seal(content(document(f"<Group><Name>g</Name>{large}</Group>")), items=aes_items(rounds=1)))
+    status, output, _ = run(program, "list", path, typed=b"pass\n")
+    check("20,000 entries with three earlier versions each", (status, output.count("\n")), (0, 20_000))
+    path.unlink()
+
+
+def in_usual(payload):
+    path = WORK / "usual.kdbx"
+    path.write_bytes(seal(payload, items=aes_items(rounds=1)))
+    return dump(path)[0]
+
+
 def wrong_files():
     good = small(string("Title", "t"))
     refused("wrong password", seal(good), "wrong-key", b"Pass")
@@ -322,6 +369,7 @@ own_files()
 key_files()
 by_keepassxc()
 by_keepass_rs()
+most_pieces()
 wrong_files()
 damaged_files()
 odd_contents()
