@@ -1,0 +1,129 @@
+//! In which element a piece of a document stands, told by the pieces before it.
+
+ghost { from Rattle.kdbx.specs.Steps use inside, innermost, passed, place_behind, started };
+
+use super::places::{ENTRY, FIELD, FILE, GROUP, HISTORY, META, ROOT, TIMES, same};
+use xml::Piece;
+
+/// An element that an edit is about. The numbers are indices of the view.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Within {
+    /// Around the outermost element.
+    Top,
+    File,
+    Meta,
+    Root,
+    Group(usize),
+    Entry(usize),
+    /// A field of this entry, and so on.
+    Field(usize),
+    Times(usize),
+    History(usize),
+    Other,
+}
+
+#[derive(Drop)]
+pub struct Standing {
+    /// The open elements, the innermost last.
+    pub around: Vec<Within>,
+    /// How many of them started so far.
+    pub groups: usize,
+    pub entries: usize,
+}
+
+impl Standing {
+    pub fn new() -> Standing
+        ensures { result ≡ record { around = []; groups = 0; entries = 0 } }
+    {
+        Standing { around: Vec::new(), groups: 0, entries: 0 }
+    }
+
+    pub fn innermost(&self) -> Within
+        ensures { result ≡ innermost self.now.around }
+    {
+        if self.around.is_empty() { Within::Top } else { self.around[self.around.len() - 1] }
+    }
+
+    /// Goes past a piece. `None` if there are too many groups or entries to count.
+    pub fn pass(&mut self, piece: &Piece<'_>) -> Option<()>
+        ensures { result ≡ Some tt → self.new ≡ passed self.old piece.now }
+    {
+        match piece {
+            Piece::Open(tag) => self.start(tag.name, true),
+            Piece::Empty(tag) => self.start(tag.name, false),
+            Piece::Close(_, _) => {
+                self.around.pop();
+                Some(())
+            }
+            _ => Some(()),
+        }
+    }
+
+    fn start(&mut self, name: &[u8], stays: bool) -> Option<()>
+        ensures { result ≡ Some tt → self.new ≡ started self.old name.now stays }
+    {
+        let new = inside(self.innermost(), name, self.groups, self.entries);
+        match new {
+            Within::Group(_) => self.groups = self.groups.checked_add(1)?,
+            Within::Entry(_) => self.entries = self.entries.checked_add(1)?,
+            _ => {}
+        }
+        if stays {
+            self.around.push(new);
+        }
+        Some(())
+    }
+}
+
+/// Whether the piece behind these stands directly in this element.
+pub fn stands_in(front: &[Piece<'_>], within: Within) -> bool
+    ensures { result ≡ true → place_behind front.now ≡ within }
+{
+    match place_behind(front) {
+        Some(place) => place == within,
+        None => false,
+    }
+}
+
+/// Where the piece behind these stands.
+fn place_behind(pieces: &[Piece<'_>]) -> Option<Within>
+    ensures { (place : _) → result ≡ Some place → place ≡ place_behind pieces.now }
+{
+    let mut standing = Standing::new();
+    for piece in pieces {
+        standing.pass(piece)?;
+    }
+    Some(standing.innermost())
+}
+
+fn inside(around: Within, name: &[u8], groups: usize, entries: usize) -> Within
+    ensures { result ≡ inside around name.now groups entries }
+{
+    match around {
+        Within::Top => if same(name, &FILE) { Within::File } else { Within::Other },
+        Within::File => {
+            if same(name, &META) {
+                return Within::Meta;
+            }
+            if same(name, &ROOT) { Within::Root } else { Within::Other }
+        }
+        Within::Root => if same(name, &GROUP) { Within::Group(groups) } else { Within::Other },
+        Within::Group(_) => {
+            if same(name, &GROUP) {
+                return Within::Group(groups);
+            }
+            if same(name, &ENTRY) { Within::Entry(entries) } else { Within::Other }
+        }
+        Within::Entry(entry) => {
+            if same(name, &FIELD) {
+                return Within::Field(entry);
+            }
+            if same(name, &TIMES) {
+                return Within::Times(entry);
+            }
+            if same(name, &HISTORY) { Within::History(entry) } else { Within::Other }
+        }
+        Within::History(_) => if same(name, &ENTRY) { Within::Entry(entries) } else { Within::Other },
+        _ => Within::Other,
+    }
+}

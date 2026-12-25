@@ -1,8 +1,9 @@
 //! Changes to a document: stretches of its pieces are replaced, and all others stay.
 
-ghost { from Rattle.kdbx.specs.Changes use AreAllowed, IsAllowed, inside_groups, is_editable, is_element, is_of_versions, is_whole, names_around, replaced };
+ghost { from Rattle.kdbx.specs.Changes use AreAllowed, IsAllowed, inside_groups, is_editable, is_of_versions, names_around, replaced };
 ghost { from std.List use map };
 
+use super::steps::is_element;
 use super::places::{
     BIN, BIN_CHANGED, ENTRY, FIELD, FILE, GROUP, HISTORY, META, MODIFIED, MOVED, NAME, ROOT, TIMES, VALUE, same,
 };
@@ -147,35 +148,4 @@ fn inside_groups<'p, 'a>(path: &'p [&'a [u8]]) -> &'p [&'a [u8]]
         rest = inside;
     }
     rest
-}
-
-/// Whether these pieces are one element of this name, from its start tag to its own end tag.
-pub fn is_element(pieces: &[Piece<'_>], name: &[u8]) -> bool
-    ensures { result ≡ is_element name.now pieces.now }
-{
-    let Some((Piece::Open(tag), inside)) = pieces.split_first() else { return false };
-    same(tag.name, name) && is_whole(inside)
-}
-
-/// Whether the last of these pieces, and none before it, ends an element that started before them.
-fn is_whole(pieces: &[Piece<'_>]) -> bool
-    ensures { result ≡ is_whole 1 pieces.now }
-{
-    // How many elements inside of that one are open.
-    let mut depth = 0_usize;
-    let mut rest = pieces;
-    while let Some((first, after)) = rest.split_first() {
-        rest = after;
-        match first {
-            Piece::Open(_) => depth += 1,
-            Piece::Close(_, _) => {
-                if depth == 0 {
-                    return after.is_empty();
-                }
-                depth -= 1;
-            }
-            _ => {}
-        }
-    }
-    false
 }

@@ -20,6 +20,8 @@ mod expected;
 mod namespaces;
 mod outline;
 mod places;
+mod standing;
+mod steps;
 mod vault;
 mod writing;
 

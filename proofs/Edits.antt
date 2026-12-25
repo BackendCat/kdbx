@@ -9,15 +9,16 @@ from Rattle.kdbx.crate.proofs.Writing use written_join
 from Rattle.kdbx.crate.needs use
     changes-changed-loop-change-preserved-goal, changes-is_allowed-returns-goal,
     changes-is_allowed-returns-then-is_element-goal, changes-path_to-loop-piece-preserved-goal,
-    edits-impl-Document-a-with_moved-returns-goal,
+    edits-impl-Document-a-with_exchanged-returns-goal,
     edits-swapped-returns-goal, expected-parted-returns-goal,
     expected-set_group_name-returns-goal, expected-size_of-returns-goal, expected-split-returns-goal,
     expected-version_count-loop-count-preserved-goal, expected-version_count-returns-in-None-goal,
     expected-with_group-returns-goal, expected-with_value-loop-field-preserved-goal
-from Rattle.kdbx.specs.Changes use AreAllowed, MayBecome, is_editable, is_element, is_of_versions, names_around, replaced
+from Rattle.kdbx.specs.Changes use AreAllowed, MayBecome, is_editable, is_of_versions, names_around, replaced
 from Rattle.kdbx.specs.Document use IsDocument
 from Rattle.kdbx.specs.Edits use AreVersions, IsAt, IsGroupAdded, IsMoveOf, StartsAnew, below_new, in_new
 from Rattle.kdbx.specs.Reading use renamed
+from Rattle.kdbx.specs.Steps use is_element
 from Rattle.kdbx.types use document-Document as Document, places-ENTRY as ENTRY, vault-Entry as Entry, vault-Group as Group
 from Rattle.xml.specs use open_after, written, written_all
 from Rattle.xml.types use pieces-Piece as Piece
@@ -337,8 +338,8 @@ edits-swapped-returns known =
     ∙ ap (λ it. written_all front ++ it) (sym (written_join other (one ++ last)))
     ∙ sym (written_join front (other ++ (one ++ last)))
 
-pub edits-impl-Document-a-with_moved-returns {𝓁} : edits-impl-Document-a-with_moved-returns-goal {𝓁}
-edits-impl-Document-a-with_moved-returns known moved found =
+pub edits-impl-Document-a-with_exchanged-returns {𝓁} : edits-impl-Document-a-with_exchanged-returns-goal {𝓁}
+edits-impl-Document-a-with_exchanged-returns known moved found =
     let document = known.args.self.now in
     let pieces = known.in_ok-pieces.field-0 in
     let start = known.args.start in

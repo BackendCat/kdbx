@@ -2,19 +2,20 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.kdbx.crate.given use
-    changes-changed-given, changes-inside_groups-given, changes-is_whole-given, changes-path_to-given, edits-add-given, expected-all_filed-given, expected-all_moved-given, expected-are_within-given, expected-kept-given,
+    changes-changed-given, changes-inside_groups-given, changes-path_to-given, edits-add-given, expected-all_filed-given, expected-all_moved-given, expected-are_within-given, expected-kept-given,
     expected-below_new-given, expected-copied-given, expected-in_new-given, expected-version_count-given,
     expected-with_value-given, expected-with_values-given, expected-without_entry-given,
     document-are_alike-given, document-with_key-given, document-with_values-given,
     events-attribute-given, events-is_blank-given, events-read_events-given, vault-binaries-given, vault-pair-given,
-    vault-read_document-given, vault-skip-given, writing-entry-given, writing-escaped-given
+    standing-place_behind-given, steps-is_whole-given, steps-marked-given, vault-read_document-given, vault-skip-given, writing-entry-given, writing-escaped-given
 from Rattle.kdbx.specs use Each, IsBinary, IsBlank, Nodes, Reads, Selects, binary_values, elements, flat, held, leaves
-from Rattle.kdbx.specs.Changes use AreAllowed, inside_groups, is_whole, names_around, replaced
+from Rattle.kdbx.specs.Changes use AreAllowed, inside_groups, names_around, replaced
 from Rattle.kdbx.specs.Elements use escaped, fields_pieces, leaf, times_pieces
 from Rattle.kdbx.specs.Document use IsInProtected, is_text, rekeyed
 from Rattle.kdbx.specs.Edits use
     AreVersions, all_moved, attachments_size, below_new, fields_size, filed, in_new, is_within, kept, less, total_size, with_value, with_values
 from Rattle.kdbx.specs.Reading use Closes, Completes, IsSound
+from Rattle.kdbx.specs.Steps use is_whole, standing_behind, without_mark
 from Rattle.kdbx.types use
     events-Event as Event, events-Leaf as Leaf, places-KEY as KEY, places-Place as Place, places-VALUE as VALUE,
     vault-Entry as Entry, vault-EntryField as EntryField, vault-Group as Group
@@ -125,14 +126,6 @@ changes-changed = record {
           → AreAllowed now.may_drop now.pieces.now 0 now.changes.now);
 }
 
-abbrev pub changes-is_whole {𝓁} : changes-is_whole-given {𝓁, _}
-changes-is_whole = record {
-  loop-rest = λ now.
-      (is_whole (suc now.depth) now.rest.now ≡ is_whole 1 now.pieces.now)
-      × (now.depth + length now.rest.now ≤ length now.pieces.now);
-  loop-rest-measure = λ now. length now.rest;
-}
-
 abbrev pub expected-with_values {𝓁} : expected-with_values-given {𝓁, _}
 expected-with_values = record {
   loop-field = λ now. with_values now.field-iterator now.fields ≡ with_values now.args.new now.args.fields;
@@ -233,4 +226,24 @@ abbrev pub writing-entry {𝓁} : writing-entry-given {𝓁, _}
 writing-entry = record {
   loop-it = λ now.
       now.inside ++ written_all (fields_pieces now.it-iterator) ≡ now.inside-initial ++ written_all (fields_pieces now.fields.now);
+}
+
+abbrev pub standing-place_behind {𝓁} : standing-place_behind-given {𝓁, _}
+standing-place_behind = record {
+  loop-piece = λ now.
+      standing_behind now.standing now.piece-iterator
+      ≡ standing_behind (record { around = []; groups = 0; entries = 0 }) now.pieces.now;
+}
+
+abbrev pub steps-marked {𝓁} : steps-marked-given {𝓁, _}
+steps-marked = record {
+  loop-attribute = λ now. now.attributes ++ without_mark now.attribute-iterator ≡ without_mark now.tag.now.attributes;
+}
+
+abbrev pub steps-is_whole {𝓁} : steps-is_whole-given {𝓁, _}
+steps-is_whole = record {
+  loop-rest = λ now.
+      (is_whole (suc now.depth) now.rest.now ≡ is_whole 1 now.pieces.now)
+      × (now.depth + length now.rest.now ≤ length now.pieces.now);
+  loop-rest-measure = λ now. length now.rest;
 }

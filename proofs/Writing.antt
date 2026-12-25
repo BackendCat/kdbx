@@ -37,7 +37,7 @@ writing-element-returns known pieces inside =
 joined_3 : (a b c : List Piece) → written_all a ++ written_all b ++ written_all c ≡ written_all (a ++ b ++ c)
 joined_3 a b c = ap (λ it. it ++ written_all c) (sym (written_join a b)) ∙ sym (written_join (a ++ b) c)
 
-written_words : (text : List ℕ) → written_all (words text) ≡ text
+pub written_words : (text : List ℕ) → written_all (words text) ≡ text
 written_words [] = refl
 written_words (byte ∷ text) = append-nil (byte ∷ text)
 

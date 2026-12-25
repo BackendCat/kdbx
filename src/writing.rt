@@ -1,7 +1,7 @@
 //! The text of new elements.
 
-ghost { from Rattle.kdbx.specs.Elements use element, entry_pieces, escaped, escaped_byte, field_pieces, group_pieces, leaf, time_text, times_pieces, value_text };
-ghost { from Rattle.xml.specs use written_all };
+ghost { from Rattle.kdbx.specs.Elements use element, end, entry_pieces, escaped, escaped_byte, field_pieces, group_pieces, leaf, time_text, times_pieces, value_text };
+ghost { from Rattle.xml.specs use written, written_all };
 
 use super::places::{
     ACCESSED, CREATED, ENTRY, EXPIRES, EXPIRY, FIELD, GROUP, ICON, ID, IS_EXPANDED, KEY, MODIFIED, MOVED, NAME, TIMES,
@@ -70,6 +70,16 @@ pub fn element(name: &[u8], inside: &[u8]) -> Vec<u8>
     written.extend_from_slice(name);
     written.extend_from_slice(b">");
     written.extend_from_slice(inside);
+    written.extend_from_slice(b"</");
+    written.extend_from_slice(name);
+    written.extend_from_slice(b">");
+    written
+}
+
+pub fn end_tag(name: &[u8]) -> Vec<u8>
+    ensures { result ≡ written (end name.now) }
+{
+    let mut written = Vec::new();
     written.extend_from_slice(b"</");
     written.extend_from_slice(name);
     written.extend_from_slice(b">");

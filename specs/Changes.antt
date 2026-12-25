@@ -3,6 +3,7 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.kdbx.specs use same
 from Rattle.kdbx.specs.Document use IsDocument
+from Rattle.kdbx.specs.Steps use is_element
 from Rattle.kdbx.types use
     changes-Change as Change, document-Document as Document, places-BIN as BIN, places-BIN_CHANGED as BIN_CHANGED,
     places-ENTRY as ENTRY, places-FIELD as FIELD, places-FILE as FILE, places-GROUP as GROUP, places-HISTORY as HISTORY,
@@ -60,20 +61,6 @@ is_history _ = false
 abbrev pub is_of_versions : (path : List (List ℕ)) → Bool
 is_of_versions (file ∷ root ∷ path) = (same file FILE && same root ROOT) && is_history (inside_groups path)
 is_of_versions _ = false
-
--- `depth` elements are open before these pieces. The last piece, and none before it, ends the outermost of them.
-abbrev pub is_whole : (depth : ℕ) → List Piece → Bool
-is_whole depth [] = false
-is_whole depth (Piece.Open _ ∷ rest) = is_whole (suc depth) rest
-is_whole (suc zero) (Piece.Close _ _ ∷ []) = true
-is_whole (suc zero) (Piece.Close _ _ ∷ (_ ∷ _)) = false
-is_whole (suc (suc depth)) (Piece.Close _ _ ∷ rest) = is_whole (suc depth) rest
-is_whole zero (Piece.Close _ _ ∷ rest) = false
-is_whole depth (_ ∷ rest) = is_whole depth rest
-
-abbrev pub is_element : (name : List ℕ) → List Piece → Bool
-is_element name (Piece.Open tag ∷ inside) = same tag.name.now name && is_whole 1 inside
-is_element name _ = false
 
 -- What one piece may be replaced by, in the elements of this path. A text in an element of that kind: any text. Such an
 -- element that was empty: itself with something in it.

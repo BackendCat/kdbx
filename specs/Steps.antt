@@ -1,0 +1,172 @@
+-- What one step of an edit does to the pieces of a document: at a named place one stretch gives way to another, and all
+-- pieces before and behind it stay. A reader has to trust this file too.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
+from Rattle.kdbx.specs use IsEnd, Protected, same
+from Rattle.kdbx.specs.Document use IsDocument
+from Rattle.kdbx.specs.Elements use end, protected_mark, words
+from Rattle.kdbx.types use
+    document-Document as Document, places-ENTRY as ENTRY, places-FIELD as FIELD, places-FILE as FILE, places-GROUP as GROUP,
+    places-HISTORY as HISTORY, places-META as META, places-ROOT as ROOT, places-TIMES as TIMES, standing-Standing as Standing,
+    standing-Within as Within
+from Rattle.xml.specs use written_all
+from Rattle.xml.types use pieces-Attribute as Attribute, pieces-Piece as Piece, pieces-Tag as Tag
+from native.List use get_or, length, take
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- ---- Where a piece stands
+
+-- Which element this name starts there. `groups` and `entries` tell how many of them started before it, and these numbers
+-- are the indices that groups and entries have in a view.
+abbrev pub inside : (around : Within) (name : List ℕ) (groups entries : ℕ) → Within
+inside Within.Top name groups entries = cond (same name FILE) Within.File Within.Other
+inside Within.File name groups entries = cond (same name META) Within.Meta (cond (same name ROOT) Within.Root Within.Other)
+inside Within.Root name groups entries = cond (same name GROUP) (Within.Group groups) Within.Other
+inside (Within.Group _) name groups entries =
+    cond (same name GROUP) (Within.Group groups) (cond (same name ENTRY) (Within.Entry entries) Within.Other)
+inside (Within.Entry entry) name groups entries =
+    cond (same name FIELD) (Within.Field entry)
+      (cond (same name TIMES) (Within.Times entry) (cond (same name HISTORY) (Within.History entry) Within.Other))
+inside (Within.History _) name groups entries = cond (same name ENTRY) (Within.Entry entries) Within.Other
+inside _ name groups entries = Within.Other
+
+abbrev pub groups_with : Within → ℕ → ℕ
+groups_with (Within.Group _) groups = suc groups
+groups_with _ groups = groups
+
+abbrev pub entries_with : Within → ℕ → ℕ
+entries_with (Within.Entry _) entries = suc entries
+entries_with _ entries = entries
+
+-- The element that is open and has no other open one in it.
+abbrev pub innermost : (around : List Within) → Within
+innermost around = get_or around (length around - 1) Within.Top
+
+abbrev pub started : Standing → (name : List ℕ) → (stays : Bool) → Standing
+started standing name stays =
+    let new = inside (innermost standing.around) name standing.groups standing.entries in
+    record {
+      around = cond stays (standing.around ++ [ new ]) standing.around;
+      groups = groups_with new standing.groups;
+      entries = entries_with new standing.entries;
+    }
+
+abbrev pub passed : Standing → Piece → Standing
+passed standing (Piece.Open tag) = started standing tag.name.now true
+passed standing (Piece.Empty tag) = started standing tag.name.now false
+passed standing (Piece.Close _ _) = record standing { around = take (length standing.around - 1) standing.around }
+passed standing _ = standing
+
+abbrev pub standing_behind : Standing → List Piece → Standing
+standing_behind standing [] = standing
+standing_behind standing (first ∷ rest) = standing_behind (passed standing first) rest
+
+-- The element in which the next piece stands.
+abbrev pub place_behind : List Piece → Within
+place_behind front = innermost (standing_behind (record { around = []; groups = 0; entries = 0 }) front).around
+
+-- ---- Whole elements
+
+-- `depth` elements are open before these pieces. The last piece, and none before it, ends the outermost of them.
+abbrev pub is_whole : (depth : ℕ) → List Piece → Bool
+is_whole depth [] = false
+is_whole depth (Piece.Open _ ∷ rest) = is_whole (suc depth) rest
+is_whole (suc zero) (Piece.Close _ _ ∷ []) = true
+is_whole (suc zero) (Piece.Close _ _ ∷ (_ ∷ _)) = false
+is_whole (suc (suc depth)) (Piece.Close _ _ ∷ rest) = is_whole (suc depth) rest
+is_whole zero (Piece.Close _ _ ∷ rest) = false
+is_whole depth (_ ∷ rest) = is_whole depth rest
+
+abbrev pub is_element : (name : List ℕ) → List Piece → Bool
+is_element name (Piece.Open tag ∷ inside) = same tag.name.now name && is_whole 1 inside
+is_element name _ = false
+
+abbrev pub AreWords : List Piece → Type 0
+AreWords pieces = (pieces ≡ []) ⊎ ((text : _) × (pieces ≡ [ Piece.Text text ]))
+
+abbrev pub without_mark : List Attribute → List Attribute
+without_mark [] = []
+without_mark (first ∷ rest) = cond (same first.name.now Protected) (without_mark rest) (first ∷ without_mark rest)
+
+-- The start tag as it was, or with `Protected="True"` in the place of what it said about that.
+abbrev pub marked : (protects : Bool) → Tag → Tag
+marked false tag = tag
+marked true tag = record tag { attributes = without_mark tag.attributes ++ [ protected_mark ] }
+
+-- ---- The steps
+
+pub data Action : Type 0 where
+  -- `<name/>` becomes `<name></name>`.
+  opened : Action
+  -- An element of this name in `within`, which holds a text or nothing, gets this text. If `protects`, its tag says so.
+  filled : (within : Within) (name : List ℕ) (protects : Bool) (text : List ℕ) → Action
+  -- New pieces stand directly in `within`.
+  added : (within : Within) (new : List Piece) → Action
+  -- The pieces of an entry, but for its history, are also the last thing in this history.
+  kept : (entry : ℕ) → Action
+  -- An earlier version of an entry goes.
+  dropped : (entry : ℕ) → Action
+  -- An entry stands in this group, and not where it was.
+  moved : (entry group : ℕ) → Action
+
+abbrev pub Does : Action → (before after : List Piece) → Type 0
+Does opened before after =
+    (front back : List Piece) × ((tag : Tag)
+      × (before ≡ front ++ Piece.Empty tag ∷ back)
+      × (after ≡ front ++ Piece.Open tag ∷ (end tag.name.now ∷ back)))
+Does (filled within name protects text) before after =
+    (front old back : List Piece) × ((tag : Tag) × ((last : Piece)
+      × (before ≡ front ++ Piece.Open tag ∷ (old ++ last ∷ back))
+      × (after ≡ front ++ Piece.Open (marked protects tag) ∷ (words text ++ last ∷ back))
+      × (place_behind front ≡ within)
+      × (tag.name.now ≡ name)
+      × AreWords old
+      × IsEnd last))
+Does (added within new) before after =
+    (front back : List Piece)
+    × (before ≡ front ++ back)
+    × (after ≡ front ++ (new ++ back))
+    × (place_behind front ≡ within)
+Does (kept entry) before after =
+    (front head versions tail back : List Piece) × ((last : Piece)
+      × (before ≡ front ++ (head ++ (versions ++ last ∷ (tail ++ back))))
+      × (after ≡ front ++ (head ++ (versions ++ ((head ++ tail) ++ last ∷ (tail ++ back)))))
+      × (is_element ENTRY (head ++ (versions ++ last ∷ tail)) ≡ true)
+      × (is_element HISTORY (versions ++ [ last ]) ≡ true)
+      × (place_behind (front ++ take 1 head) ≡ Within.Entry entry)
+      × (place_behind (front ++ head) ≡ Within.Entry entry))
+Does (dropped entry) before after =
+    (front old back : List Piece)
+    × (before ≡ front ++ (old ++ back))
+    × (after ≡ front ++ back)
+    × (is_element ENTRY old ≡ true)
+    × (place_behind front ≡ Within.History entry)
+Does (moved entry group) before after =
+    (first one other last : List Piece)
+    × (before ≡ first ++ (one ++ (other ++ last)))
+    × (after ≡ first ++ (other ++ (one ++ last)))
+    × (((is_element ENTRY one ≡ true)
+          × (place_behind (first ++ take 1 one) ≡ Within.Entry entry)
+          × (place_behind (first ++ (one ++ other)) ≡ Within.Group group))
+      ⊎ ((is_element ENTRY other ≡ true)
+          × (place_behind (first ++ (one ++ take 1 other)) ≡ Within.Entry entry)
+          × (place_behind first ≡ Within.Group group)))
+
+-- The text of the second document is that of the pieces after the step, and nothing else of it changes.
+abbrev pub Performs : Action → (before after : Document) → Type 0
+Performs action before after =
+    (after.fields ≡ before.fields)
+    × (after.mark.now ≡ before.mark.now)
+    × ((old new : List Piece) × IsDocument before.text old × (after.text ≡ written_all new) × Does action old new)
+
+-- One step after another, and `May` holds for each of them.
+pub data Runs (May : Action → Type 0) : (before after : Document) → Type 0 where
+  nothing : (document : Document) → Runs May document document
+  step : (action : Action) (before between after : Document)
+      → Runs May before between
+      → May action
+      → Performs action between after
+      → Runs May before after

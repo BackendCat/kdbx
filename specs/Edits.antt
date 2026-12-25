@@ -2,7 +2,8 @@
 
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌
 from Rattle.kdbx.specs use same
-from Rattle.kdbx.specs.Changes use IsChangeOf, is_element
+from Rattle.kdbx.specs.Changes use IsChangeOf
+from Rattle.kdbx.specs.Steps use is_element
 from Rattle.kdbx.specs.Document use IsDocument, IsViewOf
 from Rattle.kdbx.specs.Reading use change, renamed
 from Rattle.kdbx.types use

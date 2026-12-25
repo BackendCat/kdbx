@@ -1,0 +1,329 @@
+-- The single steps of edits.
+from RattleGenerated.Prelude use ThisTarget
+mod Steps ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.container.specs.Lemmas.Equal use same-is
+from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
+from Rattle.core.specs.Sequences.Slice use between
+from Rattle.kdbx.crate.needs use
+    steps-impl-Document-a-with_added-returns-goal, steps-impl-Document-a-with_dropped-returns-goal,
+    steps-impl-Document-a-with_filled-returns-goal, steps-impl-Document-a-with_kept-returns-goal, steps-impl-Document-a-with_moved-returns-goal,
+    steps-impl-Document-a-with_moved-returns-then-place-start-goal,
+    steps-impl-Document-a-with_opened-returns-goal
+from Rattle.kdbx.crate.proofs.Writing use written_join, written_words
+from Rattle.kdbx.specs.Elements use end, words
+from Rattle.kdbx.specs.Steps use AreWords, is_element, marked, place_behind
+from Rattle.kdbx.types use places-ENTRY as ENTRY, places-HISTORY as HISTORY, standing-Within as Within
+from Rattle.xml.specs use written, written_all
+from Rattle.xml.types use pieces-Piece as Piece
+from native.List use drop, drop-drop, drop-take, get_elem?, length, take, take-append-drop
+from std.Bool use true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- A list around the element at one index, and around a stretch.
+around_one : {A : Type 0} (items : List A) (at : ℕ) (item : A)
+    → get_elem? items at ≡ some item → items ≡ take at items ++ item ∷ drop (suc at) items
+around_one [] at item there = absurd (grind only there)
+around_one (first ∷ rest) zero item there = ap (λ it. it ∷ rest) (grind only there)
+around_one (first ∷ rest) (suc at) item there = ap (λ it. first ∷ it) (around_one rest at item there)
+
+some_there : {A : Type 0} (items : List A) (at : ℕ) → at < length items → (item : A) × (get_elem? items at ≡ some item)
+some_there [] at within = absurd omega
+some_there (first ∷ rest) zero within = (first, refl)
+some_there (first ∷ rest) (suc at) within = some_there rest at omega
+
+take_less : {A : Type 0} (items : List A) (few many : ℕ) → few ≤ many → take few (take many items) ≡ take few items
+take_less [] zero many fewer = refl
+take_less [] (suc few) zero fewer = refl
+take_less [] (suc few) (suc many) fewer = refl
+take_less (first ∷ rest) zero many fewer = refl
+take_less (first ∷ rest) (suc few) zero fewer = absurd omega
+take_less (first ∷ rest) (suc few) (suc many) fewer = ap (λ it. first ∷ it) (take_less rest few many omega)
+
+drop_cut : {A : Type 0} (items : List A) (from to : ℕ) → from ≤ to → drop from items ≡ between items from to ++ drop to items
+drop_cut items from to in_order =
+    let there : from + (to - from) ≡ to = omega in
+    sym (take-append-drop (to - from) (drop from items))
+    ∙ (λ i. sym (drop-take from to items) i ++ (drop-drop (to - from) from items ∙ ap (λ count. drop count items) there) i)
+
+take_cut : {A : Type 0} (items : List A) (from to : ℕ) → from ≤ to → take to items ≡ take from items ++ between items from to
+take_cut items from to in_order =
+    sym (take-append-drop from (take to items)) ∙ ap (λ it. it ++ between items from to) (take_less items from to in_order)
+
+between_cut : {A : Type 0} (items : List A) (from middle to : ℕ) → from ≤ middle → middle ≤ to
+    → between items from to ≡ between items from middle ++ between items middle to
+between_cut items from middle to low high =
+    drop_cut (take to items) from middle low
+    ∙ ap (λ it. drop from it ++ between items middle to) (take_less items middle to high)
+
+around_stretch : {A : Type 0} (items : List A) (from to : ℕ)
+    → from ≤ to → items ≡ take from items ++ (between items from to ++ drop to items)
+around_stretch items from to in_order =
+    sym (take-append-drop from items) ∙ ap (λ it. take from items ++ it) (drop_cut items from to in_order)
+
+drop_from : {A : Type 0} (items : List A) (at : ℕ) (item : A)
+    → get_elem? items at ≡ some item → drop at items ≡ item ∷ drop (suc at) items
+drop_from [] at item there = absurd (grind only there)
+drop_from (first ∷ rest) zero item there = ap (λ it. it ∷ rest) (grind only there)
+drop_from (first ∷ rest) (suc at) item there = drop_from rest at item there
+
+one_between : {A : Type 0} (items : List A) (at : ℕ) (item : A)
+    → get_elem? items at ≡ some item → between items at (suc at) ≡ [ item ]
+one_between items at item there =
+    drop-take at (suc at) items ∙ (λ i. take (one i) (drop_from items at item there i))
+  where
+    one : suc at - at ≡ 1
+    one = omega
+
+-- The first piece of a stretch, behind all pieces before that.
+take_first : {A : Type 0} (items : List A) (from to : ℕ)
+    → from < to → take (suc from) items ≡ take from items ++ take 1 (between items from to)
+take_first items from to some_there =
+    let one : suc from - from ≡ 1 = omega in
+    take_cut items from (suc from) omega
+    ∙ ap (λ it. take from items ++ it)
+        (drop-take from (suc from) items ∙ ap (λ count. take count (drop from items)) one
+          ∙ sym (take_less (drop from items) 1 (to - from) omega) ∙ ap (take 1) (sym (drop-take from to items)))
+
+-- The text of a stretch that stands between two others.
+written_between : (front new back : List Piece) {text : List ℕ}
+    → text ≡ written_all new
+    → written_all front ++ (text ++ written_all back) ≡ written_all (front ++ (new ++ back))
+written_between front new back is_new =
+    ap (λ it. written_all front ++ (it ++ written_all back)) is_new
+    ∙ ap (λ it. written_all front ++ it) (sym (written_join new back))
+    ∙ sym (written_join front (new ++ back))
+
+pub steps-impl-Document-a-with_opened-returns {𝓁} : steps-impl-Document-a-with_opened-returns-goal {𝓁}
+steps-impl-Document-a-with_opened-returns known it found =
+    let pieces = known.args.pieces.now in
+    let at = known.args.at in
+    let tag = known.in-Empty.field-0 in
+    let (in_order, fits, text) = known.replaced.ensures.text it found in
+    let (fields, mark) = known.replaced.ensures.same it found in
+    let there : get_elem? pieces at ≡ some (Piece.Empty tag) = grind with_elements in
+    let next : known.saturating_add.result ≡ suc at = grind in
+    let new = [ Piece.Open tag, end tag.name.now ] in
+    let is_read : known.deref-2.result.now ≡ known.start_tag-new.result ++ known.end_tag.result = grind (with_elements, with_lists) in
+    let is_new : known.deref-2.result.now ≡ written_all new =
+      is_read ∙ (λ i. known.start_tag-new.ensures.value i ++ known.end_tag.ensures.value i)
+      ∙ ap (λ it. written (Piece.Open tag) ++ it) (sym (append-nil (written (end tag.name.now)))) in
+    (fields, mark, (pieces, take at pieces ++ (new ++ drop (suc at) pieces), known.requires,
+      text ∙ ap (λ it. written_all (take at pieces) ++ (known.deref-2.result.now ++ written_all (drop it pieces))) next
+        ∙ written_between (take at pieces) new (drop (suc at) pieces) is_new,
+      (take at pieces, drop (suc at) pieces, (tag, around_one pieces at (Piece.Empty tag) there, refl))))
+
+pub steps-impl-Document-a-with_added-returns {𝓁} : steps-impl-Document-a-with_added-returns-goal {𝓁}
+steps-impl-Document-a-with_added-returns known it new found is_new =
+    let pieces = known.args.pieces.now in
+    let at = known.args.at in
+    let (_, _, text) = known.replaced.ensures.text it found in
+    let (fields, mark) = known.replaced.ensures.same it found in
+    let is_front : known.index.result.now ≡ take at pieces = grind with_elements in
+    let place = ap place_behind (sym is_front) ∙ known.stands_in.ensures.value known.if-not-stands_in.is in
+    (fields, mark, (pieces, take at pieces ++ (new ++ drop at pieces), known.requires,
+      text ∙ written_between (take at pieces) new (drop at pieces) is_new,
+      (take at pieces, drop at pieces, sym (take-append-drop at pieces), refl, place)))
+
+filled_text : (front back : List Piece) (tag last : Piece) (text : List ℕ)
+    → written_all front ++ ((written tag ++ text) ++ written_all (last ∷ back))
+      ≡ written_all (front ++ tag ∷ (words text ++ last ∷ back))
+filled_text front back tag last text =
+    ap (λ it. written_all front ++ it)
+        (append_assoc (written tag) text (written_all (last ∷ back))
+          ∙ ap (λ it. written tag ++ (it ++ written_all (last ∷ back))) (sym (written_words text))
+          ∙ ap (λ it. written tag ++ it) (sym (written_join (words text) (last ∷ back))))
+    ∙ sym (written_join front (tag ∷ (words text ++ last ∷ back)))
+
+pub steps-impl-Document-a-with_filled-returns {𝓁} : steps-impl-Document-a-with_filled-returns-goal {𝓁}
+steps-impl-Document-a-with_filled-returns known it found =
+    let pieces = known.args.pieces.now in
+    let start = known.args.start in
+    let end = known.args.end in
+    let (_, _, text) = known.replaced.ensures.text it found in
+    let (fields, mark) = known.replaced.ensures.same it found in
+    let one : start < end = known.if-start-end.is in
+    let tag = known.in-Open.field-0 in
+    let last = known.element-pieces.value in
+    let front = take start pieces in
+    let old = between pieces (suc start) end in
+    let back = drop (suc end) pieces in
+    let there : get_elem? pieces start ≡ some (Piece.Open tag) = known.element-pieces-2.is ∙ ap some known.in-Open.is in
+    let from_last : drop end pieces ≡ last ∷ back = drop_from pieces end last known.element-pieces.is in
+    let whole : pieces ≡ front ++ Piece.Open tag ∷ (old ++ last ∷ back) =
+      around_one pieces start (Piece.Open tag) there
+      ∙ ap (λ it. front ++ Piece.Open tag ∷ it) (drop_cut pieces (suc start) end one ∙ ap (λ it. old ++ it) from_last) in
+    let new_tag = Piece.Open (marked known.args.protects tag) in
+    let is_start : known.if-protects.new ≡ written new_tag =
+      elim known.if-protects.branch [
+        | inl way ↦ way.new-is ∙ way.start_tag-new.ensures.value ∙ ap (λ it. written (Piece.Open it)) way.marked.ensures.value
+            ∙ ap (λ it. written (Piece.Open (marked it tag))) (sym way.if-protects.is)
+        | inr way ↦ way.new-is ∙ way.start_tag-new-else-protects.ensures.value ∙ ap (λ it. written (Piece.Open (marked it tag))) (sym way.if-protects.is)
+      ] in
+    let is_new : known.deref.result.now ≡ written new_tag ++ known.args.text.now =
+      let is_read : known.deref.result.now ≡ known.if-protects.new ++ known.args.text.now = grind (with_elements, with_lists) in
+      is_read ∙ ap (λ it. it ++ known.args.text.now) is_start in
+    let after : it.text ≡ written_all (front ++ new_tag ∷ (words known.args.text.now ++ last ∷ back)) =
+      text ∙ (λ i. written_all front ++ (is_new i ++ written_all (from_last i)))
+      ∙ filled_text front back new_tag last known.args.text.now in
+    let is_front : known.index-else-not-same.result.now ≡ front = grind with_elements in
+    let is_place = ap place_behind (sym is_front) ∙ known.stands_in.ensures.value known.if-not-stands_in.is in
+    let is_name : tag.name.now ≡ known.args.name.now = same-is tag.name.now known.args.name.now (sym known.same.ensures.value ∙ known.if-not-same.is) in
+    let is_old : known.index.result.now ≡ old = grind with_elements in
+    let are_words = subst AreWords is_old (known.are_words.ensures.value known.if-not-are_words.is) in
+    (fields, mark, (pieces, front ++ new_tag ∷ (words known.args.text.now ++ last ∷ back), known.requires, after,
+      (front, old, back, (tag, (last, whole, refl, is_place, is_name, are_words, known.is_end.ensures.value known.if-not-is_end.is)))))
+
+pub steps-impl-Document-a-with_dropped-returns {𝓁} : steps-impl-Document-a-with_dropped-returns-goal {𝓁}
+steps-impl-Document-a-with_dropped-returns known it found =
+    let pieces = known.args.pieces.now in
+    let from = known.args.from in
+    let to = known.args.to in
+    let (_, _, text) = known.replaced.ensures.text it found in
+    let (fields, mark) = known.replaced.ensures.same it found in
+    let is_front : known.index-2.result.now ≡ take from pieces = grind with_elements in
+    let is_old : known.index.result.now ≡ between pieces from to = grind with_elements in
+    let place = ap place_behind (sym is_front) ∙ known.stands_in.ensures.value known.if-not-stands_in.is in
+    let whole = ap (is_element ENTRY) (sym is_old) ∙ sym known.is_element.ensures.value ∙ known.if-not-is_element.is in
+    (fields, mark, (pieces, take from pieces ++ drop to pieces, known.requires,
+      text ∙ sym (written_join (take from pieces) (drop to pieces)),
+      (take from pieces, between pieces from to, drop to pieces, around_stretch pieces from to known.if-from-to.is, refl, whole, place)))
+
+pub steps-impl-Document-a-with_kept-returns {𝓁} : steps-impl-Document-a-with_kept-returns-goal {𝓁}
+steps-impl-Document-a-with_kept-returns known it found =
+    let pieces = known.args.pieces.now in
+    let start = known.args.start in
+    let opening = known.args.opening in
+    let closing = known.args.closing in
+    let end = known.args.end in
+    let one = known.if-start-opening.is in
+    let two = known.if-opening-closing.is in
+    let three : suc closing ≤ end = known.if-closing-end.is in
+    let fits : end ≤ length pieces = grind (with_elements, known.if-end-len.is) in
+    let front = take start pieces in
+    let head = between pieces start opening in
+    let versions = between pieces opening closing in
+    let tail = between pieces (suc closing) end in
+    let back = drop end pieces in
+    let (last, there) = some_there pieces closing omega in
+    let (_, _, text) = known.replaced.ensures.text it found in
+    let (fields, mark) = known.replaced.ensures.same it found in
+    let before_last : take closing pieces ≡ front ++ (head ++ versions) =
+      take_cut pieces start closing omega ∙ ap (λ it. front ++ it) (between_cut pieces start opening closing omega two) in
+    let from_last : drop closing pieces ≡ last ∷ (tail ++ back) =
+      drop_from pieces closing last there ∙ ap (λ it. last ∷ it) (drop_cut pieces (suc closing) end three) in
+    let whole : pieces ≡ front ++ (head ++ (versions ++ last ∷ (tail ++ back))) =
+      sym (take-append-drop closing pieces) ∙ (λ i. before_last i ++ from_last i)
+      ∙ append_assoc front (head ++ versions) (last ∷ (tail ++ back))
+      ∙ ap (λ it. front ++ it) (append_assoc head versions (last ∷ (tail ++ back))) in
+    let last_one : between pieces closing (suc closing) ≡ [ last ] = one_between pieces closing last there in
+    let is_entry : is_element ENTRY (head ++ (versions ++ last ∷ tail)) ≡ true =
+      let cut : between pieces start end ≡ head ++ (versions ++ last ∷ tail) =
+        between_cut pieces start opening end omega omega
+        ∙ ap (λ it. head ++ it) (between_cut pieces opening closing end two omega
+          ∙ ap (λ it. versions ++ it) (between_cut pieces closing (suc closing) end omega three
+            ∙ ap (λ it. it ++ tail) last_one)) in
+      let is_read : known.index.result.now ≡ between pieces start end = grind with_elements in
+      ap (is_element ENTRY) (sym (is_read ∙ cut)) ∙ sym known.is_element.ensures.value ∙ known.if-not-is_element.is in
+    let is_history : is_element HISTORY (versions ++ [ last ]) ≡ true =
+      let cut : between pieces opening (suc closing) ≡ versions ++ [ last ] =
+        between_cut pieces opening closing (suc closing) two omega ∙ ap (λ it. versions ++ it) last_one in
+      let is_read : known.index-else-not-is_element.result.now ≡ between pieces opening (suc closing) = grind with_elements in
+      ap (is_element HISTORY) (sym (is_read ∙ cut)) ∙ sym known.is_element-else-not-is_element.ensures.value
+      ∙ known.if-not-is_element-else-not-is_element.is in
+    let is_start : place_behind (front ++ take 1 head) ≡ Within.Entry known.args.entry =
+      let is_read : known.index-2.result.now ≡ take (suc start) pieces = grind with_elements in
+      ap place_behind (sym (is_read ∙ take_first pieces start opening one))
+      ∙ known.stands_in.ensures.value known.if-not-stands_in.is in
+    let is_opening : place_behind (front ++ head) ≡ Within.Entry known.args.entry =
+      let is_read : known.index-else-not-stands_in.result.now ≡ take opening pieces = grind with_elements in
+      ap place_behind (sym (is_read ∙ take_cut pieces start opening omega))
+      ∙ known.stands_in-else-not-stands_in.ensures.value known.if-not-stands_in-else-not-stands_in.is in
+    let is_copy : known.deref-2.result.now ≡ written_all (head ++ tail) =
+      let is_head : known.write-copy.result ≡ written_all head = grind with_elements in
+      let is_tail : known.write.result ≡ written_all tail = grind with_elements in
+      let is_read : known.deref-2.result.now ≡ known.write-copy.result ++ known.write.result = grind (with_elements, with_lists) in
+      is_read ∙ (λ i. is_head i ++ is_tail i) ∙ sym (written_join head tail) in
+    let after : it.text ≡ written_all (front ++ (head ++ (versions ++ ((head ++ tail) ++ last ∷ (tail ++ back))))) =
+      text ∙ written_between (take closing pieces) (head ++ tail) (drop closing pieces) is_copy
+      ∙ ap written_all
+          ((λ i. before_last i ++ ((head ++ tail) ++ from_last i))
+            ∙ append_assoc front (head ++ versions) ((head ++ tail) ++ last ∷ (tail ++ back))
+            ∙ ap (λ it. front ++ it) (append_assoc head versions ((head ++ tail) ++ last ∷ (tail ++ back)))) in
+    (fields, mark, (pieces, front ++ (head ++ (versions ++ ((head ++ tail) ++ last ∷ (tail ++ back)))), known.requires, after,
+      (front, head, versions, tail, back, (last, whole, refl, is_entry, is_history, is_start, is_opening))))
+
+-- The text of two stretches that stand between others.
+written_two : (front one other back : List Piece) {text : List ℕ}
+    → text ≡ written_all one ++ written_all other
+    → written_all front ++ (text ++ written_all back) ≡ written_all (front ++ (one ++ (other ++ back)))
+written_two front one other back is_text =
+    written_between front (one ++ other) back (is_text ∙ sym (written_join one other))
+    ∙ ap (λ it. written_all (front ++ it)) (append_assoc one other back)
+
+pub steps-impl-Document-a-with_moved-returns {𝓁} : steps-impl-Document-a-with_moved-returns-goal {𝓁}
+steps-impl-Document-a-with_moved-returns known it found =
+    let pieces = known.args.pieces.now in
+    let start = known.args.start in
+    let end = known.args.end in
+    let place = known.args.place in
+    let some_there : start < end = known.if-start-end.is in
+    let behind : end ≤ place = grind only (known.not-then-start-place.branch, known.if-place-start.is) in
+    let own = between pieces start end in
+    let is_read : known.index.result.now ≡ own = grind with_elements in
+    let is_entry : is_element ENTRY own ≡ true =
+      ap (is_element ENTRY) (sym is_read) ∙ sym known.is_element.ensures.value ∙ known.if-not-is_element.is in
+    let is_start : place_behind (take start pieces ++ take 1 own) ≡ Within.Entry known.args.entry =
+      let is_front : known.index-else-not-is_element.result.now ≡ take (suc start) pieces = grind with_elements in
+      ap place_behind (sym (is_front ∙ take_first pieces start end some_there))
+      ∙ known.stands_in.ensures.value known.if-not-stands_in.is in
+    let passed = between pieces end place in
+    let is_place : place_behind (take start pieces ++ (own ++ passed)) ≡ Within.Group known.args.group =
+      let is_front : known.index-else-not-stands_in.result.now ≡ take place pieces = grind with_elements in
+      ap place_behind
+          (sym (is_front ∙ take_cut pieces start place omega
+            ∙ ap (λ it. take start pieces ++ it) (between_cut pieces start end place omega behind)))
+      ∙ known.stands_in-else-not-stands_in.ensures.value known.if-not-stands_in-else-not-stands_in.is in
+    let (_, _, text) = known.replaced-2.ensures.text it found in
+    let (fields, mark) = known.replaced-2.ensures.same it found in
+    let whole : pieces ≡ take start pieces ++ (own ++ (passed ++ drop place pieces)) =
+      around_stretch pieces start end omega ∙ ap (λ it. take start pieces ++ (own ++ it)) (drop_cut pieces end place behind) in
+    let is_text : known.deref-3.result.now ≡ written_all passed ++ written_all own = grind (with_elements, with_lists) in
+    (fields, mark, (pieces, take start pieces ++ (passed ++ (own ++ drop place pieces)), known.requires,
+      text ∙ written_two (take start pieces) passed own (drop place pieces) is_text,
+      (take start pieces, own, passed, drop place pieces, whole, refl, inl (is_entry, is_start, is_place))))
+
+pub steps-impl-Document-a-with_moved-returns-then-place-start {𝓁} : steps-impl-Document-a-with_moved-returns-then-place-start-goal {𝓁}
+steps-impl-Document-a-with_moved-returns-then-place-start known it found =
+    let pieces = known.args.pieces.now in
+    let start = known.args.start in
+    let end = known.args.end in
+    let place = known.args.place in
+    let some_there : start < end = known.if-start-end.is in
+    let low : place ≤ start = known.if-place-start.is in
+    let own = between pieces start end in
+    let is_read : known.index.result.now ≡ own = grind with_elements in
+    let is_entry : is_element ENTRY own ≡ true =
+      ap (is_element ENTRY) (sym is_read) ∙ sym known.is_element.ensures.value ∙ known.if-not-is_element.is in
+    let passed = between pieces place start in
+    let is_start : place_behind (take place pieces ++ (passed ++ take 1 own)) ≡ Within.Entry known.args.entry =
+      let is_front : known.index-else-not-is_element.result.now ≡ take (suc start) pieces = grind with_elements in
+      ap place_behind
+          (sym (is_front ∙ take_first pieces start end some_there ∙ ap (λ it. it ++ take 1 own) (take_cut pieces place start low)
+            ∙ append_assoc (take place pieces) passed (take 1 own)))
+      ∙ known.stands_in.ensures.value known.if-not-stands_in.is in
+    let is_place : place_behind (take place pieces) ≡ Within.Group known.args.group =
+      let is_front : known.index-else-not-stands_in.result.now ≡ take place pieces = grind with_elements in
+      ap place_behind (sym is_front)
+      ∙ known.stands_in-else-not-stands_in.ensures.value known.if-not-stands_in-else-not-stands_in.is in
+    let (_, _, text) = known.replaced.ensures.text it found in
+    let (fields, mark) = known.replaced.ensures.same it found in
+    let whole : pieces ≡ take place pieces ++ (passed ++ (own ++ drop end pieces)) =
+      around_stretch pieces place start low ∙ ap (λ it. take place pieces ++ (passed ++ it)) (drop_cut pieces start end omega) in
+    let is_text : known.deref-then-place-start.result.now ≡ written_all own ++ written_all passed = grind (with_elements, with_lists) in
+    (fields, mark, (pieces, take place pieces ++ (own ++ (passed ++ drop end pieces)), known.requires,
+      text ∙ written_two (take place pieces) own passed (drop end pieces) is_text,
+      (take place pieces, passed, own, drop end pieces, whole, refl, inr (is_entry, is_start, is_place))))

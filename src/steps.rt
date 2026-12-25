@@ -1,0 +1,238 @@
+//! The single steps that edits are made of.
+//!
+//! Each one replaces one stretch of the pieces, looks first whether that stretch is what the step says, and leaves all other
+//! pieces as they are. `specs/Steps.antt` says what each step does.
+
+ghost { from Rattle.core.specs.Sequences.Slice use between };
+ghost { from Rattle.kdbx.specs.Document use IsDocument };
+ghost { from Rattle.kdbx.specs.Steps use Action, AreWords, Performs, is_element, is_whole, marked, without_mark };
+ghost { from Rattle.xml.specs use written_all };
+ghost { from native.List use drop, take };
+
+use super::document::Document;
+use super::places::{ENTRY, HISTORY, same};
+use super::standing::{Within, stands_in};
+use super::writing::end_tag;
+use container::{Error, Place as Damage};
+use xml::{Attribute, Piece, Tag, start_tag, write};
+
+const DAMAGED: Error = Error::Damaged(Damage::Document);
+const PROTECTED: [u8; 9] = *b"Protected";
+
+impl<'a> Document<'a> {
+    pub(crate) fn pieces(&self) -> Result<Vec<Piece<'_>>, Error>
+        ensures { (pieces : _) → result ≡ Ok pieces → IsDocument self.now.text pieces }
+    {
+        xml::read(&self.text).ok_or(DAMAGED)
+    }
+
+    /// The document with this text in the place of the pieces from one index up to another.
+    fn replaced(&self, pieces: &[Piece<'_>], from: usize, to: usize, new: &[u8]) -> Result<Document<'a>, Error>
+        ensures same {
+            (it : _) → result ≡ Ok it → (it.fields ≡ self.now.fields) × (it.mark.now ≡ self.now.mark.now)
+        }
+        ensures text {
+            (it : _) → result ≡ Ok it
+                → (from ≤ to) × (to ≤ length pieces.now)
+                    × (it.text ≡ written_all (take from pieces.now) ++ (new.now ++ written_all (drop to pieces.now)))
+        }
+    {
+        if from > to || to > pieces.len() {
+            return Err(Error::Unwritable);
+        }
+        let mut text = write(&pieces[..from]);
+        text.extend_from_slice(new);
+        text.extend_from_slice(&write(&pieces[to..]));
+        Ok(Document { fields: self.fields.clone(), mark: self.mark, text })
+    }
+
+    /// `<name/>` becomes `<name></name>`.
+    pub(crate) fn with_opened(&self, pieces: &[Piece<'_>], at: usize) -> Result<Document<'a>, Error>
+        requires { IsDocument self.now.text pieces.now }
+        ensures { (it : _) → result ≡ Ok it → Performs Action.opened self.now it }
+    {
+        let Some(Piece::Empty(tag)) = pieces.get(at) else { return Err(Error::Unwritable) };
+        let mut new = start_tag(tag);
+        new.extend_from_slice(&end_tag(tag.name));
+        self.replaced(pieces, at, at.saturating_add(1), &new)
+    }
+
+    /// The text of new pieces stands in front of the piece at this index.
+    pub(crate) fn with_added(&self, pieces: &[Piece<'_>], at: usize, within: Within, new: &[u8]) -> Result<Document<'a>, Error>
+        requires { IsDocument self.now.text pieces.now }
+        ensures {
+            (it : _) (added : _) → result ≡ Ok it → new.now ≡ written_all added
+                → Performs (Action.added within added) self.now it
+        }
+    {
+        if at > pieces.len() || !stands_in(&pieces[..at], within) {
+            return Err(Error::Unwritable);
+        }
+        self.replaced(pieces, at, at, new)
+    }
+
+    /// The element whose tags are at these two indices holds this text.
+    pub(crate) fn with_filled(
+        &self,
+        pieces: &[Piece<'_>],
+        start: usize,
+        end: usize,
+        within: Within,
+        name: &[u8],
+        protects: bool,
+        text: &[u8],
+    ) -> Result<Document<'a>, Error>
+        requires { IsDocument self.now.text pieces.now }
+        ensures {
+            (it : _) → result ≡ Ok it → Performs (Action.filled within name.now protects text.now) self.now it
+        }
+    {
+        if start >= end || end >= pieces.len() || !is_end(&pieces[end]) || !are_words(&pieces[start + 1..end]) {
+            return Err(Error::Unwritable);
+        }
+        let Piece::Open(tag) = &pieces[start] else { return Err(Error::Unwritable) };
+        if !same(tag.name, name) || !stands_in(&pieces[..start], within) {
+            return Err(Error::Unwritable);
+        }
+        let mut new = if protects { start_tag(&marked(tag)) } else { start_tag(tag) };
+        new.extend_from_slice(text);
+        self.replaced(pieces, start, end, &new)
+    }
+
+    /// An earlier version of the entry goes.
+    pub(crate) fn with_dropped(&self, pieces: &[Piece<'_>], from: usize, to: usize, entry: usize) -> Result<Document<'a>, Error>
+        requires { IsDocument self.now.text pieces.now }
+        ensures { (it : _) → result ≡ Ok it → Performs (Action.dropped entry) self.now it }
+    {
+        if from > to || to > pieces.len() || !is_element(&pieces[from..to], &ENTRY) {
+            return Err(Error::Unwritable);
+        }
+        if !stands_in(&pieces[..from], Within::History(entry)) {
+            return Err(Error::Unwritable);
+        }
+        self.replaced(pieces, from, to, &[])
+    }
+
+    /// The entry from `start` up to `end` is copied into its history, without the history itself. The tags of that are at
+    /// `opening` and `closing`.
+    pub(crate) fn with_kept(
+        &self,
+        pieces: &[Piece<'_>],
+        start: usize,
+        opening: usize,
+        closing: usize,
+        end: usize,
+        entry: usize,
+    ) -> Result<Document<'a>, Error>
+        requires { IsDocument self.now.text pieces.now }
+        ensures { (it : _) → result ≡ Ok it → Performs (Action.kept entry) self.now it }
+    {
+        if start >= opening || opening > closing || closing >= end || end > pieces.len() {
+            return Err(Error::Unwritable);
+        }
+        if !is_element(&pieces[start..end], &ENTRY) || !is_element(&pieces[opening..closing + 1], &HISTORY) {
+            return Err(Error::Unwritable);
+        }
+        let own = Within::Entry(entry);
+        if !stands_in(&pieces[..start + 1], own) || !stands_in(&pieces[..opening], own) {
+            return Err(Error::Unwritable);
+        }
+        let mut copy = write(&pieces[start..opening]);
+        copy.extend_from_slice(&write(&pieces[closing + 1..end]));
+        self.replaced(pieces, closing, closing, &copy)
+    }
+
+    /// The entry from `start` up to `end` stands in front of the piece at `place`, which is in the group.
+    pub(crate) fn with_moved(
+        &self,
+        pieces: &[Piece<'_>],
+        start: usize,
+        end: usize,
+        place: usize,
+        entry: usize,
+        group: usize,
+    ) -> Result<Document<'a>, Error>
+        requires { IsDocument self.now.text pieces.now }
+        ensures { (it : _) → result ≡ Ok it → Performs (Action.moved entry group) self.now it }
+    {
+        if start >= end || end > pieces.len() || place > pieces.len() || (start < place && place < end) {
+            return Err(Error::Unwritable);
+        }
+        if !is_element(&pieces[start..end], &ENTRY)
+            || !stands_in(&pieces[..start + 1], Within::Entry(entry))
+            || !stands_in(&pieces[..place], Within::Group(group))
+        {
+            return Err(Error::Unwritable);
+        }
+        if place <= start {
+            let mut text = write(&pieces[start..end]);
+            text.extend_from_slice(&write(&pieces[place..start]));
+            return self.replaced(pieces, place, end, &text);
+        }
+        let mut text = write(&pieces[end..place]);
+        text.extend_from_slice(&write(&pieces[start..end]));
+        self.replaced(pieces, start, place, &text)
+    }
+}
+
+/// The start tag with `Protected="True"`, and without what it said about that.
+fn marked<'t>(tag: &Tag<'t>) -> Tag<'t>
+    ensures { result ≡ marked true tag.now }
+{
+    let mut attributes = Vec::new();
+    for &attribute in &tag.attributes {
+        if !same(attribute.name, &PROTECTED) {
+            attributes.push(attribute);
+        }
+    }
+    attributes.push(Attribute { gap: b" ", name: b"Protected", sign: b"=", quote: b'"', value: b"True" });
+    Tag { name: tag.name, attributes, gap: tag.gap }
+}
+
+fn is_end(piece: &Piece<'_>) -> bool
+    ensures { result ≡ true → specs.IsEnd piece.now }
+{
+    matches!(piece, Piece::Close(_, _))
+}
+
+/// Whether this is a text or nothing.
+fn are_words(pieces: &[Piece<'_>]) -> bool
+    ensures { result ≡ true → AreWords pieces.now }
+{
+    match pieces {
+        [] => true,
+        [Piece::Text(_)] => true,
+        _ => false,
+    }
+}
+
+/// Whether these pieces are one element of this name, from its start tag to its own end tag.
+pub fn is_element(pieces: &[Piece<'_>], name: &[u8]) -> bool
+    ensures { result ≡ is_element name.now pieces.now }
+{
+    let Some((Piece::Open(tag), inside)) = pieces.split_first() else { return false };
+    same(tag.name, name) && is_whole(inside)
+}
+
+/// Whether the last of these pieces, and none before it, ends an element that started before them.
+fn is_whole(pieces: &[Piece<'_>]) -> bool
+    ensures { result ≡ is_whole 1 pieces.now }
+{
+    // How many elements inside of that one are open.
+    let mut depth = 0_usize;
+    let mut rest = pieces;
+    while let Some((first, after)) = rest.split_first() {
+        rest = after;
+        match first {
+            Piece::Open(_) => depth += 1,
+            Piece::Close(_, _) => {
+                if depth == 0 {
+                    return after.is_empty();
+                }
+                depth -= 1;
+            }
+            _ => {}
+        }
+    }
+    false
+}

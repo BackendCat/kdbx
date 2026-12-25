@@ -10,7 +10,8 @@ ghost { from Rattle.core.specs.Sequences.Slice use between };
 ghost { from Rattle.xml.specs use written_all };
 ghost { from native.List use drop, take };
 
-use super::changes::{Change, changed, is_element};
+use super::changes::{Change, changed};
+use super::steps::is_element;
 use super::declaration::takes_any_text;
 use super::document::Document;
 use super::expected::{HistoryLimits, is_same, with_added, with_filed, with_group, with_renamed, with_set};
@@ -126,7 +127,7 @@ impl<'a> Document<'a> {
         let place = end_of_entries(&elements, outline::group(&elements, group)?)?;
         let at = entries_before(&elements, place, Some(own));
         let expected = with_filed(before, entry, group, at).ok_or(Error::NotThere)?;
-        checked(timed.with_moved(own.start, own.end.saturating_add(1), place)?, &expected)
+        checked(timed.with_exchanged(own.start, own.end.saturating_add(1), place)?, &expected)
     }
 
     /// Moves an entry into the recycle bin. The document gets one called `name` with the id `bin_id`, if it wants one and has
@@ -249,7 +250,7 @@ impl<'a> Document<'a> {
     }
 
     /// The document with the entry between two pieces standing in front of another piece.
-    fn with_moved(&self, start: usize, end: usize, place: usize) -> Result<Document<'a>, Error>
+    fn with_exchanged(&self, start: usize, end: usize, place: usize) -> Result<Document<'a>, Error>
         ensures { (moved : _) → result ≡ Ok moved → IsMoveOf self.now moved }
     {
         let pieces = xml::read(&self.text).ok_or(DAMAGED)?;
