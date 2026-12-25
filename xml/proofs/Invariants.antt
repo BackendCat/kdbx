@@ -54,7 +54,7 @@ text-meaning = record {
 abbrev pub text-number {𝓁} : text-number-given {𝓁, _}
 text-number = record {
   loop-symbol = λ now.
-      (now.value ≤ 0x10FFFF)
+      (now.value ≤ 0xFFFFFFE)
       × ((value : ℕ)
           → IsReadOn now.base now.value now.symbol-iterator value
           → IsReadOn now.base 0 now.digits.now value);

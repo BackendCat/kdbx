@@ -10,7 +10,7 @@ from Rattle.xml.crate.needs use
     text-next-returns-then-text-eq13-goal, text-next-returns-then-text-ne38-goal,
     text-number-loop-symbol-preserved-goal, text-number-returns-goal
 from Rattle.xml.specs use
-    IsReadOn, Lacks, Means, Names, digit, done, entity, itself, line_end, lone_return, nothing
+    IsAllowed, IsReadOn, Lacks, Means, Names, digit, done, entity, itself, line_end, lone_return, nothing
 from native.List use drop, get_elem?, length, length-append, length-drop, lengths
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
@@ -91,13 +91,14 @@ text-next-returns known rest found =
       ∙ ap (λ it. 38 ∷ it) (cut ∙ ap (λ it. name ++ [ 59 ] ++ it.now) same) in
     let (is_code, scalar) = (known.from_u32-character.ensures.value code).0 known.in_ok-character.is in
     let named : Names name code =
-      subst (Names name) (sym is_code) (known.entity.ensures.value known.in_ok-entity.field-0 known.in_ok-entity.is) in
+      subst (Names name) (sym is_code) (known.entity-code.ensures.value known.in_ok-code.field-0 known.in_ok-code.is) in
     let grown : known.args.meant.new ≡ known.args.meant.old ++ encode code =
       grind (with_lists, known.extend_from_slice.ensures.value, known.as_bytes.ensures.same, known.encode_utf8.ensures.value) in
     (shorter text rest.now (name ++ [ 59 ]) 38 whole, (encode code, grown,
       λ later meant.
         subst (λ text. Means text (encode code ++ later)) (sym whole)
-          (entity name rest.now later code no_end named (subst IsScalar (sym is_code) scalar) meant)))
+          (entity name rest.now later code no_end named (subst IsScalar (sym is_code) scalar)
+            (subst IsAllowed (sym is_code) (known.is_allowed.ensures.value (grind only (known.if-not-is_allowed.is)))) meant)))
 
 pub text-number-loop-symbol-preserved {𝓁} : text-number-loop-symbol-preserved-goal {𝓁}
 text-number-loop-symbol-preserved known =
@@ -108,7 +109,7 @@ text-number-loop-symbol-preserved known =
     let left = known.borrow-next.new in
     let (small, is_digit) = known.digit.ensures.value one known.in_ok-digit.is in
     let front : known.loop-symbol.symbol-iterator ≡ symbol ∷ left = grind with_lists in
-    (known.if-value-gt1114111.is,
+    (known.if-value-gt268435454.is,
       λ value read.
         known.loop-symbol.invariant.1 value
           (subst (λ digits. IsReadOn base before digits value) (sym front)

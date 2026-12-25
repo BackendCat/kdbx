@@ -11,4 +11,4 @@ mod text;
 
 pub use cuts::behind;
 pub use pieces::{Attribute, Piece, Tag, read};
-pub use text::meaning;
+pub use text::{meaning, number};

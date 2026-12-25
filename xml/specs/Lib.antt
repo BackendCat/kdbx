@@ -164,6 +164,11 @@ Names name code =
     ⊎ ((digits : List ℕ) × (name ≡ [ 35, 120 ] ++ digits) × IsNumber 16 digits code)
     ⊎ ((digits : List ℕ) × (name ≡ [ 35 ] ++ digits) × IsNumber 10 digits code)
 
+-- XML 1.0, section 2.2: no control characters but tab and the ends of lines.
+abbrev pub IsAllowed : (code : ℕ) → Type 0
+IsAllowed code =
+    ((code ≡ 9) ⊎ (code ≡ 10) ⊎ (code ≡ 13) ⊎ (32 ≤ code)) × (code ≢ 0xFFFE) × (code ≢ 0xFFFF)
+
 -- 38 is `&`, 59 is `;`, 13 and 10 end a line.
 pub data Means : (text meant : List ℕ) → Type 0 where
   nothing : Means [] []
@@ -181,5 +186,6 @@ pub data Means : (text meant : List ℕ) → Type 0 where
       → Lacks [ 59 ] name
       → Names name code
       → IsScalar code
+      → IsAllowed code
       → Means text meant
       → Means (38 ∷ (name ++ [ 59 ] ++ text)) (encode code ++ meant)

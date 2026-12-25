@@ -4,7 +4,8 @@ ghost { from Rattle.core.specs.Text.Utf8 use encode };
 
 use super::cuts::{behind, split_at};
 
-const HIGHEST_CODE: u32 = 0x10FFFF;
+/// Sixteen times this, and a digit more, still fits into 32 bits.
+const HIGHEST_NUMBER: u32 = 0xFFF_FFFE;
 
 /// The text with its entities replaced and with one line feed for each end of a line, as XML 1.0 asks for in sections 2.11
 /// and 4.4. `None` if an `&` starts no entity that XML itself knows.
@@ -44,9 +45,24 @@ fn next<'a>(text: &'a [u8], meant: &mut Vec<u8>) -> Option<&'a [u8]>
 
     let (name, rest) = split_at(after, b";")?;
     let mut buffer = [0; 4];
-    let character = char::from_u32(entity(name)?)?;
+    let code = entity(name)?;
+    if !is_allowed(code) {
+        return None;
+    }
+    let character = char::from_u32(code)?;
     meant.extend_from_slice(character.encode_utf8(&mut buffer).as_bytes());
     Some(rest)
+}
+
+/// Whether XML allows this character, if it is one: section 2.2. A surrogate is none.
+fn is_allowed(code: u32) -> bool
+    ensures { result ≡ true → specs.IsAllowed code }
+{
+    match code {
+        9 | 10 | 13 => true,
+        0xFFFE | 0xFFFF => false,
+        _ => code >= 32,
+    }
 }
 
 /// The code of the character that the entity stands for.
@@ -75,7 +91,8 @@ fn entity(name: &[u8]) -> Option<u32>
     number(behind(name, b"#")?, 10)
 }
 
-fn number(digits: &[u8], base: u32) -> Option<u32>
+/// The number with these digits, up to 268,435,454.
+pub fn number(digits: &[u8], base: u32) -> Option<u32>
     requires { base ≤ 16 }
     ensures { (value : _) → result ≡ Some value → specs.IsNumber base digits.now value }
 {
@@ -86,7 +103,7 @@ fn number(digits: &[u8], base: u32) -> Option<u32>
     let mut value = 0;
     for &symbol in digits {
         value = value * base + digit(symbol, base)?;
-        if value > HIGHEST_CODE {
+        if value > HIGHEST_NUMBER {
             return None;
         }
     }
