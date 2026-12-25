@@ -1,4 +1,4 @@
-//! Cipher block chaining, SP 800-38A, section 6.2, decryption only, with the padding of RFC 5652, section 6.3.
+//! Cipher block chaining, SP 800-38A, section 6.2, with the padding of RFC 5652, section 6.3.
 //!
 //! Ported from the `cbc` crate of RustCrypto, version 0.2.1, commit 2fbded9b3a375351212b6bdcc48988f60a27a2b5, file
 //! `src/decrypt.rs`, licensed MIT or Apache-2.0.
@@ -7,9 +7,57 @@
 
 ghost { from native.List use replicate };
 
+use super::cipher::encrypt_four;
 use super::counter::xor;
 use super::inverse::decrypt_four;
-use super::keys::expanded_256;
+use super::keys::{expanded_256, round_keys_256};
+use super::state::State;
+
+/// The text with its padding, encrypted. A second text under the same key needs another `iv`, one that nobody can foresee.
+pub fn aes256_cbc_encrypt(key: &[u8; 32], iv: &[u8; 16], plain: &[u8]) -> Vec<u8>
+    ensures {
+        result ≡ specs.chaining.cbc key.now iv.now (plain.now ++ specs.chaining.padding (length plain.now))
+    }
+{
+    let padded = padded(plain);
+    let keys = round_keys_256(key);
+    let mut previous = *iv;
+    let mut text = Vec::with_capacity(padded.len());
+    let mut rest = padded.as_slice();
+    while let Some((block, after)) = rest.split_first_chunk::<16>() {
+        previous = encrypted(&keys, block, &previous);
+        text.extend_from_slice(&previous);
+        rest = after;
+    }
+    text
+}
+
+fn padded(plain: &[u8]) -> Vec<u8>
+    ensures { result ≡ plain.now ++ specs.chaining.padding (length plain.now) }
+{
+    let missing = 16 - plain.len() % 16;
+    let mut padded = Vec::with_capacity(plain.len());
+    padded.extend_from_slice(plain);
+    padded.extend_from_slice(&[missing as u8; 16][..missing]);
+    padded
+}
+
+/// One block, combined with the one before it. Its cost is that of four.
+fn encrypted(keys: &[State; 15], block: &[u8; 16], previous: &[u8; 16]) -> [u8; 16]
+    ensures {
+        (key : List ℕ) → specs.rounds.AreRoundKeys (specs.fips197.expanded key) keys.now
+            → result ≡ specs.fips197.cipher key (specs.counter.xor block.now previous.now)
+    }
+{
+    let mut blocks = [0; 64];
+    blocks[..16].copy_from_slice(block);
+    let mut masks = [0; 64];
+    masks[..16].copy_from_slice(previous);
+    let text = encrypt_four(keys, &xor(&blocks, &masks));
+    let mut first = [0; 16];
+    first.copy_from_slice(&text[..16]);
+    first
+}
 
 /// The text whose encryption is `text`, without its padding. `None` if there is none: `text` is not made of whole
 /// blocks, is empty, or ends in something that is no padding.

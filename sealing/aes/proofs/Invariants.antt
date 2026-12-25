@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use bit_and, bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.aes.crate.given use
-    chaining-all_are-given, chaining-whole_blocks-given, inverse-decrypt_four-given,
+    chaining-aes256_cbc_encrypt-given, chaining-all_are-given, chaining-whole_blocks-given, inverse-decrypt_four-given,
     inverse-undo_affine-given, repeated-aes256_repeated-given, cipher-encrypt_four-given, columns-combined-given, columns-mix_columns-given,
     columns-mix_unshifted_columns-given, counter-aes256_ctr-given, counter-counters-given,
     counter-xor-given, keys-expanded_128-given, keys-expanded_256-given, keys-in_all_lanes-given,
@@ -10,6 +10,7 @@ from Rattle.aes.crate.given use
     keys-with_round_constant-given, state-add_round_key-given, state-shift_rows_twice-given,
     state-unbitslice-given, state-undo_shift_rows-given
 from Rattle.aes.specs.Aes128 use after_rounds, expanded
+from Rattle.aes.specs.Chaining use chained
 from Rattle.aes.specs.Counter use counter_block, masked
 from Rattle.aes.specs.Lemmas.Chained use IsChainedTo
 from Rattle.aes.specs.Lemmas.Filled use Filled
@@ -220,6 +221,17 @@ chaining-all_are = record {
   loop-byte = λ now.
       now.byte-iterator ≡ replicate (length now.byte-iterator) now.wanted
       → now.bytes.now ≡ replicate (length now.bytes.now) now.wanted;
+}
+
+abbrev pub chaining-aes256_cbc_encrypt {𝓁} : chaining-aes256_cbc_encrypt-given {𝓁, _}
+chaining-aes256_cbc_encrypt = record {
+  loop-rest = λ now.
+      let key = now.key.now in
+      let rest = now.rest.now in
+      (length rest % 16 ≡ 0)
+      × (now.text ++ chained key now.previous rest (length rest / 16)
+          ≡ chained key now.iv.now now.padded (length now.padded / 16));
+  loop-rest-measure = λ now. length now.rest;
 }
 
 abbrev pub chaining-whole_blocks {𝓁} : chaining-whole_blocks-given {𝓁, _}

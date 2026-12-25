@@ -8,6 +8,8 @@ from std.List use List, [], ◌∷◌
 abbrev pub allowances {𝓁} : List (String × Allowance {𝓁})
 allowances = [
   ("", no_more),
+  ("chaining::aes256_cbc_encrypt", allocations),
+  ("chaining::padded", allocations),
   ("chaining::aes256_cbc_decrypt", allocations),
   ("chaining::whole_blocks", allocations),
   ("counter::aes256_ctr", allocations),

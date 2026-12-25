@@ -1,4 +1,4 @@
-//! AES-256 in counter mode, its decryption in cipher block chaining, and single blocks under AES-128: FIPS 197 and
+//! AES-256 in counter mode and in cipher block chaining, and single blocks under AES-128: FIPS 197 and
 //! SP 800-38A. The code is written so that no branch and no index depends on the key or the text, except that the padding
 //! of a decrypted text is checked with branches. That is not proved: the contracts speak of results only.
 
@@ -15,7 +15,7 @@ mod repeated;
 mod sbox;
 mod state;
 
-pub use chaining::aes256_cbc_decrypt;
+pub use chaining::{aes256_cbc_decrypt, aes256_cbc_encrypt};
 pub use cipher::aes128_block;
 pub use counter::aes256_ctr;
 pub use repeated::aes256_repeated;

@@ -40,6 +40,22 @@ pub chained-none : (key previous text : List ℕ) → chained key previous text 
 unfolding chained
 chained-none key previous text = refl
 
+pub cbc-is : (key iv text : List ℕ) → cbc key iv text ≡ chained key iv text (length text / 16)
+unfolding cbc
+cbc-is key iv text = refl
+
+-- One block, whose encryption is `block`, and what is behind it.
+pub chained-next : (key previous text block behind : List ℕ)
+    → 16 ≤ length text
+    → block ≡ cipher key (xor (take 16 text) previous)
+    → behind ≡ drop 16 text
+    → chained key previous text (length text / 16) ≡ block ++ chained key block behind (length behind / 16)
+unfolding chained
+chained-next key previous text block behind enough is_block is_behind =
+    let number : length text / 16 ≡ suc (length behind / 16) = omega (ap length is_behind ∙ length-drop 16 text) in
+    ap (chained key previous text) number
+    ∙ λ i. (sym is_block) i ++ chained key ((sym is_block) i) ((sym is_behind) i) (length behind / 16)
+
 one : (key previous decrypted block behind : List ℕ) (count : ℕ)
     → length previous ≡ 16
     → length decrypted ≡ 16

@@ -1,0 +1,99 @@
+-- The same key, nonce and first number take a text back: encrypted twice, it is the text.
+
+from Prim.Native.Nat use bit_xor, min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.chacha20.specs use
+    block, blocks_in, bytes_of, chacha20, combined, double_round, double_rounds, first_state, quarter_round, xor
+from Rattle.chacha20.specs.Lemmas.Steps use block-is, combined-done, combined-next, length-bytes_of
+from native.Bits use bit_xor_cancel_right
+from native.List use
+    drop, drop_left, drop_of_length-le, length, length-append, length-drop, length-set, length-take, length-zip_with, lengths, take, take-append-drop,
+    take_left, take_of_length-le
+from std.List use List, [], append-nil, zip_with, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+xor-cancels : (text mask : List ℕ) → length text ≤ length mask → xor (xor text mask) mask ≡ text
+unfolding zip_with
+xor-cancels [] mask fits = refl
+xor-cancels (t ∷ text) [] fits = absurd omega
+xor-cancels (t ∷ text) (m ∷ mask) fits = λ i. bit_xor_cancel_right t m i ∷ xor-cancels text mask omega i
+
+length-double_round : (state : List ℕ) → length (double_round state) ≡ length state
+unfolding double_round
+length-double_round state = simp length-set
+
+length-double_rounds : (state : List ℕ) (count : ℕ) → length (double_rounds state count) ≡ length state
+unfolding double_rounds
+length-double_rounds state zero = refl
+length-double_rounds state (suc count) =
+    length-double_round (double_rounds state count) ∙ length-double_rounds state count
+
+length-mask : (key : List ℕ) (number : ℕ) (nonce : List ℕ) → length (bytes_of (block key number nonce)) ≡ 64
+length-mask key number nonce =
+    let start = first_state key number nonce in
+    let sixteen : length (block key number nonce) ≡ 16 =
+      ap length (block-is key number nonce)
+      ∙ length-zip_with (λ mixed word. (mixed + word) % 2 ^ 32) (double_rounds start 10) start
+      ∙ ap (λ n. min n 16) (length-double_rounds start 10) in
+    length-bytes_of (block key number nonce) ∙ ap (λ n. 4 * n) sixteen
+
+one-long : (text mask : List ℕ) → length mask ≡ 64 → length (xor (take 64 text) mask) ≡ min 64 (length text)
+one-long text mask full = length-zip_with bit_xor (take 64 text) mask ∙ omega (length-take 64 text)
+
+pub length-combined : (key nonce text : List ℕ) (number count : ℕ)
+    → blocks_in text ≡ count
+    → length (combined key nonce text number (blocks_in text)) ≡ length text
+length-combined key nonce text number zero none =
+    let empty : length text ≡ 0 = omega in ap length (combined-done key nonce text number empty) ∙ sym empty
+length-combined key nonce text number (suc more) some_left =
+    let mask = bytes_of (block key number nonce) in
+    let after = drop 64 text in
+    let one_less : blocks_in after ≡ more = omega (length-drop 64 text) in
+    ap length (combined-next key nonce text number omega)
+    ∙ length-append (xor (take 64 text) mask) (combined key nonce after ((number + 1) % 2 ^ 32) (blocks_in after))
+    ∙ omega (one-long text mask (length-mask key number nonce), length-combined key nonce after ((number + 1) % 2 ^ 32) more one_less, length-drop 64 text)
+
+back-from : (key nonce text : List ℕ) (number count : ℕ)
+    → blocks_in text ≡ count
+    → (let once = combined key nonce text number (blocks_in text) in combined key nonce once number (blocks_in once) ≡ text)
+back-from key nonce text number zero none =
+    let empty : length text ≡ 0 = omega in
+    let nothing : text ≡ [] = sym (take_of_length-le text {i = 0} omega) in
+    let once = combined key nonce text number (blocks_in text) in
+    combined-done key nonce once number (length-combined key nonce text number zero none ∙ empty) ∙ sym nothing
+back-from key nonce text number (suc more) some_left =
+    let mask = bytes_of (block key number nonce) in
+    let full = length-mask key number nonce in
+    let next = (number + 1) % 2 ^ 32 in
+    let after = drop 64 text in
+    let one = xor (take 64 text) mask in
+    let others = combined key nonce after next (blocks_in after) in
+    let once = combined key nonce text number (blocks_in text) in
+    let one_less : blocks_in after ≡ more = omega (length-drop 64 text) in
+    let parts : once ≡ one ++ others = combined-next key nonce text number omega in
+    let long : length once ≡ length text = length-combined key nonce text number (suc more) some_left in
+    let one_long = one-long text mask full in
+    let others_long : length others ≡ length after = length-combined key nonce after next more one_less in
+    let either : (length one ≡ 64) ⊎ ((length one ≤ 64) × (length others ≡ 0)) = omega (one_long, others_long, length-drop 64 text) in
+    let front : take 64 once ≡ one = ap (take 64) parts ∙ elim either [
+      | inl whole ↦ ap (λ n. take n (one ++ others)) (sym whole) ∙ take_left one others
+      | inr (short, none) ↦
+          let nothing : others ≡ [] = sym (take_of_length-le others {i = 0} omega) in
+          ap (λ it. take 64 (one ++ it)) nothing ∙ ap (take 64) (append-nil one) ∙ take_of_length-le one {i = 64} short
+    ] in
+    let behind : drop 64 once ≡ others = ap (drop 64) parts ∙ elim either [
+      | inl whole ↦ ap (λ n. drop n (one ++ others)) (sym whole) ∙ drop_left one others
+      | inr (short, none) ↦
+          let nothing : others ≡ [] = sym (take_of_length-le others {i = 0} omega) in
+          ap (λ it. drop 64 (one ++ it)) nothing ∙ ap (drop 64) (append-nil one) ∙ drop_of_length-le one {i = 64} short ∙ sym nothing
+    ] in
+    combined-next key nonce once number omega
+    ∙ (λ i. xor (front i) mask ++ combined key nonce (behind i) next (blocks_in (behind i)))
+    ∙ (λ i. xor-cancels (take 64 text) mask (omega (length-take 64 text)) i ++ back-from key nonce after next more one_less i)
+    ∙ take-append-drop 64 text
+
+pub back : (key nonce text : List ℕ) → chacha20 key nonce (chacha20 key nonce text) ≡ text
+back key nonce text = back-from key nonce text 0 (blocks_in text) refl
+
+pub length-chacha20 : (key nonce text : List ℕ) → length (chacha20 key nonce text) ≡ length text
+length-chacha20 key nonce text = length-combined key nonce text 0 (blocks_in text) refl
