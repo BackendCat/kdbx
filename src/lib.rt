@@ -6,6 +6,8 @@
 //!
 //! A `Document` is a content that can be changed and written. An edit is a chain of small steps on its pieces, and
 //! `seal` makes a new file of it. All else stays as it was, also what this crate does not know.
+//!
+//! What is opened lies in memory, and is not wiped. A program that must not leave it in a core file has to tell the system.
 
 #![targets("x86_64-linux")]
 #![total]

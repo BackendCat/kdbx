@@ -5,6 +5,7 @@ use kdbx::{Document, EntryField, Error, Fresh, Limits, Secret, open, read_conten
 use std::process::ExitCode;
 
 /// The file with another password in the entry at `index`, and the old one in an earlier version, if the file keeps any.
+/// Don't write it over the old file: write it beside that, open it again and compare with `is_same_as`. Then rename.
 fn with_password(file: &[u8], secret: &Secret, index: usize, new: &[u8], now: u64, fresh: Fresh) -> Result<Vec<u8>, Error> {
     let opened = open(file, secret, &Limits::USUAL)?;
     let content = read_content(&opened.content)?;

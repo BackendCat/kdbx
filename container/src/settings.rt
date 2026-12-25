@@ -7,7 +7,8 @@ use argon2::{Cost, Kind};
 
 /// The most that a file may ask for. What the key costs is known from the header, so a file that asks for more is refused
 /// before that work starts. How long the content is gets known only when it is decrypted: more than allowed is not unpacked.
-/// These are no bounds on the memory of the process, which also holds the file and what is made of the content.
+/// These are no bounds on the memory of the process, which also holds the file and what is made of the content. The pieces of the
+/// document take most of that, and `read_content` has a limit of its own for them.
 #[derive(Clone, Copy)]
 pub struct Limits {
     /// Argon2's memory in bytes.

@@ -6,6 +6,8 @@
   precondition, breaks callers' proofs. A stronger clause breaks none.
 - What real KeePass programs write is read right. Anything else is refused by a name, never shown wrong and never silently empty.
 - The README's list of what is proved is the list. Do not add a sentence that no clause or test backs.
+- A new feature gets rows in [docs/guarantees.md](docs/guarantees.md), and is held against each row that is there. A row gets weaker only with a line in the
+  changelog.
 
 ## Setting up
 
@@ -33,12 +35,13 @@ tests/run.sh
 ```
 
 - `tests/expected.py` has small documents and the records that have to be read from them, written by hand.
-- `tests/program.py` runs the terminal program: outputs and statuses.
+- `tests/program.py` runs the terminal program: outputs, statuses, and what the system knows of it.
 - `tests/writing.py` saves files of every kind, and `tests/edits.py` edits them. Both compare whole trees: with the old one, and with the
   same edit made on the old one by hand.
-- `tests/saving.py` is about a save of the program: killed before each system call, each call failing, a full disk, others at the file.
-  It traces the program, so `kernel.yama.ptrace_scope` has to be 0 or 1.
-- `tests/whole.py` compares whole files after the program changed them: tree, header, attachments, and what has to be random.
+- `tests/saving.py` is about a save of the program: killed before each system call, each call failing, a full disk, others at the file,
+  and who may read the files. It traces the program, so `kernel.yama.ptrace_scope` has to be 0 or 1.
+- `tests/whole.py` compares whole files after the program changed them: tree, header, attachments, and what has to be random. With
+  `keepassxc-cli` it also changes files that KeePassXC wrote, and lets it merge copies.
 - `tests/compare.py` compares with pykeepass, and with files that KeePassXC saves if `keepassxc-cli` is there. `tests/run.sh FOLDER` adds
   the test files of the [keepass](https://github.com/sseemayer/keepass-rs) crate, `tests/resources` in its repository.
 

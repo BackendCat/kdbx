@@ -1,0 +1,121 @@
+# What kdbx promises
+
+The rows are about version 0.2.1. *Proof*: AnTT checked the contract of the function that is named, for every input. A contract speaks of what comes
+out **if** something comes out: that a good file is not refused is only tested. The terminal program is not proved, apart from calling
+proved functions, so what it does with files, screen and input rests on tests. **Nothing**: we mean it, and no check of ours holds it.
+Tests are in `tests/`, named as `file: function`.
+
+## Promises
+
+**Look something up**
+
+| Promise | Held by | Where |
+|---|---|---|
+| A file that was changed or cut anywhere is refused, and nothing of it is shown | proof (against the file's codes), tests | `open_container`; `compare.py: damaged_files` |
+| `list` shows every entry of the file, also those in the recycle bin, each with its own fields, or the file is refused | proof for the library, tests for what is printed | `read_vault`; `compare.py: own_files`, `program.py: printed_paths` |
+| Files by KeePassXC 2.8 with Argon2 or AES, AES-256 or ChaCha20 are read | tests; **nothing** for KeePass 2, KeePassDX and Strongbox | `compare.py: by_keepassxc`, `by_keepass_rs` |
+| Every key file that KeePassXC makes is taken | tests | `compare.py: key_files`, `by_keepassxc` |
+| A file of version 3 or of another one that kdbx can't read is named as that, and not as a wrong password. If the password seems wrong, the message says that a hardware key could be missing | tests | `program.py: messages`, `compare.py: wrong_files` |
+| Without `--reveal`, no `Password` and no protected value is printed, also not of earlier versions, nor found by `find` | tests | `program.py: what_is_hidden`, `values` |
+| No text of a file can send control characters to the terminal or stand for another entry | tests | `program.py: printed_paths`, `values` |
+| A title that fits two entries is refused, and both are listed. A path that only one entry has goes before titles, so a new entry is not taken for a removed one with its title | tests | `program.py: names`, `printed_paths` |
+| `show` tells on the standard error if a value only refers to another entry (`{REF:...}`) | tests | `program.py: references` |
+| Looking changes no file | tests | `program.py: looking` |
+| A crash leaves no core file with passwords, and other programs of the user can't read the memory of this one. If the system does not allow that, the program says so | tests, by what the kernel lets others see | `program.py: no_core_file` |
+| After Ctrl+C at the password, the terminal shows again what is typed. Not after Ctrl+Z | tests | `program.py: stopped_in_a_terminal` |
+
+**Change something**
+
+| Promise | Held by | Where |
+|---|---|---|
+| A change alters what was asked for, the times of the entry and its history, and no other piece of the document, known to kdbx or not | proof | `Document::set_fields`, `add_entry`, `recycle` (`HasNewFields`, `IsNewEntry`, `IsRecycled`) |
+| Attachments, ciphers, packing and the cost of the key stay as they are | proof, tests | `Document::seal` (`IsSavedAs`, `IsRenewed`); `whole.py: changed` |
+| `edit` keeps the entry as it was, as its last earlier version, unless the limits of the file leave none | proof; tests for how much a limit in bytes leaves | `set_fields` (`AreFieldsSet`); `edits.py: limits_of_keepassxc` |
+| `remove` moves the entry whole into the bin of the file, and deletes nothing. Without a bin it refuses | proof for the move, tests for the refusals | `recycle`; `edits.py: every_refusal`, `saving.py: commands` |
+| `add`, `edit` and `remove` name the path of the entry. If a number and a title are given and don't fit, nothing is done | tests | `saving.py: commands`, `program.py: names` |
+| Each save draws new random values, and never uses those of a save that failed | proof that they are used, tests that they differ | `IsRenewed`; `whole.py: is_fresh`, `after_an_error` |
+| A generated password has only the 64 characters, each as likely as the others | tests | `saving.py: generating` |
+| An empty new password is refused. At a terminal, one typed in two ways is too | tests | `saving.py: commands`, `program.py: new_password_in_a_terminal` |
+
+**Keep the file**
+
+| Promise | Held by | Where |
+|---|---|---|
+| Before FILE gets its new content, that was read back from the disk, opened, and found to be the document that was meant | proof for the comparison, tests for the order | `is_same_as`; `saving.py: every_call`, `another_save_at_any_moment` |
+| Wherever a save is killed, the old file is there, byte for byte, as FILE or beside it | tests | `saving.py: every_call` |
+| The same at a power cut | tests that the calls which wait for the disk come in the right order; no test cuts the power | `saving.py: order_for_the_disk` |
+| A full disk changes nothing, and is told | tests | `saving.py: full_disk`, `every_call` |
+| No save replaces or removes a `.bak` or any other file, also with many saves in one second | tests | `saving.py: what_a_save_could_harm`, `nothing_removed_after_the_first_name` |
+| Status 2 without `the file is changed, but` means that FILE is as it was; status 4 says what each name holds | tests | `saving.py: every_call`, `report_is_true` |
+| Nobody who could not read or write FILE before can do so after a save, or at any moment of it: the new file and the `.bak` have its mode and its access list (`setfacl`), and none if FILE has none | tests | `saving.py: rights` |
+| Owner and group stay, or the save is refused | tests for the group; the owner goes by the same call, and a test of it would need root | `saving.py: group` |
+| A link stays a link. A second hard link or a read-only FILE is refused | tests | `saving.py: kinds_of_files`, `what_a_save_could_harm` |
+
+**Use the library**
+
+| Promise | Held by | Where |
+|---|---|---|
+| No input makes it panic or run for ever | proof, except where there is too little memory | `#![total]` in `src/lib.rt` and `container/src/lib.rt`; `compare.py: odd_contents` |
+| No key is derived whose cost is above the limits | proof | `open_container` (`IsWithin`); `compare.py: wrong_files` |
+| No document of more than 16,777,216 pieces is read, where an attribute counts as four. That bounds the memory: [below](#how-much-memory) | proof for the number, measured for the memory | `read_content` (`few`); `compare.py: most_pieces` |
+| What `seal` writes, `open` opens again | proof that it meets the definition of a file; tests that `open` takes it | `seal`; `writing.py: every_kind` |
+| The library opens no file and no connection, and prints nothing | proof for all but `open_container` and `seal`, which may do anything as Rattle's gzip states no effects | `specs/Allows.antt`, `container/specs/Allows.antt` |
+
+## Together
+
+| Promise | Held by | Where |
+|---|---|---|
+| Two saves by kdbx at once: both changes are there, or one is refused | tests with a held lock | `saving.py: who_else` |
+| FILE changed, or closed to others, while the password was typed or the new file was written: refused, the other change stays | tests | `saving.py: who_else`, `rights` |
+| Whatever another program puts at FILE during a save is still in the folder afterwards | tests | `saving.py: another_save_at_any_moment`, `writers_in_progress` |
+| While KeePassXC has FILE open, or KeePass with its lock file, no save takes place | tests | `saving.py: who_else` |
+| KeePassXC reads a changed file as it reads the same change made by hand | tests | `edits.py: edited` |
+| A file that KeePassXC wrote, with history, attachments and custom data, can be changed here, and KeePassXC gives the attachment back | tests | `whole.py: written_by_keepassxc` |
+| After a merge in KeePassXC, a change, an addition and a removal made here win over the older copy, whichever is merged into the other | tests | `whole.py: merged` |
+| After a killed save the next one works, and names the hidden file that is left. It never names one of a save that is running | tests; while one is running, the next is refused | `saving.py: every_call`, `left_over` |
+
+## How much memory
+
+Measured with version 0.2.1, the key apart, which takes up to 1 GiB before that:
+
+| File | To look | To change |
+|---|---|---|
+| 20,000 entries with three earlier versions each, 90 MiB of XML | 1.0 GB | 2.1 GB |
+| The worst document found with as many pieces as are allowed, 123 MiB of XML. Packed it is a small file | 2.6 GB | 4.7 GB |
+| One text of 100 MiB in the document | 0.2 GB | 0.8 GB |
+| One attachment of 100 MiB | 0.3 GB | 0.6 GB |
+
+The last two grow with their length, up to 512 MiB for all of the content. A file can be at both limits, so add them. With less memory the program ends
+by a signal and without a message, and FILE is as it was. For files by others set a limit yourself, such as `ulimit -v 2000000`.
+
+## What we rely on
+
+- **AnTT and Rattle's compiler.** If wrong, the proofs may be, or the program is another one.
+- **The definitions in `specs`** are those of KeePass. If not, files are read wrongly; tests against KeePassXC and pykeepass look for that.
+- **SHA-2, HMAC, AES, ChaCha20 and Argon2.** If broken, so is every KeePass file.
+- **The system's random bytes.** If they repeat, two versions of a file give away what is in them.
+- **The disk** keeps what it confirmed. If not, a power cut may cost the last save, or both.
+- **The clock.** It dates `.bak` files and decides which change wins in a merge.
+
+## What we do not promise
+
+- **That a removed or changed password is gone.** It is in the bin, the history and each `.bak`. Change it at the service.
+- **That a new password of the file protects the old copies.** Each `.bak` opens with the one it had, also in the cloud. Delete them there too.
+- **That a change wins in a merge if a clock was wrong.** If the entry was last changed by a clock that is ahead, as on a phone, a merge brings the old
+  password back, and yours is an earlier version. Look at the entry after a merge.
+- **That `.bak` files are cleared.** Every save adds one of full size. Delete old ones yourself, and keep a few.
+- **That two programs can write at once.** Close the others and pause what syncs the file.
+- **Safety from a program with the user's rights that is meant to harm**, or from one with more rights. Nothing is wiped from memory, and it can get into the swap.
+- **That a program on top of the library leaves no core file.** Only the program can switch them off: `prctl_set_dumpable(4, 0)` before it asks for a password.
+- **Other attributes than the access list of Linux** after a save. Set them again.
+- **That an entry in the bin or an expired one is marked.** The path of the first begins with the name of the bin. For the second use KeePassXC.
+- **Reading old files.** Version 3.1 and older: save it as KDBX 4 in KeePassXC. A `.kdb` of KeePass 1 is called no KeePass file.
+- **Files that need a hardware key.**
+- **Any strength of key, or speed.** Over 1 GiB for Argon2 or 100 million rounds of AES is refused. AES takes about 40 times as long as in
+  KeePassXC, so 40 seconds for what it calls one second, and three times that for a change. Choose Argon2 there.
+  An entry with thousands of versions or fields is slow to change.
+- **That your own program saves safely with the library.** It gives bytes. Write them to a new file, open that again with `is_same_as`, and only then rename.
+- **That a saved file can be read in only one way.** No proof says so. KeePassXC and pykeepass read it as we do.
+- **That the document is valid XML,** beyond what the readers in the tests take. `xml/specs/Lib.antt` says what it lets pass.
+- **The same earlier versions as KeePassXC 2.7** where a file limits them by bytes: it counts custom data in another way than 2.8.
+- **References, one-time codes, expiry, tags, and bringing out attachments.** Use KeePassXC.
