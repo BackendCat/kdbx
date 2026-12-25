@@ -68,8 +68,8 @@ def oracle(path, password, key_file=None):
             entry = len(entries) - 1
             for string in element.findall("String"):
                 value = string.find("Value")
-                is_protected = str(value.get("Protected") == "True").lower()
-                own.append(f"field {is_protected} {hexadecimal(text(string, 'Key'))} {hexadecimal(value.text)}")
+                is_protected = str(value is not None and value.get("Protected") == "True").lower()
+                own.append(f"field {is_protected} {hexadecimal(text(string, 'Key'))} {hexadecimal(text(string, 'Value'))}")
             for binary in element.findall("Binary"):
                 data = vault.binaries[int(binary.find("Value").get("Ref"))]
                 own.append(f"attachment {hexadecimal(text(binary, 'Key'))} {hashlib.sha256(data).hexdigest()}")
@@ -120,6 +120,7 @@ def everything(rng, entry_count=6):
         parts += [string(rng.choice(words) + str(n), rng.choice(words), rng.choice([stream, None])) for n in range(3)]
         for n in range(rng.randrange(3)):
             parts.append(f'<Binary><Key>{escape(rng.choice(words))}{n}</Key><Value Ref="{rng.randrange(4)}"/></Binary>')
+        parts.append("<String><Key>no value</Key></String><String><Value>no key</Value></String>")
         if depth == 0:
             parts.append("<History>" + "".join(entry(1) for _ in range(rng.randrange(3))) + "</History>")
         return "".join(parts) + "</Entry>\n"
