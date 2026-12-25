@@ -1,0 +1,45 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.xml.crate.given use
+    cuts-split_at-given, cuts-split_while-given, pieces-read-given, pieces-tag-given
+from Rattle.xml.specs use
+    AreAttributes, AreFormed, Nested, is_in, written_all, written_attributes
+from Rattle.xml.types use pieces-Piece as Piece
+from native.List use drop, get_elem?, length
+from std.Bool use false, true
+from std.List use List, [], map, ◌++◌
+from std.Logic use ◌≢◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub cuts-split_while {𝓁} : cuts-split_while-given {𝓁, _}
+cuts-split_while = record {
+  loop-i = λ now.
+      (now.i ≤ length now.text.now)
+      × ((j byte : ℕ) → j < now.i → get_elem? now.text.now j ≡ some byte → is_in now.class byte ≡ true);
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+abbrev pub cuts-split_at {𝓁} : cuts-split_at-given {𝓁, _}
+cuts-split_at = record {
+  loop-i = λ now. (j : ℕ) → j < now.i → (after : List ℕ) → drop j now.text.now ≢ now.mark.now ++ after;
+}
+
+abbrev pub pieces-tag {𝓁} : pieces-tag-given {𝓁, _}
+pieces-tag = record {
+  loop-rest = λ now.
+      (now.after.now ≡ written_attributes now.attributes ++ now.rest.now) × AreAttributes now.attributes;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub pieces-read {𝓁} : pieces-read-given {𝓁, _}
+pieces-read = record {
+  loop-rest = λ now.
+      (now.text.now ≡ written_all now.pieces ++ now.rest.now)
+      × AreFormed now.pieces
+      × ((later : List Piece)
+          → Nested now.started (map (λ name. name.now) now.open) later
+          → Nested false [] (now.pieces ++ later));
+  loop-rest-measure = λ now. length now.rest;
+}

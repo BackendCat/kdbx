@@ -1,0 +1,164 @@
+//! Reads a document piece by piece.
+
+ghost { from std.List use map };
+
+use super::cuts::{Class, behind, split_at, split_while};
+
+/// One piece of a document. All of its text is there, with the spaces, so nothing is lost in writing it.
+#[derive(Drop)]
+pub enum Piece<'a> {
+    /// `<name ...>`
+    Open(Tag<'a>),
+    /// `<name ... />`
+    Empty(Tag<'a>),
+    /// `</name >`, as the name and the space behind it.
+    Close(&'a [u8], &'a [u8]),
+    /// Text between tags, with its entities as they are written.
+    Text(&'a [u8]),
+    /// `<!-- ... -->`
+    Comment(&'a [u8]),
+    /// `<![CDATA[ ... ]]>`
+    Raw(&'a [u8]),
+    /// `<? ... ?>`, also for the XML declaration.
+    Instruction(&'a [u8]),
+}
+
+#[derive(Drop)]
+pub struct Tag<'a> {
+    pub name: &'a [u8],
+    pub attributes: Vec<Attribute<'a>>,
+    /// The space behind the last attribute.
+    pub gap: &'a [u8],
+}
+
+/// `gap name sign "value"`: `gap` is the space before the name, `sign` is `=` and the space around it.
+#[derive(Clone, Copy)]
+pub struct Attribute<'a> {
+    pub gap: &'a [u8],
+    pub name: &'a [u8],
+    pub sign: &'a [u8],
+    pub quote: u8,
+    pub value: &'a [u8],
+}
+
+/// The pieces of a document that has one element at the top, whose tags match, and that declares no document type.
+pub fn read(text: &[u8]) -> Option<Vec<Piece<'_>>>
+    ensures all { (pieces : _) → result ≡ Some pieces → specs.written_all pieces ≡ text.now }
+    ensures formed { (pieces : _) → result ≡ Some pieces → specs.AreFormed pieces }
+    ensures nested { (pieces : _) → result ≡ Some pieces → specs.Nested false [] pieces }
+{
+    let mut pieces = Vec::new();
+    let mut open = Vec::new();
+    let mut started = false;
+    let mut rest = text;
+    while !rest.is_empty() {
+        let (next, after) = piece(rest)?;
+        if !fits(started, &open, &next) {
+            return None;
+        }
+
+        match &next {
+            Piece::Open(tag) => {
+                started = true;
+                open.push(tag.name);
+            }
+            Piece::Empty(_) => started = true,
+            Piece::Close(..) => {
+                open.pop();
+            }
+            _ => {}
+        }
+        pieces.push(next);
+        rest = after;
+    }
+    if started && open.is_empty() { Some(pieces) } else { None }
+}
+
+/// If the piece can stand here: `open` has the names of the elements around it, and `started` tells if there was one yet.
+fn fits(started: bool, open: &[&[u8]], piece: &Piece) -> bool
+    ensures { result ≡ true → specs.Fits started (map (λ name. name.now) open.now) piece.now }
+{
+    match piece {
+        Piece::Open(_) | Piece::Empty(_) => !open.is_empty() || !started,
+        Piece::Close(name, _) => !open.is_empty() && open[open.len() - 1] == *name,
+        Piece::Text(text) => !open.is_empty() || split_while(text, Class::Space).1.is_empty(),
+        Piece::Raw(_) => !open.is_empty(),
+        Piece::Comment(_) | Piece::Instruction(_) => true,
+    }
+}
+
+fn piece(text: &[u8]) -> Option<(Piece<'_>, &[u8])>
+    requires { 0 < length text.now }
+    ensures all { (read : _) → result ≡ Some read → text.now ≡ specs.written read.0 ++ read.1.now }
+    ensures formed { (read : _) → result ≡ Some read → specs.IsFormed read.0 }
+{
+    if text[0] != b'<' {
+        let (words, rest) = split_while(text, Class::Text);
+        return Some((Piece::Text(words), rest));
+    }
+    if let Some(after) = behind(text, b"<!--") {
+        let (comment, rest) = split_at(after, b"--")?;
+        return Some((Piece::Comment(comment), behind(rest, b">")?));
+    }
+    if let Some(after) = behind(text, b"<![CDATA[") {
+        let (raw, rest) = split_at(after, b"]]>")?;
+        return Some((Piece::Raw(raw), rest));
+    }
+    if let Some(after) = behind(text, b"<?") {
+        let (instruction, rest) = split_at(after, b"?>")?;
+        return Some((Piece::Instruction(instruction), rest));
+    }
+    if let Some(after) = behind(text, b"</") {
+        let (name, rest) = split_while(after, Class::Name);
+        let (gap, rest) = split_while(rest, Class::Space);
+        let rest = behind(rest, b">")?;
+        return if name.is_empty() { None } else { Some((Piece::Close(name, gap), rest)) };
+    }
+
+    let (tag, rest) = tag(&text[1..])?;
+    if let Some(rest) = behind(rest, b"/>") {
+        return Some((Piece::Empty(tag), rest));
+    }
+    Some((Piece::Open(tag), behind(rest, b">")?))
+}
+
+fn tag(text: &[u8]) -> Option<(Tag<'_>, &[u8])>
+    ensures all { (read : _) → result ≡ Some read → text.now ≡ specs.written_tag read.0 ++ read.1.now }
+    ensures formed { (read : _) → result ≡ Some read → specs.IsTag read.0 }
+{
+    let (name, after) = split_while(text, Class::Name);
+    if name.is_empty() {
+        return None;
+    }
+
+    let mut attributes = Vec::new();
+    let mut rest = after;
+    while let Some((attribute, after)) = attribute(rest) {
+        attributes.push(attribute);
+        rest = after;
+    }
+    let (gap, rest) = split_while(rest, Class::Space);
+    Some((Tag { name, attributes, gap }, rest))
+}
+
+fn attribute(text: &[u8]) -> Option<(Attribute<'_>, &[u8])>
+    ensures all { (read : _) → result ≡ Some read → text.now ≡ specs.written_attribute read.0 ++ read.1.now }
+    ensures formed { (read : _) → result ≡ Some read → specs.IsAttribute read.0 }
+{
+    let (gap, rest) = split_while(text, Class::Space);
+    let (name, sign_on) = split_while(rest, Class::Name);
+    let (before, rest) = split_while(sign_on, Class::Space);
+    let (after, rest) = split_while(behind(rest, b"=")?, Class::Space);
+    if gap.is_empty() || name.is_empty() || rest.is_empty() {
+        return None;
+    }
+
+    let sign = &sign_on[..before.len() + 1 + after.len()];
+    let quote = rest[0];
+    if quote != b'"' && quote != b'\'' {
+        return None;
+    }
+    let (value, rest) = split_while(&rest[1..], Class::Quoted(quote));
+    let rest = behind(rest, &[quote])?;
+    Some((Attribute { gap, name, sign, quote, value }, rest))
+}

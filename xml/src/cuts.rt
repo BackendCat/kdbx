@@ -1,0 +1,68 @@
+//! Cuts a text in two.
+
+ghost { from native.List use get_elem? as item_at };
+
+/// What a byte may be part of.
+#[derive(Clone, Copy)]
+pub enum Class {
+    Space,
+    Name,
+    Text,
+    /// Inside double or single quotes, whichever is given.
+    Quoted(u8),
+}
+
+pub fn is_in(class: Class, byte: u8) -> bool
+    ensures { result ≡ specs.is_in class byte }
+{
+    match class {
+        Class::Space => byte == b' ' || byte == b'\n' || byte == b'\r' || byte == b'\t',
+        Class::Name => {
+            !matches!(
+                byte,
+                b' ' | b'\n' | b'\r' | b'\t' | b'<' | b'>' | b'/' | b'=' | b'"' | b'\'' | b'&' | b'?' | b'!'
+            )
+        }
+        Class::Text => byte != b'<',
+        Class::Quoted(quote) => byte != quote && byte != b'<',
+    }
+}
+
+/// The longest front of `text` that is all of this class, and what is behind it.
+pub fn split_while(text: &[u8], class: Class) -> (&[u8], &[u8])
+    ensures all { text.now ≡ result.0.now ++ result.1.now }
+    ensures within { specs.AllIn class result.0.now }
+    ensures longest { (byte : ℕ) → item_at result.1.now 0 ≡ Some byte → specs.is_in class byte ≡ false }
+{
+    let mut i = 0;
+    while i < text.len() && is_in(class, text[i]) {
+        i += 1;
+    }
+    text.split_at(i)
+}
+
+/// What is behind `mark`, if `text` starts with it.
+pub fn behind<'a>(text: &'a [u8], mark: &[u8]) -> Option<&'a [u8]>
+    ensures found { (rest : _) → result ≡ Some rest → text.now ≡ mark.now ++ rest.now }
+    ensures none { result ≡ None → (rest : List ℕ) → text.now ≢ mark.now ++ rest }
+{
+    let (front, rest) = text.split_at_checked(mark.len())?;
+    if front == mark { Some(rest) } else { None }
+}
+
+/// What is before the first `mark`, and what is behind it.
+pub fn split_at<'a>(text: &'a [u8], mark: &[u8]) -> Option<(&'a [u8], &'a [u8])>
+    requires { 0 < length mark.now }
+    ensures {
+        (parts : _) → result ≡ Some parts
+            → (text.now ≡ parts.0.now ++ mark.now ++ parts.1.now) × specs.Lacks mark.now parts.0.now
+    }
+{
+    for i in 0..text.len() {
+        let (before, left) = text.split_at(i);
+        if let Some(rest) = behind(left, mark) {
+            return Some((before, rest));
+        }
+    }
+    None
+}

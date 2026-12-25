@@ -1,0 +1,115 @@
+-- One more piece or attribute behind those that were read, and cuts of a text.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.xml.specs use
+    AllIn, AreAttributes, AreFormed, Fits, IsAttribute, IsFormed, Lacks, Nested, has_started, is_in,
+    open_after, written, written_all, written_attribute, written_attributes
+from Rattle.xml.types use
+    cuts-Class as Class, pieces-Attribute as Attribute, pieces-Piece as Piece
+from native.Bool use eqb
+from native.List use drop, drop_left, elements, get_elem?, length, length-append, length-take_of_le, lengths, take, take_left
+from std.Bool use Bool, false, true
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub attributes-next : (done : List Attribute) (next : Attribute)
+    → written_attributes (done ++ [ next ]) ≡ written_attributes done ++ written_attribute next
+attributes-next [] next = append-nil (written_attribute next)
+attributes-next (first ∷ rest) next =
+    ap (λ it. written_attribute first ++ it) (attributes-next rest next)
+    ∙ sym (append_assoc (written_attribute first) (written_attributes rest) (written_attribute next))
+
+pub pieces-next : (done : List Piece) (next : Piece)
+    → written_all (done ++ [ next ]) ≡ written_all done ++ written next
+pieces-next [] next = append-nil (written next)
+pieces-next (first ∷ rest) next =
+    ap (λ it. written first ++ it) (pieces-next rest next)
+    ∙ sym (append_assoc (written first) (written_all rest) (written next))
+
+pub each-next {ℓ} : {A : Type ℓ} (P : A → Type 0) (done : List A) (next : A)
+    → ((i : ℕ) (item : A) → get_elem? done i ≡ some item → P item)
+    → P next
+    → (i : ℕ) (item : A) → get_elem? (done ++ [ next ]) i ≡ some item → P item
+each-next P [] next all one zero item is_item =
+    let same : next ≡ item = cc in subst P same one
+each-next P [] next all one (suc i) item is_item = all i item is_item
+each-next P (first ∷ rest) next all one zero item is_item = all zero item is_item
+each-next P (first ∷ rest) next all one (suc i) item is_item =
+    each-next P rest next (λ i item is. all (suc i) item is) one i item is_item
+
+pub lacks : (mark text rest : List ℕ) (i : ℕ)
+    → 0 < length mark
+    → i ≤ length text
+    → take i text ++ mark ++ rest ≡ text
+    → ((j : ℕ) → j < i → (after : List ℕ) → drop j text ≢ mark ++ after)
+    → Lacks mark (take i text)
+lacks mark text rest i some_mark inside all before_none before after same =
+    let within : length before < i =
+      let sizes : i ≡ length before + (length mark + length after) =
+        sym (length-take_of_le i text inside)
+        ∙ ap length same
+        ∙ length-append (before ++ mark) after
+        ∙ ap (λ n. n + length after) (length-append before mark)
+        ∙ omega in
+      omega in
+    let behind = after ++ (mark ++ rest) in
+    let whole : text ≡ before ++ (mark ++ behind) =
+      sym all
+      ∙ append_assoc (take i text) mark rest
+      ∙ ap (λ it. it ++ (mark ++ rest)) (same ∙ append_assoc before mark after)
+      ∙ append_assoc before (mark ++ after) (mark ++ rest)
+      ∙ ap (λ it. before ++ it) (append_assoc mark after (mark ++ rest)) in
+    before_none (length before) within behind
+      (ap (drop (length before)) whole ∙ drop_left before (mark ++ behind))
+
+pub written-some : (piece : Piece) → IsFormed piece → 0 < length (written piece)
+written-some (Piece.Open tag) formed = grind lengths
+written-some (Piece.Empty tag) formed = grind lengths
+written-some (Piece.Close name gap) formed = grind lengths
+written-some (Piece.Text text) (some_text, _) = not_empty text.now some_text
+  where
+    not_empty : (text : List ℕ) → text ≢ [] → 0 < length text
+    not_empty [] some_text = absurd (some_text refl)
+    not_empty (first ∷ rest) some_text = grind lengths
+written-some (Piece.Comment text) formed = grind lengths
+written-some (Piece.Raw text) formed = grind lengths
+written-some (Piece.Instruction text) formed = grind lengths
+
+-- The sign of an attribute is cut out by its length.
+pub sign-is : (sign_on before behind after rest : List ℕ)
+    → sign_on ≡ before ++ behind
+    → behind ≡ [ 61 ] ++ (after ++ rest)
+    → (count : ℕ)
+    → count ≡ length before + 1 + length after
+    → (take count sign_on ≡ before ++ 61 ∷ after) × (sign_on ≡ (before ++ 61 ∷ after) ++ rest)
+sign-is sign_on before behind after rest is_sign_on is_behind count is_count =
+    let sign = before ++ 61 ∷ after in
+    let whole : sign_on ≡ sign ++ rest =
+      is_sign_on ∙ ap (λ it. before ++ it) is_behind ∙ sym (append_assoc before (61 ∷ after) rest) in
+    let long : count ≡ length sign = is_count ∙ omega (length-append before (61 ∷ after)) in
+    (ap (take count) whole ∙ ap (λ n. take n (sign ++ rest)) long ∙ take_left sign rest, whole)
+
+pub attribute-is : (text gap named name sign_on sign quoted value behind rest : List ℕ) (quote : ℕ)
+    → text ≡ gap ++ named
+    → named ≡ name ++ sign_on
+    → sign_on ≡ sign ++ quote ∷ quoted
+    → quoted ≡ value ++ behind
+    → behind ≡ [ quote ] ++ rest
+    → text ≡ (gap ++ name ++ sign ++ quote ∷ value ++ [ quote ]) ++ rest
+attribute-is text gap named name sign_on sign quoted value behind rest quote a b c d e =
+    rw (a, b, c, d, e) (simp append_assoc)
+
+pub some-around {ℓ} : {A : Type ℓ} (name_of : A → List ℕ) (around : List A)
+    → eqb (length around) 0 ≡ false
+    → map name_of around ≢ []
+some-around name_of [] some_left same = grind only some_left
+some-around name_of (first ∷ rest) some_left same = cc
+
+pub get_elem?-map {ℓ} : {A : Type ℓ} (name_of : A → List ℕ) (around : List A) (i : ℕ) (item : A)
+    → get_elem? around i ≡ some item
+    → get_elem? (map name_of around) i ≡ some (name_of item)
+get_elem?-map name_of [] i item is_item = grind only is_item
+get_elem?-map name_of (first ∷ rest) zero item is_item = ap (λ it. elim it [ some x ↦ some (name_of x) | none ↦ none ]) is_item
+get_elem?-map name_of (first ∷ rest) (suc i) item is_item = get_elem?-map name_of rest i item is_item

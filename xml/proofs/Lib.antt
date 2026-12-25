@@ -1,0 +1,282 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_drop, at_take, drop_next
+from Rattle.xml.crate.needs use
+    cuts-behind-returns-clause-found-goal, cuts-split_at-returns-in-Some-goal,
+    cuts-split_while-returns-clause-all-goal, cuts-split_while-returns-clause-longest-goal,
+    cuts-split_while-returns-clause-within-goal, pieces-attribute-returns-clause-all-goal,
+    pieces-attribute-returns-clause-formed-goal, pieces-fits-returns-goal, pieces-read-loop-rest-preserved-goal,
+    pieces-read-loop-rest-smaller-goal, pieces-read-returns-clause-nested-goal,
+    pieces-tag-loop-rest-preserved-goal
+from Rattle.xml.specs use
+    AllIn, AreAttributes, AreFormed, Fits, IsAttribute, IsFormed, IsName, Lacks, Nested, has_started, is_in,
+    open_after, written, written_all, written_attribute, written_attributes
+from Rattle.xml.specs.Lemmas.Steps use attribute-is, attributes-next, each-next, get_elem?-map, lacks, pieces-next, sign-is, some-around, written-some
+from Rattle.xml.types use cuts-Class as Class, pieces-Attribute as Attribute, pieces-Piece as Piece
+from native.Bool use eqb
+from native.List use
+    drop, get_elem?, length, length-append, length-map, length-take, lengths, map-take, take, take-append-drop, take_of_length-le
+from std.Bool use Bool, false, true
+from std.List use List, [], append-nil, append_assoc, map, map-append, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (with_elements, with_lists, append-nil, append_assoc)
+
+pub cuts-split_while-returns-clause-all {𝓁} : cuts-split_while-returns-clause-all-goal {𝓁}
+cuts-split_while-returns-clause-all known =
+    sym (take-append-drop known.loop-i.i known.args.text.now)
+    ∙ λ i. (sym known.split_at.ensures.front) i ++ (sym known.split_at.ensures.rest) i
+
+pub cuts-split_while-returns-clause-within {𝓁} : cuts-split_while-returns-clause-within-goal {𝓁}
+cuts-split_while-returns-clause-within known j byte is_byte =
+    let i = known.loop-i.i in
+    let text = known.args.text.now in
+    let taken : get_elem? (take i text) j ≡ some byte = ap (λ it. get_elem? it j) (sym known.split_at.ensures.front) ∙ is_byte in
+    let inside : j < i = omega (at_bound (take i text) j taken, length-take i text) in
+    known.loop-i.invariant.1 j byte inside (sym (at_take text i j inside) ∙ taken)
+
+pub cuts-split_while-returns-clause-longest {𝓁} : cuts-split_while-returns-clause-longest-goal {𝓁}
+cuts-split_while-returns-clause-longest known byte is_byte =
+    let i = known.loop-i.i in
+    let text = known.args.text.now in
+    let here : get_elem? text i ≡ some byte =
+      sym (at_drop text i) ∙ ap (λ it. get_elem? it 0) (sym known.split_at.ensures.rest) ∙ is_byte in
+    elim known.not-then-i-len.branch [
+      | inl way ↦ absurd (omega (at_bound text i here, way.if-i-len.is, known.len.ensures.value))
+      | inr way ↦
+          let same : way.element-text.value ≡ byte = grind only (here, way.element-text.is) in
+          sym (way.is_in.ensures.value ∙ ap (is_in known.args.class) same) ∙ way.if-is_in.is
+    ]
+
+pub cuts-behind-returns-clause-found {𝓁} : cuts-behind-returns-clause-found-goal {𝓁}
+cuts-behind-returns-clause-found known rest found =
+    let count = length known.args.mark.now in
+    let text = known.args.text.now in
+    elim known.if-eq.branch [
+      | inl way ↦
+          let same : known.in_ok-front.field-0.1 ≡ rest = grind only (way.value-is, found) in
+          let front : take count text ≡ known.args.mark.now = grind with_elements in
+          let left : drop count text ≡ rest.now = grind (with_elements, same) in
+          sym (take-append-drop count text) ∙ λ i. front i ++ left i
+      | inr way ↦ absurd (grind only (way.value-is, found))
+    ]
+
+pub cuts-split_at-returns-in-Some {𝓁} : cuts-split_at-returns-in-Some-goal {𝓁}
+cuts-split_at-returns-in-Some known parts found =
+    let i = known.loop-i.i in
+    let text = known.args.text.now in
+    let mark = known.args.mark.now in
+    let left = known.in-Some.field-0 in
+    let behind : drop i text ≡ mark ++ left.now =
+      sym known.split_at-before.ensures.rest ∙ known.behind.ensures.found left known.in-Some.is in
+    let whole : take i text ++ mark ++ left.now ≡ text =
+      append_assoc (take i text) mark left.now
+      ∙ ap (λ it. take i text ++ it) (sym behind)
+      ∙ take-append-drop i text in
+    let first : parts.0.now ≡ take i text = grind only (found, known.split_at-before.ensures.front) in
+    let second : parts.1 ≡ left = grind only found in
+    (sym whole ∙ (λ at. (sym first) at ++ mark ++ ((sym second) at).now),
+      subst (Lacks mark) (sym first)
+        (lacks mark text left.now i known.requires omega whole known.loop-i.invariant))
+
+pub pieces-tag-loop-rest-preserved {𝓁} : pieces-tag-loop-rest-preserved-goal {𝓁}
+pieces-tag-loop-rest-preserved known =
+    let done = known.loop-rest.attributes in
+    let next = known.in-Some.field-0.0 in
+    let left = known.in-Some.field-0.1 in
+    let (all, formed) = known.loop-rest.invariant in
+    let grown : known.borrow-push.new ≡ done ++ [ next ] = known.push.ensures.value in
+    (all
+      ∙ ap (λ it. written_attributes done ++ it) (known.attribute.ensures.all known.in-Some.field-0 known.in-Some.is)
+      ∙ sym (append_assoc (written_attributes done) (written_attribute next) left.now)
+      ∙ ap (λ it. it ++ left.now) (sym (attributes-next done next) ∙ ap written_attributes (sym grown)),
+      subst AreAttributes (sym grown)
+        (each-next IsAttribute done next formed (known.attribute.ensures.formed known.in-Some.field-0 known.in-Some.is)))
+
+pub pieces-read-loop-rest-smaller {𝓁} : pieces-read-loop-rest-smaller-goal {𝓁}
+pieces-read-loop-rest-smaller known =
+    let next = known.in_ok-next.field-0 in
+    let some_written : 0 < length (written next.0) =
+      written-some next.0 (known.piece-next.ensures.formed next known.in_ok-next.is) in
+    let sizes : length known.loop-rest.rest.now ≡ length (written next.0) + length next.1.now =
+      ap length (known.piece-next.ensures.all next known.in_ok-next.is) ∙ length-append (written next.0) next.1.now in
+    omega
+
+pub pieces-read-loop-rest-preserved {𝓁} : pieces-read-loop-rest-preserved-goal {𝓁}
+pieces-read-loop-rest-preserved known =
+    let done = known.loop-rest.pieces in
+    let next = known.in_ok-next.field-0.0 in
+    let left = known.in_ok-next.field-0.1 in
+    let (all, formed, nested) = known.loop-rest.invariant in
+    let grown : known.borrow-push-2.new ≡ done ++ [ next ] = known.push-2.ensures.value in
+    (all
+      ∙ ap (λ it. written_all done ++ it) (known.piece-next.ensures.all known.in_ok-next.field-0 known.in_ok-next.is)
+      ∙ sym (append_assoc (written_all done) (written next) left.now)
+      ∙ ap (λ it. it ++ left.now) (sym (pieces-next done next) ∙ ap written_all (sym grown)),
+      subst AreFormed (sym grown)
+        (each-next IsFormed done next formed (known.piece-next.ensures.formed known.in_ok-next.field-0 known.in_ok-next.is)),
+      λ later follows.
+        let names = map (λ name. name.now) in
+        let around = names known.loop-rest.open in
+        let started = known.loop-rest.started in
+        let lent : known.deref.result.now ≡ known.loop-rest.open = grind in
+        let fits_here : Fits started around next =
+          subst (λ names. Fits started (map (λ name. name.now) names) next) lent
+            (known.fits.ensures.value known.if-not-fits.is) in
+        let moved : (has_started started next ≡ known.match-next.started)
+            × (open_after around next ≡ map (λ name. name.now) known.match-next.open) =
+          elim known.match-next.branch [
+            | inl way ↦ (ap (has_started started) way.in-Open.is ∙ sym way.started-is, 
+                ap (open_after around) way.in-Open.is
+                ∙ sym (map-append (λ name. name.now) known.loop-rest.open [ way.in-Open.field-0.name ])
+                ∙ sym (ap names (way.open-is ∙ way.push.ensures.value)))
+            | inr (inl way) ↦ (ap (has_started started) way.in-Empty.is ∙ sym way.started-is, 
+                ap (open_after around) way.in-Empty.is ∙ sym (ap names way.open-is))
+            | inr (inr (inl way)) ↦ (ap (has_started started) way.in-Close.is ∙ sym way.started-is, 
+                ap (open_after around) way.in-Close.is
+                ∙ ap (λ n. take (n - 1) around) (length-map known.loop-rest.open (λ name. name.now))
+                ∙ sym (map-take (λ name. name.now) (length known.loop-rest.open - 1) known.loop-rest.open)
+                ∙ sym (ap names (way.open-is ∙ way.pop.ensures.rest)))
+            | inr (inr (inr way)) ↦ 
+                elim way.in_default.is [
+                  | inl it ↦ (ap (has_started started) it.is ∙ sym way.started-is, ap (open_after around) it.is ∙ sym (ap names way.open-is))
+                  | inr (inl it) ↦ (ap (has_started started) it.is ∙ sym way.started-is, ap (open_after around) it.is ∙ sym (ap names way.open-is))
+                  | inr (inr (inl it)) ↦ (ap (has_started started) it.is ∙ sym way.started-is, ap (open_after around) it.is ∙ sym (ap names way.open-is))
+                  | inr (inr (inr it)) ↦ (ap (has_started started) it.is ∙ sym way.started-is, ap (open_after around) it.is ∙ sym (ap names way.open-is))
+                ]
+          ] in
+        let ahead : Nested (has_started started next) (open_after around next) later =
+          subst (λ is_open. Nested (has_started started next) is_open later) (sym moved.1)
+            (subst (λ is_started. Nested is_started (map (λ name. name.now) known.match-next.open) later) (sym moved.0)
+              follows) in
+        subst (Nested false []) (sym (ap (λ it. it ++ later) grown ∙ append_assoc done [ next ] later))
+          (nested (next ∷ later) (fits_here, ahead)))
+
+pub pieces-read-returns-clause-nested {𝓁} : pieces-read-returns-clause-nested-goal {𝓁}
+pieces-read-returns-clause-nested known pieces found =
+    elim known.after-if-started.branch [
+      | inl way ↦
+          let same : known.loop-rest.pieces ≡ pieces = grind only (way.value-is, found) in
+          let closed : known.loop-rest.open ≡ [] = grind (lengths, way.if-is_empty.is, way.is_empty-then-started.ensures.value) in
+          subst (Nested false []) (append-nil known.loop-rest.pieces ∙ same)
+            (known.loop-rest.invariant.2 [] (way.if-started.is, ap (map (λ name. name.now)) closed))
+      | inr way ↦ absurd (grind only (way.value-is, found))
+    ]
+
+pub pieces-attribute-returns-clause-all {𝓁} : pieces-attribute-returns-clause-all-goal {𝓁}
+pieces-attribute-returns-clause-all known read found =
+    let text = known.args.text.now in
+    let gap = known.split_while-gap in
+    let name = known.split_while-name in
+    let value = known.split_while-value in
+    let sign = known.index-sign.result.now in
+    let left = known.in_ok-rest.field-0 in
+    let quoted = known.split_while-after.result.1.now in
+    let quote = known.element-rest.value in
+    let cut : (take (known.len.result + 1 + known.len-2.result) name.result.1.now
+          ≡ known.split_while-before.result.0.now ++ 61 ∷ known.split_while-after.result.0.now)
+        × (name.result.1.now ≡ (known.split_while-before.result.0.now ++ 61 ∷ known.split_while-after.result.0.now) ++ quoted) =
+      sign-is known.split_while-name.result.1.now known.split_while-before.result.0.now
+        known.split_while-before.result.1.now known.split_while-after.result.0.now
+        known.split_while-after.result.1.now known.split_while-before.ensures.all
+        (known.behind.ensures.found known.in_ok-behind.field-0 known.in_ok-behind.is
+          ∙ ap (λ it. [ 61 ] ++ it) known.split_while-after.ensures.all)
+        (known.len.result + 1 + known.len-2.result) omega in
+    let starts : quoted ≡ quote ∷ known.index.result.now =
+      let first : drop 0 quoted ≡ quote ∷ drop 1 quoted = drop_next quoted 0 known.element-rest.is in
+      first ∙ ap (λ it. quote ∷ it) (sym known.index.ensures.value) in
+    let is_sign : sign ≡ known.split_while-before.result.0.now ++ 61 ∷ known.split_while-after.result.0.now =
+      known.index-sign.ensures.value ∙ cut.0 in
+    let whole : text
+        ≡ (gap.result.0.now ++ name.result.0.now ++ sign ++ quote ∷ value.result.0.now ++ [ quote ]) ++ left.now =
+      attribute-is text gap.result.0.now gap.result.1.now name.result.0.now name.result.1.now sign
+        known.index.result.now value.result.0.now value.result.1.now left.now quote gap.ensures.all
+        name.ensures.all (cut.1 ∙ λ i. (sym is_sign) i ++ starts i) value.ensures.all
+        (known.behind-rest.ensures.found left known.in_ok-rest.is) in
+    subst (λ read. text ≡ written_attribute read.0 ++ read.1.now) (some-injective _ _ found) whole
+
+pub pieces-attribute-returns-clause-formed {𝓁} : pieces-attribute-returns-clause-formed-goal {𝓁}
+pieces-attribute-returns-clause-formed known read found =
+    let cut =
+      sign-is known.split_while-name.result.1.now known.split_while-before.result.0.now
+        known.split_while-before.result.1.now known.split_while-after.result.0.now
+        known.split_while-after.result.1.now known.split_while-before.ensures.all
+        (known.behind.ensures.found known.in_ok-behind.field-0 known.in_ok-behind.is
+          ∙ ap (λ it. [ 61 ] ++ it) known.split_while-after.ensures.all)
+        (known.len.result + 1 + known.len-2.result) omega in
+    subst (λ read. IsAttribute read.0) (some-injective _ _ found) (
+      λ none. absurd (grind only (none, known.is_empty.ensures.value, known.if-is_empty.is)),
+      known.split_while-gap.ensures.within,
+      (λ none. absurd (grind only (none, known.is_empty-else-is_empty.ensures.value, known.if-is_empty-else-is_empty.is)), known.split_while-name.ensures.within),
+      (known.split_while-before.result.0.now, known.split_while-after.result.0.now, 
+        known.index-sign.ensures.value ∙ cut.0,
+        known.split_while-before.ensures.within, known.split_while-after.ensures.within),
+      elim known.not-then-quote-ne34.branch [ inl way ↦ inl way.if-quote-ne34.is | inr way ↦ inr way.if-quote-ne39.is ],
+      known.split_while-value.ensures.within)
+
+pub pieces-fits-returns {𝓁} : pieces-fits-returns-goal {𝓁}
+pieces-fits-returns known fitting =
+    let started = known.args.started in
+    let lent = known.args.open.now in
+    let names = map (λ name. name.now) lent in
+    let around = some-around (λ name. name.now) lent in
+    elim known.match-piece.branch [
+      | inl way ↦
+          let new_element : (names ≢ []) ⊎ (started ≡ false) =
+            elim way.after-if-not-is_empty.branch [
+              | inl here ↦
+                  elim here.after-if-not-is_empty-in-Open.branch [
+                    | inl it ↦ inl (around (sym way.is_empty.ensures.value ∙ it.if-not-is_empty.is))
+                    | inr it ↦ inr it.if-not-started.is
+                  ]
+              | inr here ↦ absurd (grind only (here.value-is, way.value-is, fitting))
+            ] in
+          elim way.in-Open.is [
+            | inl it ↦ subst (Fits started names) (sym it.is) new_element
+            | inr it ↦ subst (Fits started names) (sym it.is) new_element
+          ]
+      | inr (inl way) ↦
+          elim way.after-if-not-is_empty-in-Close.branch [
+            | inl here ↦
+                let last : get_elem? names (length names - 1) ≡ some way.in-Close.field-0.now =
+                  let count : length names - 1 ≡ here.len.result - 1 =
+                    ap (λ n. n - 1) (length-map lent (λ name. name.now) ∙ sym here.len.ensures.value) in
+                  let same : here.element-open.value.now ≡ way.in-Close.field-0.now = grind with_elements in
+                  ap (get_elem? names) count
+                  ∙ get_elem?-map (λ name. name.now) lent (here.len.result - 1) here.element-open.value here.element-open.is
+                  ∙ ap some same in
+                subst (Fits started names) (sym way.in-Close.is)
+                  (around (sym way.is_empty-in-Close.ensures.value ∙ here.if-not-is_empty-in-Close.is), last)
+            | inr here ↦ absurd (grind only (here.value-is, way.value-is, fitting))
+          ]
+      | inr (inr (inl way)) ↦
+          let text = way.in-Text.field-0.now in
+          let here : (names ≢ []) ⊎ AllIn Class.Space text =
+            elim way.after-if-not-is_empty-in-Text.branch [
+              | inl here ↦
+                  elim here.after-if-not-is_empty-in-Text-2.branch [
+                    | inl it ↦ inl (around (sym way.is_empty-in-Text.ensures.value ∙ it.if-not-is_empty-in-Text.is))
+                    | inr it ↦ inr (
+                        let none : it.split_while.result.1.now ≡ [] =
+                          grind (lengths, it.is_empty-else-not-is_empty.ensures.value, it.if-is_empty.is) in
+                        let all : it.split_while.result.0.now ≡ text =
+                          sym (it.split_while.ensures.all ∙ ap (λ rest. it.split_while.result.0.now ++ rest) none
+                            ∙ append-nil it.split_while.result.0.now) in
+                        subst (AllIn Class.Space) all it.split_while.ensures.within)
+                  ]
+              | inr here ↦ absurd (grind only (here.value-is, way.value-is, fitting))
+            ] in
+          subst (Fits started names) (sym way.in-Text.is) here
+      | inr (inr (inr (inl way))) ↦
+          subst (Fits started names) (sym way.in-Raw.is)
+            (around (grind only (way.is_empty-in-Raw.ensures.value, way.value-is, fitting)))
+      | inr (inr (inr (inr way))) ↦
+          elim way.in-Comment.is [
+            | inl it ↦ subst (Fits started names) (sym it.is) tt
+            | inr it ↦ subst (Fits started names) (sym it.is) tt
+          ]
+    ]

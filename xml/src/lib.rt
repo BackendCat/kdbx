@@ -1,0 +1,11 @@
+//! An XML 1.0 document as the list of its pieces, with nothing left out: written one after another, they are the text.
+//!
+//! There is no document type, so the only entities are the five of XML itself and numbered characters.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod cuts;
+mod pieces;
+
+pub use pieces::{Attribute, Piece, Tag, read};

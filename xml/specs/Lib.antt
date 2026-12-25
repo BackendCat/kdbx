@@ -1,0 +1,133 @@
+-- What the pieces of an XML document are, after XML 1.0. A reader has to trust this file.
+--
+-- A text is a list of bytes, and characters above 127 are only parts of names, texts and values here. What is less strict
+-- than XML 1.0: a name is any run of bytes without spaces and without < > / = " ' & ? !, a text may hold `]]>`, an `&` may
+-- stand alone, and an element may have two attributes of one name.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
+from Rattle.xml.types use
+    cuts-Class as Class, pieces-Attribute as Attribute, pieces-Piece as Piece, pieces-Tag as Tag
+from native.Bool use eqb
+from native.List use drop, get_elem?, length, take
+from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌, ◌⊎◌
+from std.Option use some
+from std.Path use ◌≡◌
+from RattleGenerated.Prelude use ⊤
+
+-- What each function may do besides computing: also to be read and trusted.
+pub mod Allows
+-- Theorems about the definitions below. AnTT checks them, so a reader can skip their proofs.
+pub mod Lemmas
+
+-- ---- Bytes
+
+abbrev pub is_space : (byte : ℕ) → Bool
+is_space byte = eqb byte 32 || eqb byte 10 || eqb byte 13 || eqb byte 9
+
+-- None of < > / = " ' & ? !
+abbrev pub is_mark : (byte : ℕ) → Bool
+is_mark byte =
+    eqb byte 60 || eqb byte 62 || eqb byte 47 || eqb byte 61 || eqb byte 34 || eqb byte 39 || eqb byte 38
+    || eqb byte 63 || eqb byte 33
+
+abbrev pub is_in : Class → (byte : ℕ) → Bool
+is_in Class.Space byte = is_space byte
+is_in Class.Name byte = not (is_space byte || is_mark byte)
+is_in Class.Text byte = not (eqb byte 60)
+is_in (Class.Quoted quote) byte = not (eqb byte quote || eqb byte 60)
+
+abbrev pub AllIn : Class → List ℕ → Type 0
+AllIn class bytes = (i byte : ℕ) → get_elem? bytes i ≡ some byte → is_in class byte ≡ true
+
+abbrev pub Lacks : (mark text : List ℕ) → Type 0
+Lacks mark text = (before after : List ℕ) → text ≢ before ++ mark ++ after
+
+-- ---- A piece as text
+
+abbrev pub written_attribute : Attribute → List ℕ
+written_attribute a = a.gap.now ++ a.name.now ++ a.sign.now ++ a.quote ∷ a.value.now ++ [ a.quote ]
+
+abbrev pub written_attributes : List Attribute → List ℕ
+written_attributes [] = []
+written_attributes (first ∷ rest) = written_attribute first ++ written_attributes rest
+
+abbrev pub written_tag : Tag → List ℕ
+written_tag tag = tag.name.now ++ written_attributes tag.attributes ++ tag.gap.now
+
+abbrev pub written : Piece → List ℕ
+written (Piece.Open tag) = 60 ∷ written_tag tag ++ [ 62 ]
+written (Piece.Empty tag) = 60 ∷ written_tag tag ++ [ 47, 62 ]
+written (Piece.Close name gap) = 60 ∷ 47 ∷ name.now ++ gap.now ++ [ 62 ]
+written (Piece.Text text) = text.now
+written (Piece.Comment text) = [ 60, 33, 45, 45 ] ++ text.now ++ [ 45, 45, 62 ]
+written (Piece.Raw text) = [ 60, 33, 91, 67, 68, 65, 84, 65, 91 ] ++ text.now ++ [ 93, 93, 62 ]
+written (Piece.Instruction text) = [ 60, 63 ] ++ text.now ++ [ 63, 62 ]
+
+abbrev pub written_all : List Piece → List ℕ
+written_all [] = []
+written_all (first ∷ rest) = written first ++ written_all rest
+
+-- ---- Each piece by itself. So no piece can hide another one in it.
+
+abbrev pub IsName : List ℕ → Type 0
+IsName name = (name ≢ []) × AllIn Class.Name name
+
+abbrev pub IsAttribute : Attribute → Type 0
+IsAttribute a =
+    (a.gap.now ≢ [])
+    × AllIn Class.Space a.gap.now
+    × IsName a.name.now
+    × ((before after : List ℕ)
+        × (a.sign.now ≡ before ++ 61 ∷ after)
+        × AllIn Class.Space before
+        × AllIn Class.Space after)
+    × ((a.quote ≡ 34) ⊎ (a.quote ≡ 39))
+    × AllIn (Class.Quoted a.quote) a.value.now
+
+abbrev pub AreAttributes : List Attribute → Type 0
+AreAttributes attributes =
+    (i : ℕ) (attribute : Attribute) → get_elem? attributes i ≡ some attribute → IsAttribute attribute
+
+abbrev pub IsTag : Tag → Type 0
+IsTag tag = IsName tag.name.now × AreAttributes tag.attributes × AllIn Class.Space tag.gap.now
+
+abbrev pub IsFormed : Piece → Type 0
+IsFormed (Piece.Open tag) = IsTag tag
+IsFormed (Piece.Empty tag) = IsTag tag
+IsFormed (Piece.Close name gap) = IsName name.now × AllIn Class.Space gap.now
+IsFormed (Piece.Text text) = (text.now ≢ []) × AllIn Class.Text text.now
+IsFormed (Piece.Comment text) = Lacks [ 45, 45 ] text.now
+IsFormed (Piece.Raw text) = Lacks [ 93, 93, 62 ] text.now
+IsFormed (Piece.Instruction text) = Lacks [ 63, 62 ] text.now
+
+abbrev pub AreFormed : List Piece → Type 0
+AreFormed pieces = (i : ℕ) (piece : Piece) → get_elem? pieces i ≡ some piece → IsFormed piece
+
+-- ---- One element at the top, and tags that match
+
+-- `around` has the names of the elements that a place is in, the innermost last, and `started` tells if there was an element yet.
+abbrev pub Fits : (started : Bool) (around : List (List ℕ)) → Piece → Type 0
+Fits started around (Piece.Open _) = (around ≢ []) ⊎ (started ≡ false)
+Fits started around (Piece.Empty _) = (around ≢ []) ⊎ (started ≡ false)
+Fits started around (Piece.Close name _) = (around ≢ []) × (get_elem? around (length around - 1) ≡ some name.now)
+Fits started around (Piece.Text text) = (around ≢ []) ⊎ AllIn Class.Space text.now
+Fits started around (Piece.Raw _) = around ≢ []
+Fits started around (Piece.Comment _) = ⊤
+Fits started around (Piece.Instruction _) = ⊤
+
+abbrev pub has_started : (started : Bool) → Piece → Bool
+has_started started (Piece.Open _) = true
+has_started started (Piece.Empty _) = true
+has_started started _ = started
+
+abbrev pub open_after : (around : List (List ℕ)) → Piece → List (List ℕ)
+open_after around (Piece.Open tag) = around ++ [ tag.name.now ]
+open_after around (Piece.Close _ _) = take (length around - 1) around
+open_after around _ = around
+
+abbrev pub Nested : (started : Bool) (around : List (List ℕ)) → List Piece → Type 0
+Nested started around [] = (started ≡ true) × (around ≡ [])
+Nested started around (first ∷ rest) =
+    Fits started around first × Nested (has_started started first) (open_after around first) rest
