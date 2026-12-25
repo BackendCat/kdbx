@@ -1,0 +1,42 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.common.specs.Claims use Inflates
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.format.specs.Deflate use inflate
+from Rattle.gzip.crate.needs use unpack-returns-goal
+from Rattle.gzip.specs use trailer
+from Rattle.gzip.specs.Lemmas.Steps use crc_from-cons, crc_from-nil, shifted-next, shifted-zero
+from RattleGenerated.Prelude use Ok
+from native.List use drop, length, take, take_of_length-le
+from std.List use List, [], append-nil, append_assoc, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (
+  with_elements, append-nil, append_assoc, crc_from-cons, crc_from-nil, shifted-next, shifted-zero
+)
+
+pub unpack-returns {𝓁} : unpack-returns-goal {𝓁}
+unpack-returns known content found =
+    let packed = known.args.packed.now in
+    let body = known.index-body.result.now in
+    let out = known.borrow-deref_mut.new in
+    let counts = known.in-Ok.field-0 in
+    let same : out ≡ content = grind in
+    let start : take 4 packed ≡ [ 0x1f, 0x8b, 8, 0 ] = grind with_elements in
+    let is_body : body ≡ drop 10 packed = grind with_elements in
+    let is_out : known.deref_mut.result.new ≡ out = grind in
+    let decoded : Inflates body known.deref_mut.result.new (Ok counts) =
+      subst (Inflates body known.deref_mut.result.new) known.in-Ok.is known.inflate-written.ensures.value in
+    let full : length out ≡ counts.0 = grind in
+    let whole : take counts.0 out ≡ out = take_of_length-le out {i = counts.0} omega in
+    let behind : drop counts.1 body ≡ trailer out = grind with_elements in
+    let fits : length content ≤ known.args.most = grind in
+    ((start, grind,
+        ap inflate (sym is_body)
+        ∙ decoded.0
+        ∙ (λ i. some (take counts.0 (is_out i), behind i))
+        ∙ (λ i. some (whole i, trailer out))
+        ∙ ap (λ it. some (it, trailer it)) same), fits)

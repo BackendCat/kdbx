@@ -1,0 +1,45 @@
+-- A gzip member as RFC 1952 states it. A reader has to trust this file.
+--
+-- What a deflate stream decodes to is stated by RFC 1951 in Rattle's zlib example, `Rattle.format.specs.Deflate`.
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌/◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.format.specs.Deflate use inflate
+from native.List use drop, length, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- What each function may do besides computing: also to be read and trusted.
+pub mod Allows
+-- Theorems about the definitions below. AnTT checks them, so a reader can skip their proofs.
+pub mod Lemmas
+
+-- ---- Section 8: the CRC, one bit at a time. The highest bit stands for the lowest power.
+
+abbrev pub polynomial : ℕ
+polynomial = 0xEDB88320
+
+unfoldable pub shifted : (crc count : ℕ) → ℕ
+shifted crc zero = crc
+shifted crc (suc more) = let one = shifted crc more in bit_xor (one / 2) (one % 2 * polynomial)
+
+unfoldable pub crc_from : (crc : ℕ) (bytes : List ℕ) → ℕ
+crc_from crc [] = crc
+crc_from crc (byte ∷ rest) = crc_from (shifted (bit_xor crc byte) 8) rest
+
+abbrev pub crc32 : (bytes : List ℕ) → ℕ
+crc32 bytes = bit_xor (crc_from 0xFFFFFFFF bytes) 0xFFFFFFFF
+
+-- ---- Section 2.3
+
+abbrev pub trailer : (content : List ℕ) → List ℕ
+trailer content = little_endian 4 (crc32 content) ++ little_endian 4 (length content % 2 ^ 32)
+
+-- The two bytes that name the format, deflate as its method, and no optional fields. The time, the extra flags and the
+-- system in the other six bytes of the header can be anything. Behind the deflate stream there is the trailer and no more.
+abbrev pub IsMember : (packed content : List ℕ) → Type 0
+IsMember packed content =
+    (take 4 packed ≡ [ 0x1f, 0x8b, 8, 0 ])
+    × (18 ≤ length packed)
+    × (inflate (drop 10 packed) ≡ some (content, trailer content))

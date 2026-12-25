@@ -1,0 +1,28 @@
+-- The CRC's definition one step at a time, and its value for the digits 1 to 9, which the catalogues of CRCs list.
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌
+from Rattle.gzip.specs use crc32, crc_from, polynomial, shifted
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub shifted-zero : (crc : ℕ) → shifted crc 0 ≡ crc
+unfolding shifted
+shifted-zero crc = refl
+
+pub shifted-next : (crc count : ℕ)
+    → shifted crc (count + 1) ≡ bit_xor (shifted crc count / 2) (shifted crc count % 2 * polynomial)
+unfolding shifted
+shifted-next crc count = let next : count + 1 ≡ suc count = omega in ap (shifted crc) next
+
+pub crc_from-nil : (crc : ℕ) → crc_from crc [] ≡ crc
+unfolding crc_from
+crc_from-nil crc = refl
+
+pub crc_from-cons : (crc byte : ℕ) (rest : List ℕ)
+    → crc_from crc (byte ∷ rest) ≡ crc_from (shifted (bit_xor crc byte) 8) rest
+unfolding crc_from
+crc_from-cons crc byte rest = refl
+
+pub nine_digits : crc32 [ 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39 ] ≡ 0xCBF43926
+unfolding crc_from shifted
+nine_digits = refl

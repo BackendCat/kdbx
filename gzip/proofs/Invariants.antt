@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use bit_xor, ℕ
+from Rattle.gzip.crate.given use crc32-given
+from Rattle.gzip.specs use crc_from, shifted
+from std.Path use ◌≡◌
+
+abbrev pub crc32 {𝓁} : crc32-given {𝓁, _}
+crc32 = record {
+  loop-byte = λ now. crc_from now.crc now.byte-iterator ≡ crc_from 0xFFFFFFFF now.bytes.now;
+  loop-crc = λ now. now.crc ≡ shifted now.crc-initial now.for-counter;
+}
