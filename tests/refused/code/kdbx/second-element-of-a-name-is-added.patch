@@ -1,0 +1,12 @@
+Refused: expected type `texts_in known.args.within known.args.name.now known.args.pieces.now ≡ []`
+--- a/src/steps.rt
++++ b/src/steps.rt
+@@ -82,7 +82,7 @@
+                 → Performs (Action.placed within name.now new) self.now it
+         }
+     {
+-        if text_in_place(pieces, within, name)?.is_some() || at > pieces.len() || !stands_in(&pieces[..at], within) {
++        if text_in_place(pieces, Within::Top, name)?.is_some() || at > pieces.len() || !stands_in(&pieces[..at], within) {
+             return Err(Error::Unwritable);
+         }
+         self.replaced(pieces, at, at, &element(name, inside))

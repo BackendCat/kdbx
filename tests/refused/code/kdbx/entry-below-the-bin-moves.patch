@@ -1,0 +1,12 @@
+Refused: `Within.Group known.args.bin` (expected)
+--- a/src/edits.rt
++++ b/src/edits.rt
+@@ -308,7 +308,7 @@
+         if start >= pieces.len() || !stands_in(&pieces[..start + 1], Within::Entry(entry)) {
+             return Err(DAMAGED);
+         }
+-        if is_open(&pieces[..start], Within::Group(bin)).ok_or(DAMAGED)? {
++        if is_open(&pieces[..start], Within::Entry(entry)).ok_or(DAMAGED)? {
+             return Err(Error::Unsupported(Feature::InBin));
+         }
+         self.move_entry(entry, bin, minor, now)

@@ -1,0 +1,12 @@
+Refused: `edits-has_no_other` has goals that its tactic doesn't prove
+--- a/src/edits.rt
++++ b/src/edits.rt
+@@ -484,7 +484,7 @@
+     let mut rest = &all[..];
+     while let Some((first, later)) = rest.split_first() {
+         if !is_other(first, &wanted, group)? {
+-            return Ok(false);
++            return Ok(true);
+         }
+         rest = later;
+     }

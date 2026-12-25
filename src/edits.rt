@@ -5,7 +5,10 @@
 
 ghost { from Rattle.encoding.specs use to_base64 };
 ghost { from Rattle.kdbx.specs.Document use IsDocument, IsViewOf };
-ghost { from Rattle.kdbx.specs.Edits use AreDropped, AreWritten, HasNewFields, HasNewName, HasNoOther, Holds, IsBin, IsBinWanted, IsMoved, IsNewEntry, IsNewGroup, IsOpen, IsOtherId, IsOutside, IsRecycled, IsSameView, IsLeafSet, IsTimed, IsVersionKept, IsWritten, LacksBin, SaysOrigin, Views };
+ghost { from Rattle.kdbx.specs.Edits use AreDropped, AreWritten, HasNewFields, HasNewName, HasNoOther, Holds, IsBin };
+ghost { from Rattle.kdbx.specs.Edits use IsBinWanted, IsLeafSet, IsMoved, IsNewEntry, IsNewGroup, IsOpen, IsOtherId };
+ghost { from Rattle.kdbx.specs.Edits use IsOutside, IsRecycled, IsSameView, IsTimed, IsVersionKept, IsWritten, LacksBin };
+ghost { from Rattle.kdbx.specs.Edits use SaysOrigin, Views };
 ghost { from Rattle.kdbx.specs.Steps use Action, Performs, texts_in };
 ghost { from Rattle.xml.specs use Means };
 
@@ -53,7 +56,8 @@ impl<'a> Document<'a> {
         checked(timed, &expected)
     }
 
-    /// Adds an entry with these fields to a group, behind its other entries. `id` has to be a new one, from `new_id`.
+    /// Adds an entry with these fields to a group. It goes behind the other entries, but the contract says only that it is in the
+    /// group, here and below. `id` has to be a new one, from `new_id`.
     pub fn add_entry(&self, group: usize, fields: Vec<EntryField>, id: &[u8; 16], now: u64) -> Result<Document<'a>, Error>
         ensures { (edited : _) → result ≡ Ok edited → IsNewEntry group fields id.now now self.now edited }
     {

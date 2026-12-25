@@ -11,7 +11,8 @@ from Rattle.kdbx.specs.Steps use Action, Performs, is_among, outside, place_behi
 from Rattle.kdbx.types use
     document-Document as Document, expected-HistoryLimits as HistoryLimits, places-ACCESSED as ACCESSED, places-BIN as BIN,
     places-BIN_CHANGED as BIN_CHANGED, places-BIN_ENABLED as BIN_ENABLED, places-HISTORY as HISTORY, places-ID as ID,
-    places-MODIFIED as MODIFIED, places-MOVED as MOVED, places-NAME as NAME, places-NO_ID as NO_ID, places-ORIGIN as ORIGIN, places-TIMES as TIMES,
+    places-MODIFIED as MODIFIED, places-MOVED as MOVED, places-NAME as NAME, places-NO_ID as NO_ID,
+    places-ORIGIN as ORIGIN, places-TIMES as TIMES,
     standing-Placed as Placed, standing-Within as Within, vault-Entry as Entry, vault-EntryField as EntryField,
     vault-Group as Group, vault-Vault as Vault
 from Rattle.xml.specs use Means

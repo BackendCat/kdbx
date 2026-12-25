@@ -1,12 +1,12 @@
 Refused: has `Within.History known.args.entry` (expected)
 --- a/src/steps.rt
 +++ b/src/steps.rt
-@@ -107,7 +107,7 @@
+@@ -163,7 +163,7 @@
          if from > to || to > pieces.len() || !is_element(&pieces[from..to], &ENTRY) {
              return Err(Error::Unwritable);
          }
--        if !stands_in(&pieces[..from], Within::History(entry)) {
-+        if !stands_in(&pieces[..from], Within::Group(entry)) {
+-        let history = Within::History(entry);
++        let history = Within::Group(entry);
+         if !stands_in(&pieces[..from], history) || text_in_place(&pieces[..from], history, &ENTRY)?.is_some() {
              return Err(Error::Unwritable);
          }
-         self.replaced(pieces, from, to, &[])

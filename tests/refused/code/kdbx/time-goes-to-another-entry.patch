@@ -1,4 +1,4 @@
-Refused: has `standing-Within-make-Times {𝓁} 0` (expected)
+Refused: `edits-impl-Document-a-with_times` has goals that its tactic doesn't prove
 --- a/src/edits.rt
 +++ b/src/edits.rt
 @@ -255,7 +255,7 @@

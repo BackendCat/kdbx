@@ -1,6 +1,8 @@
 //! In which element a piece of a document stands, told by the pieces before it.
 
-ghost { from Rattle.kdbx.specs.Steps use inside, innermost, is_among, is_start, outside, passed, place_behind, placed_from, same_place, standing_behind, started, text_behind, texts_in, texts_there };
+ghost { from Rattle.kdbx.specs.Steps use innermost, inside, is_among, is_start, outside, passed, place_behind };
+ghost { from Rattle.kdbx.specs.Steps use placed_from, same_place, standing_behind, started, text_behind, texts_in };
+ghost { from Rattle.kdbx.specs.Steps use texts_there };
 
 use super::places::{ENTRY, FIELD, FILE, GROUP, HISTORY, META, ROOT, TIMES, same};
 use container::{Error, Place as Damage};
