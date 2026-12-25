@@ -2,12 +2,13 @@
 
 ## 0.2.0 - 2026-12-25
 
-It writes files too. What an edit does not touch is in the new file exactly as it was, and that is proved.
+It writes files too. Each edit has a fixed list of steps, and every piece of the document outside them stays exactly as it was. That is proved.
 
 - `Document`: a content that can be changed, with `set_fields`, `add_entry`, `move_entry`, `recycle`, `add_group` and `rename_group`.
-  Each is proved piece by piece, as a chain of steps that name their place and their text, and on the view.
+  Each is proved piece by piece, as steps in a fixed order that name their place and their text, and on the view.
 - `seal` writes a document as a file, under the old header and new random values.
-- `kdbx_cli`: `add`, `edit`, `remove` and `generate`. A save is whole or did not happen, and keeps the old file as `FILE.bak`.
+- `kdbx_cli`: `add`, `edit`, `remove` and `generate`. A save replaces nothing: the old file gets a
+  name of its own, such as `FILE.20261225-062001.bak`. Status 4 says that another program saved in between.
 - `kdbx_cli` hides each `Password` and protected title, whatever the file says about a password.
 - A document that says it is in another encoding than UTF-8 or US-ASCII is refused. 0.1.0 showed its texts wrongly.
 - `Error` and `Feature` have new variants, so a `match` over all of them needs more arms.

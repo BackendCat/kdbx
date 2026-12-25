@@ -4,7 +4,7 @@
 use kdbx::{Document, EntryField, Error, Fresh, Limits, Secret, open, read_content};
 use std::process::ExitCode;
 
-/// The file with another password in the entry at `index`, which keeps the old one among its earlier versions.
+/// The file with another password in the entry at `index`, and the old one in an earlier version, if the file keeps any.
 fn with_password(file: &[u8], secret: &Secret, index: usize, new: &[u8], now: u64, fresh: Fresh) -> Result<Vec<u8>, Error> {
     let opened = open(file, secret, &Limits::USUAL)?;
     let content = read_content(&opened.content)?;
