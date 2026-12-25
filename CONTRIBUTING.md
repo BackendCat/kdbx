@@ -37,6 +37,8 @@ tests/run.sh
 - `tests/writing.py` saves files of every kind, and `tests/edits.py` edits them. Both compare whole trees: with the old one, and with the
   same edit made on the old one by hand.
 - `tests/saving.py` is about a save of the program: killed before each system call, each call failing, a full disk, others at the file.
+  It traces the program, so `kernel.yama.ptrace_scope` has to be 0 or 1.
+- `tests/whole.py` compares whole files after the program changed them: tree, header, attachments, and what has to be random.
 - `tests/compare.py` compares with pykeepass, and with files that KeePassXC saves if `keepassxc-cli` is there. `tests/run.sh FOLDER` adds
   the test files of the [keepass](https://github.com/sseemayer/keepass-rs) crate, `tests/resources` in its repository.
 

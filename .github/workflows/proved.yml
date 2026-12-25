@@ -59,6 +59,9 @@ jobs:
       - name: KeePassXC, for the tests
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends keepassxc
 
+      - name: Processes may trace their children, for the tests of saves
+        run: sudo sysctl -w kernel.yama.ptrace_scope=1
+
       - name: Tests
         run: tests/run.sh .scratch/keepass/tests/resources
 
