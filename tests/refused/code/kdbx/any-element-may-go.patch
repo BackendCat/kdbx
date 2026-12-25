@@ -1,7 +1,7 @@
 Refused: `changes-is_allowed` has goals that its tactic doesn't prove
 --- a/src/changes.rt
 +++ b/src/changes.rt
-@@ -53,7 +53,7 @@
+@@ -58,7 +58,7 @@
          return true;
      }
      if to - from != 1 {
@@ -9,4 +9,4 @@ Refused: `changes-is_allowed` has goals that its tactic doesn't prove
 +        return may_drop;
      }
      match &pieces[from] {
-         Piece::Text(_) => {
+         Piece::Text(_) => is_editable(&path),

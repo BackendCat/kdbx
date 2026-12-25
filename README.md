@@ -138,7 +138,7 @@ AnTT checks these theorems, without axioms or gaps. [container/specs](container/
 - **`read_content`:** the fields and pieces, written one after another, are the content. Tags match.
 - **`read_vault`:** the vault is that of the document. All groups, entries, versions, fields and attachments are there, in order, each value in its own field and entry.
 - **`seal`:** the file is, by the same definition as for `open`, one with this secret and a content that has all fields and pieces of the document in their order. Only the protected values are encrypted anew, and they open to the same bytes. All header fields are the old ones, but for the random ones.
-- **Edits:** the new text is the old one with something added, or replaced inside a value, a name, a time or the recycle bin's setting. Only `set_fields` takes out whole `Entry` elements, for old versions beyond the file's limits. An entry that moves is the same pieces elsewhere. And the view afterwards is the view before with exactly this edit: the entry as it was is its last earlier version, and all other entries and groups are the same.
+- **Edits:** the new text is the old one with something added, or replaced in the value of a field, the name of a group, two times of an entry or the recycle bin's setting. Only `set_fields` takes something out: whole old versions of an entry, beyond the file's limits. An entry that moves is the same pieces elsewhere. And the view afterwards is the view before with exactly this edit: the entry as it was is its last earlier version, and all other entries and groups are the same.
 - **Parts:** hashes, ciphers and gzip compute what the `specs` folders define.
 - No input makes the library panic or run without end. With too little memory, the program aborts.
 

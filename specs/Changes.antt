@@ -5,12 +5,13 @@ from Rattle.kdbx.specs use same
 from Rattle.kdbx.specs.Document use IsDocument
 from Rattle.kdbx.types use
     changes-Change as Change, document-Document as Document, places-BIN as BIN, places-BIN_CHANGED as BIN_CHANGED,
-    places-ENTRY as ENTRY, places-HISTORY as HISTORY, places-MODIFIED as MODIFIED, places-MOVED as MOVED, places-NAME as NAME,
-    places-VALUE as VALUE
-from Rattle.xml.specs use written, written_all
+    places-ENTRY as ENTRY, places-FIELD as FIELD, places-FILE as FILE, places-GROUP as GROUP, places-HISTORY as HISTORY,
+    places-META as META, places-MODIFIED as MODIFIED, places-MOVED as MOVED, places-NAME as NAME, places-ROOT as ROOT,
+    places-TIMES as TIMES, places-VALUE as VALUE
+from Rattle.xml.specs use open_after, written, written_all
 from Rattle.xml.types use pieces-Piece as Piece, pieces-Tag as Tag
 from native.List use drop, get_elem?, length, take
-from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Option use some
@@ -22,11 +23,43 @@ replaced at pieces [] = written_all pieces
 replaced at pieces (change ∷ changes) =
     written_all (take (change.from - at) pieces) ++ change.text ++ replaced change.to (drop (change.to - at) pieces) changes
 
--- The elements whose text an edit replaces.
-abbrev pub is_editable : (name : List ℕ) → Bool
-is_editable name =
-    (same name VALUE || same name NAME || same name HISTORY || same name MODIFIED)
-    || (same name MOVED || same name BIN || same name BIN_CHANGED)
+-- The names of the elements that are open behind these pieces, the outermost first.
+abbrev pub names_around : (around : List (List ℕ)) → List Piece → List (List ℕ)
+names_around around [] = around
+names_around around (first ∷ rest) = names_around (open_after around first) rest
+
+abbrev pub inside_groups : (path : List (List ℕ)) → List (List ℕ)
+inside_groups [] = []
+inside_groups (name ∷ path) = cond (same name GROUP) (inside_groups path) (name ∷ path)
+
+-- The name of a group, the value of a field, the space between earlier versions, and two times of an entry.
+abbrev pub is_editable_in_group : (path : List (List ℕ)) → Bool
+is_editable_in_group (name ∷ []) = same name NAME
+is_editable_in_group (entry ∷ name ∷ []) = same entry ENTRY && same name HISTORY
+is_editable_in_group (entry ∷ inner ∷ name ∷ []) =
+    same entry ENTRY
+    && cond (same inner FIELD) (same name VALUE) (same inner TIMES && (same name MODIFIED || same name MOVED))
+is_editable_in_group _ = false
+
+abbrev pub is_editable_in_meta : (path : List (List ℕ)) → Bool
+is_editable_in_meta (name ∷ []) = same name BIN || same name BIN_CHANGED
+is_editable_in_meta _ = false
+
+-- The paths of the elements into which an edit writes. Elements of the same names elsewhere stay as they are.
+abbrev pub is_editable : (path : List (List ℕ)) → Bool
+is_editable (file ∷ second ∷ path) =
+    same file FILE
+    && cond (same second META) (is_editable_in_meta path) (same second ROOT && is_editable_in_group (inside_groups path))
+is_editable _ = false
+
+abbrev pub is_history : (path : List (List ℕ)) → Bool
+is_history (entry ∷ name ∷ []) = same entry ENTRY && same name HISTORY
+is_history _ = false
+
+-- The path of the earlier versions of an entry. The view shows them all, so it says which of them are gone.
+abbrev pub is_of_versions : (path : List (List ℕ)) → Bool
+is_of_versions (file ∷ root ∷ path) = (same file FILE && same root ROOT) && is_history (inside_groups path)
+is_of_versions _ = false
 
 -- `depth` elements are open before these pieces. The last piece, and none before it, ends the outermost of them.
 abbrev pub is_whole : (depth : ℕ) → List Piece → Bool
@@ -42,22 +75,22 @@ abbrev pub is_element : (name : List ℕ) → List Piece → Bool
 is_element name (Piece.Open tag ∷ inside) = same tag.name.now name && is_whole 1 inside
 is_element name _ = false
 
--- What one piece may be replaced by. A text that is in such an element: any text. Such an element that was empty: itself
--- with something in it.
-abbrev pub MayBecome : List Piece → (index : ℕ) → Piece → (text : List ℕ) → Type 0
-MayBecome pieces index (Piece.Text _) text =
-    (tag : Tag) × (get_elem? pieces (index - 1) ≡ some (Piece.Open tag)) × (is_editable tag.name.now ≡ true)
-MayBecome pieces index (Piece.Empty tag) text =
-    (inside : List ℕ) × (is_editable tag.name.now ≡ true) × (text ≡ written (Piece.Open tag) ++ inside)
-MayBecome pieces index _ text = ⊥
+-- What one piece may be replaced by, in the elements of this path. A text in an element of that kind: any text. Such an
+-- element that was empty: itself with something in it.
+abbrev pub MayBecome : (path : List (List ℕ)) → Piece → (text : List ℕ) → Type 0
+MayBecome path (Piece.Text _) text = is_editable path ≡ true
+MayBecome path (Piece.Empty tag) text =
+    (inside : List ℕ) × (is_editable (path ++ [ tag.name.now ]) ≡ true) × (text ≡ written (Piece.Open tag) ++ inside)
+MayBecome path _ text = ⊥
 
--- It only adds, or it replaces one piece, or it takes out a whole entry, where that may be.
+-- It only adds, or it replaces one piece, or it takes out a whole earlier version of an entry, where that may be.
 abbrev pub IsAllowed : (may_drop : Bool) → List Piece → Change → Type 0
 IsAllowed may_drop pieces change =
     (change.from ≡ change.to)
     ⊎ (((piece : Piece) × (get_elem? pieces change.from ≡ some piece) × (change.to ≡ suc change.from)
-          × MayBecome pieces change.from piece change.text)
+          × MayBecome (names_around [] (take change.from pieces)) piece change.text)
       ⊎ ((may_drop ≡ true) × (change.text ≡ [])
+          × (is_of_versions (names_around [] (take change.from pieces)) ≡ true)
           × (is_element ENTRY (take (change.to - change.from) (drop change.from pieces)) ≡ true)))
 
 -- The changes do not overlap, and all of them are allowed.

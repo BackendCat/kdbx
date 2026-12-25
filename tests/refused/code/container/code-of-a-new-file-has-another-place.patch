@@ -1,4 +1,4 @@
-Refused: `sealing-seal_container` has goals that its tactic doesn't prove
+Refused: the two values differ only where one has `(2 ^ 64 - 1)` (found)
 --- a/src/sealing.rt
 +++ b/src/sealing.rt
 @@ -41,7 +41,7 @@

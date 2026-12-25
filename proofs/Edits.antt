@@ -7,20 +7,23 @@ from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.kdbx.crate.proofs.Changes use changed_place
 from Rattle.kdbx.crate.needs use
     changes-changed-loop-change-preserved-goal, changes-is_allowed-returns-goal,
-    changes-is_allowed-returns-then-is_element-goal, edits-impl-Document-a-with_moved-returns-goal,
+    changes-is_allowed-returns-then-is_element-goal, changes-path_to-loop-piece-preserved-goal,
+    edits-impl-Document-a-with_moved-returns-goal,
     edits-swapped-returns-goal, expected-parted-returns-goal,
     expected-set_group_name-returns-goal, expected-size_of-returns-goal, expected-split-returns-goal,
     expected-version_count-loop-count-preserved-goal, expected-version_count-returns-in-None-goal,
     expected-with_group-returns-goal, expected-with_value-loop-field-preserved-goal
-from Rattle.kdbx.specs.Changes use AreAllowed, MayBecome, is_editable, is_element, replaced
+from Rattle.kdbx.specs.Changes use AreAllowed, MayBecome, is_editable, is_element, is_of_versions, names_around, replaced
 from Rattle.kdbx.specs.Document use IsDocument
 from Rattle.kdbx.specs.Edits use AreVersions, IsAt, IsGroupAdded, IsMoveOf, StartsAnew, below_new, in_new
 from Rattle.kdbx.specs.Reading use renamed
 from Rattle.kdbx.types use document-Document as Document, places-ENTRY as ENTRY, vault-Entry as Entry, vault-Group as Group
-from Rattle.xml.specs use written, written_all
+from Rattle.xml.specs use open_after, written, written_all
 from Rattle.xml.types use pieces-Piece as Piece
+from Rattle.core.crate.declarations use slice-RefSlice-Value
 from RattleGenerated.Prelude use Ok, Some
-from native.List use drop, drop-drop, drop-take, get_elem?, get_or, length, set, take, take-append-drop
+from native.List use
+    drop, drop-drop, drop-take, get_elem?, get_or, length, length-map, map-take, set, take, take-append-drop
 from std.Bool use false, true
 from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
@@ -60,37 +63,82 @@ changes-changed-loop-change-preserved known =
         (subst (AreAllowed known.args.may_drop pieces at) (sym front)
           (known.if-at-from.is, in_order, fits, known.is_allowed.ensures.value known.if-not-is_allowed.is, later)))
 
+-- A name in the text of a document.
+abbrev Name : Type 0
+Name = slice-RefSlice-Value ℕ
+
+abbrev names : List Name → List (List ℕ)
+names = map (λ it. it.now)
+
+names_and : (path : List Name) (last : Name) → names (path ++ [ last ]) ≡ names path ++ [ last.now ]
+names_and [] last = refl
+names_and (first ∷ path) last = ap (λ it. first.now ∷ it) (names_and path last)
+
+pub changes-path_to-loop-piece-preserved {𝓁} : changes-path_to-loop-piece-preserved-goal {𝓁}
+changes-path_to-loop-piece-preserved known =
+    let path = known.loop-piece.path in
+    let piece = known.in-Some.field-0.now in
+    let left = known.borrow-next.new in
+    let front : known.loop-piece.piece-iterator ≡ piece ∷ left = grind with_lists in
+    let step : names known.match-piece.path ≡ open_after (names path) piece =
+      elim known.match-piece.branch [
+        | inl way ↦
+            ap names (way.path-is ∙ way.push.ensures.value) ∙ names_and path way.in-Open.field-0.name
+            ∙ ap (open_after (names path)) (sym way.in-Open.is)
+        | inr (inl way) ↦
+            let shorter : way.borrow-pop.new ≡ take (length path - 1) path = grind with_lists in
+            ap names (way.path-is ∙ shorter) ∙ map-take (λ it. it.now) (length path - 1) path
+            ∙ ap (λ count. take (count - 1) (names path)) (sym (length-map path (λ it. it.now)))
+            ∙ ap (open_after (names path)) (sym way.in-Close.is)
+        | inr (inr way) ↦ ap names way.path-is ∙ grind way.in_default.is
+      ] in
+    ap (λ around. names_around around left) step ∙ ap (names_around (names path)) (sym front) ∙ known.loop-piece.invariant
+
 pub changes-is_allowed-returns-then-is_element {𝓁} : changes-is_allowed-returns-then-is_element-goal {𝓁}
 changes-is_allowed-returns-then-is_element known _ =
     let change = known.args.change.now in
     let pieces = known.args.pieces.now in
-    let is_cut : known.index.result.now ≡ take (change.to - change.from) (drop change.from pieces) =
-      known.index.ensures.value ∙ drop-take change.from change.to pieces in
+    let is_front : known.index.result.now ≡ take change.from pieces = grind with_elements in
+    let is_path = known.path_to-path.ensures.value ∙ ap (names_around []) is_front in
+    let is_cut : known.index-then-is_of_versions.result.now ≡ take (change.to - change.from) (drop change.from pieces) =
+      known.index-then-is_of_versions.ensures.value ∙ drop-take change.from change.to pieces in
     let no_text : change.text ≡ [] = grind with_elements in
-    inr (inr (known.if-may_drop.is, no_text, ap (is_element ENTRY) (sym is_cut) ∙ sym known.is_element.ensures.value ∙ known.if-is_element.is))
+    let is_read : known.deref.result.now ≡ known.path_to-path.result = grind with_elements in
+    let in_history : is_of_versions (names_around [] (take change.from pieces)) ≡ true =
+      ap is_of_versions (sym (ap names is_read ∙ is_path)) ∙ sym known.is_of_versions.ensures.value ∙ known.if-is_of_versions.is in
+    inr (inr (known.if-may_drop.is, no_text, in_history,
+      ap (is_element ENTRY) (sym is_cut) ∙ sym known.is_element.ensures.value ∙ known.if-is_element.is))
 
 pub changes-is_allowed-returns {𝓁} : changes-is_allowed-returns-goal {𝓁}
 changes-is_allowed-returns known agreed =
     let change = known.args.change.now in
     let pieces = known.args.pieces.now in
     let one : change.to ≡ suc change.from = omega (known.if-to-ne1.is, known.if-from-to-2.is) in
+    let is_front : known.index.result.now ≡ take change.from pieces = grind with_elements in
+    let around = names_around [] (take change.from pieces) in
+    let is_path : names known.path_to-path.result ≡ around =
+      known.path_to-path.ensures.value ∙ ap (names_around []) is_front in
     elim known.match-pieces.branch [
       | inl way ↦
-          let is_open = way.element-pieces-2.is ∙ ap some way.in-Open.is in
-          let editable = sym way.is_editable.ensures.value ∙ sym way.value-is ∙ agreed in
+          let is_read : way.deref-in-Text.result.now ≡ known.path_to-path.result = grind with_elements in
+          let editable : is_editable around ≡ true =
+            ap is_editable (sym (ap names is_read ∙ is_path)) ∙ sym way.is_editable.ensures.value ∙ sym way.value-is ∙ agreed in
           inr (inl (known.element-pieces.value, known.element-pieces.is, one,
-            subst (λ it. MayBecome pieces change.from it change.text) (sym way.in-Text.is) (way.in-Open.field-0, is_open, editable)))
+            subst (λ it. MayBecome around it change.text) (sym way.in-Text.is) editable))
       | inr (inl way) ↦
           let tag = way.in-Empty.field-0 in
           let start = way.start_tag-start.result in
-          let editable : is_editable tag.name.now ≡ true =
-            sym way.is_editable-in-Empty.ensures.value ∙ grind in
+          let is_longer : names way.borrow-push.new ≡ around ++ [ tag.name.now ] =
+            ap names way.push.ensures.value ∙ names_and known.path_to-path.result tag.name ∙ ap (λ it. it ++ [ tag.name.now ]) is_path in
+          let is_read : way.deref-in-Empty.result.now ≡ way.borrow-push.new = grind with_elements in
+          let editable : is_editable (around ++ [ tag.name.now ]) ≡ true =
+            ap is_editable (sym (ap names is_read ∙ is_longer)) ∙ sym way.is_editable-in-Empty.ensures.value ∙ grind in
           let same_start : take (length start) change.text ≡ start = grind with_elements in
           let is_new : change.text ≡ written (Piece.Open tag) ++ drop (length start) change.text =
             sym (take-append-drop (length start) change.text)
             ∙ ap (λ it. it ++ drop (length start) change.text) (same_start ∙ way.start_tag-start.ensures.value) in
           inr (inl (known.element-pieces.value, known.element-pieces.is, one,
-            subst (λ it. MayBecome pieces change.from it change.text) (sym way.in-Empty.is)
+            subst (λ it. MayBecome around it change.text) (sym way.in-Empty.is)
               (drop (length start) change.text, editable, is_new)))
       | inr (inr way) ↦ absurd (grind only (agreed, way.value-is))
     ]

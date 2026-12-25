@@ -2,14 +2,14 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.kdbx.crate.given use
-    changes-changed-given, changes-is_whole-given, edits-add-given, expected-all_filed-given, expected-all_moved-given, expected-are_within-given, expected-kept-given,
+    changes-changed-given, changes-inside_groups-given, changes-is_whole-given, changes-path_to-given, edits-add-given, expected-all_filed-given, expected-all_moved-given, expected-are_within-given, expected-kept-given,
     expected-below_new-given, expected-copied-given, expected-in_new-given, expected-version_count-given,
     expected-with_value-given, expected-with_values-given, expected-without_entry-given,
     document-are_alike-given, document-with_key-given, document-with_values-given,
     events-attribute-given, events-is_blank-given, events-read_events-given, vault-binaries-given, vault-pair-given,
     vault-read_document-given, vault-skip-given
 from Rattle.kdbx.specs use Each, IsBinary, IsBlank, Nodes, Reads, Selects, binary_values, elements, flat, held, leaves
-from Rattle.kdbx.specs.Changes use AreAllowed, is_whole, replaced
+from Rattle.kdbx.specs.Changes use AreAllowed, inside_groups, is_whole, names_around, replaced
 from Rattle.kdbx.specs.Document use IsInProtected, is_text, rekeyed
 from Rattle.kdbx.specs.Edits use
     AreVersions, all_moved, attachments_size, below_new, fields_size, filed, in_new, is_within, kept, less, total_size, with_value, with_values
@@ -211,4 +211,15 @@ abbrev pub edits-add {𝓁} : edits-add-given {𝓁, _}
 edits-add = record {
   loop-place = λ now. now.place ≤ length now.changes.old;
   loop-place-measure = λ now. now.place;
+}
+
+abbrev pub changes-inside_groups {𝓁} : changes-inside_groups-given {𝓁, _}
+changes-inside_groups = record {
+  loop-rest = λ now. inside_groups (map (λ it. it.now) now.rest.now) ≡ inside_groups (map (λ it. it.now) now.path.now);
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub changes-path_to {𝓁} : changes-path_to-given {𝓁, _}
+changes-path_to = record {
+  loop-piece = λ now. names_around (map (λ it. it.now) now.path) now.piece-iterator ≡ names_around [] now.pieces.now;
 }

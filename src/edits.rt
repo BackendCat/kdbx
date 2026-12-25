@@ -95,6 +95,9 @@ impl<'a> Document<'a> {
         ensures { (moved : _) → result ≡ Ok moved → IsMoved entry group self.now moved }
     {
         let before = self.view()?;
+        if before.entries.get(entry).is_none_or(|it| it.version_of.is_some()) {
+            return Err(Error::NotThere);
+        }
         let pieces = xml::read(&self.text).ok_or(DAMAGED)?;
         let elements = outline(&pieces)?;
         let mut changes = Vec::new();

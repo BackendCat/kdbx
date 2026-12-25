@@ -1,4 +1,4 @@
-Refused: `sealing-renewed` has goals that its tactic doesn't prove
+Refused: at `known.in-Some.field-0.now.id` = `7`
 --- a/src/sealing.rt
 +++ b/src/sealing.rt
 @@ -58,7 +58,7 @@

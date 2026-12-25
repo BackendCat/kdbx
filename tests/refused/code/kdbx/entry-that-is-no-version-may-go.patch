@@ -1,0 +1,12 @@
+Refused: `changes-is_of_versions` has goals that its tactic doesn't prove
+--- a/src/changes.rt
++++ b/src/changes.rt
+@@ -126,7 +126,7 @@
+ {
+     let Some((file, rest)) = path.split_first() else { return false };
+     let Some((root, rest)) = rest.split_first() else { return false };
+-    if !same(file, &FILE) || !same(root, &ROOT) {
++    if !same(file, &FILE) {
+         return false;
+     }
+     match inside_groups(rest) {

@@ -60,8 +60,11 @@ class Model:
         self.tree = vault.tree
         self.meta = self.tree.find("Meta")
 
+    def entries(self):
+        return [it for it in self.tree.find("Root").iter("Entry") if next(it.iterancestors("Odd"), None) is None]
+
     def entry(self, index):
-        return list(self.tree.find("Root").iter("Entry"))[index]
+        return self.entries()[index]
 
     def group(self, index):
         return list(self.tree.find("Root").iter("Group"))[index]
@@ -157,7 +160,7 @@ class Model:
                 (add(self.meta, name) if old is None else old).text = text
             found = [number for number, group in enumerate(self.tree.find("Root").iter("Group"))
                      if group.findtext("UUID") == base64.b64encode(NEW_ID).decode()]
-        index = list(self.tree.find("Root").iter("Entry")).index(entry)
+        index = self.entries().index(entry)
         self.move(index, found[0])
 
 
@@ -291,6 +294,15 @@ def bare_elements():
     one("a bin", ("recycle", 1))
 
 
+def known_names_elsewhere():
+    """Elements that nobody knows, with the names of some that an edit writes into. They all stay."""
+    odd = "<Odd><Entry><History><Entry><String><Key>Title</Key><Value>x</Value></String></Entry></History></Entry><Name>n</Name><Value/></Odd>"
+    entry = f"<Entry>{odd}{string('Title', 't')}<Times><LastModificationTime/></Times><History>{odd}<Entry>{string('Title', 'old')}</Entry></History></Entry>"
+    payload = content(document(f"<Group>{odd}<Name>g</Name>{entry}</Group>{odd}"), [])
+    for name, one in [("set", ("set", 0, [("Title", "new", False)])), ("rename", ("rename", 0, "h")), ("move", ("move", 0, 0))]:
+        edited(f"known names elsewhere: {name}", payload, one, by_keepassxc=False)
+
+
 def random_edits():
     rng = random.Random(4)
     words = ["", "a", "Ёлка & <хвост>", "x" * 3000, "🔑", "]]>", "a\nb"]
@@ -322,5 +334,6 @@ if not shutil.which("keepassxc-cli"):
 every_edit()
 every_refusal()
 bare_elements()
+known_names_elsewhere()
 random_edits()
 report("edits")
