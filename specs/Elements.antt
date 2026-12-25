@@ -4,10 +4,12 @@ from Prim.Native.Nat use ℕ, ◌+◌
 from Rattle.core.specs.Numbers.Bits use little_endian
 from Rattle.encoding.specs use to_base64
 from Rattle.kdbx.types use
-    places-ACCESSED as ACCESSED, places-CREATED as CREATED, places-ENTRY as ENTRY, places-EXPIRES as EXPIRES,
-    places-EXPIRY as EXPIRY, places-FIELD as FIELD, places-GROUP as GROUP, places-ICON as ICON, places-ID as ID,
+    places-ACCESSED as ACCESSED, places-AUTO_TYPE_FLAG as AUTO_TYPE_FLAG, places-BIN_ICON as BIN_ICON,
+    places-CREATED as CREATED, places-ENTRY as ENTRY, places-EXPIRES as EXPIRES, places-EXPIRY as EXPIRY,
+    places-FIELD as FIELD, places-FOLDER_ICON as FOLDER_ICON, places-GROUP as GROUP, places-ICON as ICON, places-ID as ID,
     places-IS_EXPANDED as IS_EXPANDED, places-KEY as KEY, places-MODIFIED as MODIFIED, places-MOVED as MOVED,
-    places-NAME as NAME, places-TIMES as TIMES, places-USE_COUNT as USE_COUNT, places-VALUE as VALUE,
+    places-NAME as NAME, places-SEARCH_FLAG as SEARCH_FLAG, places-TIMES as TIMES, places-USE_COUNT as USE_COUNT,
+    places-VALUE as VALUE,
     vault-EntryField as EntryField
 from Rattle.kdbx.specs use Protected
 from Rattle.xml.types use pieces-Attribute as Attribute, pieces-Piece as Piece, pieces-Tag as Tag
@@ -96,12 +98,16 @@ abbrev pub entry_pieces : List EntryField → (id : List ℕ) (now : ℕ) → Li
 entry_pieces fields id now =
     element ENTRY (leaf ID (to_base64 id) ++ leaf ICON [ 48 ] ++ times_pieces now ++ fields_pieces fields)
 
--- An empty group. `IsExpanded` is `True`.
-abbrev pub group_pieces : (name icon id : List ℕ) (now : ℕ) → List Piece
-group_pieces name icon id now =
+-- An empty group. `IsExpanded` is `True`. A recycle bin has another icon, and `EnableAutoType` and `EnableSearching` are
+-- `false` there.
+abbrev pub group_pieces : (name : List ℕ) (is_bin : Bool) (id : List ℕ) (now : ℕ) → List Piece
+group_pieces name is_bin id now =
     element GROUP
       (leaf ID (to_base64 id)
         ++ leaf NAME (escaped name)
-        ++ leaf ICON icon
+        ++ leaf ICON (cond is_bin BIN_ICON FOLDER_ICON)
         ++ times_pieces now
-        ++ leaf IS_EXPANDED [ 84, 114, 117, 101 ])
+        ++ leaf IS_EXPANDED [ 84, 114, 117, 101 ]
+        ++ cond is_bin
+          (leaf AUTO_TYPE_FLAG [ 102, 97, 108, 115, 101 ] ++ leaf SEARCH_FLAG [ 102, 97, 108, 115, 101 ])
+          [])

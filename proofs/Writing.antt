@@ -10,7 +10,7 @@ from Rattle.kdbx.specs.Elements use element, end, escaped, field_pieces, fields_
 from Rattle.kdbx.types use
     places-ACCESSED as ACCESSED, places-CREATED as CREATED, places-ENTRY as ENTRY, places-EXPIRES as EXPIRES,
     places-EXPIRY as EXPIRY, places-FIELD as FIELD, places-GROUP as GROUP, places-ICON as ICON, places-ID as ID,
-    places-IS_EXPANDED as IS_EXPANDED, places-KEY as KEY, places-MODIFIED as MODIFIED, places-MOVED as MOVED,
+    places-IS_EXPANDED as IS_EXPANDED, places-AUTO_TYPE_FLAG as AUTO_TYPE_FLAG, places-SEARCH_FLAG as SEARCH_FLAG, places-BIN_ICON as BIN_ICON, places-FOLDER_ICON as FOLDER_ICON, places-KEY as KEY, places-MODIFIED as MODIFIED, places-MOVED as MOVED,
     places-NAME as NAME, places-TIMES as TIMES, places-USE_COUNT as USE_COUNT, places-VALUE as VALUE
 from Rattle.encoding.specs use to_base64
 from Rattle.xml.specs use written, written_all
@@ -157,15 +157,45 @@ pub writing-group-returns {𝓁} : writing-group-returns-goal {𝓁}
 writing-group-returns known made found =
     let id = to_base64 known.args.id.now in
     let name = escaped known.args.name.now in
-    let icon = known.args.icon.now in
+    let is_bin = known.args.is_bin in
+    let icon = cond is_bin BIN_ICON FOLDER_ICON in
     let times = times_pieces known.args.now in
     let expanded = leaf IS_EXPANDED [ 84, 114, 117, 101 ] in
+    let off = [ 102, 97, 108, 115, 101 ] in
+    let flags = cond is_bin (leaf AUTO_TYPE_FLAG off ++ leaf SEARCH_FLAG off) [] in
     let is_name = known.escaped.ensures.value _ known.in_ok-escaped.is in
     let is_times = known.times.ensures.value _ known.in_ok-times.is in
+    let plain = leaf ID id ++ leaf NAME name ++ leaf ICON icon ++ times ++ expanded in
+    let is_icon : known.if-is_bin.value-3.now ≡ icon =
+      elim known.if-is_bin.branch [
+        | inl way ↦ ap (λ it. it.now) way.value-3-is ∙ ap (λ it. cond it BIN_ICON FOLDER_ICON) (sym way.if-is_bin.is)
+        | inr way ↦ ap (λ it. it.now) way.value-3-is ∙ ap (λ it. cond it BIN_ICON FOLDER_ICON) (sym way.if-is_bin.is)
+      ] in
     let texts : known.borrow-extend_from_slice-4.new
           ≡ written_all (leaf ID id) ++ written_all (leaf NAME name) ++ written_all (leaf ICON icon) ++ written_all times
             ++ written_all expanded =
-      grind (with_elements, with_lists, is_name, is_times) in
-    let inside = texts ∙ joined_5 (leaf ID id) (leaf NAME name) (leaf ICON icon) times expanded in
+      grind (with_elements, with_lists, is_name, is_times, is_icon) in
+    let whole = texts ∙ joined_5 (leaf ID id) (leaf NAME name) (leaf ICON icon) times expanded in
+    let inside : known.if-is_bin-2.inside ≡ written_all (plain ++ flags) =
+      elim known.if-is_bin-2.branch [
+        | inl way ↦
+            let two = leaf AUTO_TYPE_FLAG off ++ leaf SEARCH_FLAG off in
+            let is_one : way.borrow-extend_from_slice-then-is_bin.new
+                  ≡ known.borrow-extend_from_slice-4.new ++ written_all (leaf AUTO_TYPE_FLAG off) =
+              grind only (with_elements, with_lists, way.extend_from_slice-then-is_bin.ensures.value,
+                way.deref-then-is_bin.ensures.value, way.leaf-then-is_bin.ensures.value) in
+            let is_other : way.borrow-extend_from_slice-then-is_bin-2.new
+                  ≡ way.borrow-extend_from_slice-then-is_bin.new ++ written_all (leaf SEARCH_FLAG off) =
+              grind only (with_elements, with_lists, way.extend_from_slice-then-is_bin-2.ensures.value,
+                way.deref-then-is_bin-2.ensures.value, way.leaf-then-is_bin-2.ensures.value) in
+            let is_two : known.if-is_bin-2.inside ≡ known.borrow-extend_from_slice-4.new ++ written_all two =
+              way.inside-is ∙ is_other ∙ ap (λ it. it ++ written_all (leaf SEARCH_FLAG off)) is_one
+              ∙ append_assoc known.borrow-extend_from_slice-4.new (written_all (leaf AUTO_TYPE_FLAG off)) (written_all (leaf SEARCH_FLAG off)) in
+            is_two ∙ ap (λ it. it ++ written_all two) whole ∙ sym (written_join plain two)
+            ∙ ap (λ it. written_all (plain ++ cond it two [])) (sym way.if-is_bin-2.is)
+        | inr way ↦
+            way.inside-is ∙ whole ∙ ap written_all (sym (append-nil plain))
+            ∙ ap (λ it. written_all (plain ++ cond it (leaf AUTO_TYPE_FLAG off ++ leaf SEARCH_FLAG off) [])) (sym way.if-is_bin-2.is)
+      ] in
     let same : known.element.result ≡ made = grind only found in
-    sym same ∙ known.element.ensures.value (leaf ID id ++ leaf NAME name ++ leaf ICON icon ++ times ++ expanded) (grind (with_elements, inside))
+    sym same ∙ known.element.ensures.value (plain ++ flags) (grind (with_elements, inside))

@@ -15,7 +15,7 @@ use super::expected::{HistoryLimits, is_same, with_added, with_filed, with_group
 use super::namespaces::{refuse_around, refuse_inside};
 use super::outline::{Element, children, find, find_leaf, index_of, outline, text_in};
 use super::places::{
-    ACCESSED, BIN, BIN_CHANGED, BIN_ENABLED, BIN_ICON, ENTRY, FIELD, GROUP, HISTORY, ID, KEY, MODIFIED, MOVED, NAME, ORIGIN,
+    ACCESSED, BIN, BIN_CHANGED, BIN_ENABLED, ENTRY, FIELD, GROUP, HISTORY, ID, KEY, MODIFIED, MOVED, NAME, ORIGIN,
     TIMES, VALUE, same,
 };
 use super::settings::truth;
@@ -28,7 +28,6 @@ use encoding::{from_base64, to_base64};
 use xml::{Piece, meaning};
 
 const DAMAGED: Error = Error::Damaged(Damage::Document);
-const FOLDER_ICON: &[u8] = b"48";
 
 impl<'a> Document<'a> {
     /// Gives the fields of an entry new values. A field that the entry has keeps its place, and one that it does not have is
@@ -109,7 +108,7 @@ impl<'a> Document<'a> {
         match self.bin_for(entry)? {
             Some(bin) => self.move_entry(entry, bin, minor, now),
             None => {
-                let grown = self.with_new_group(0, name, &BIN_ICON, bin_id, now)?;
+                let grown = self.with_new_group(0, name, true, bin_id, now)?;
                 let ready = grown.with_bin(bin_id, now)?;
                 let bin = ready.bin_for(entry)?.ok_or(Error::Unwritable)?;
                 ready.move_entry(entry, bin, minor, now)
@@ -130,15 +129,15 @@ impl<'a> Document<'a> {
     /// Adds a group to another one, behind all that is in it.
     pub fn add_group(&self, parent: usize, name: &[u8], id: &[u8; 16], now: u64) -> Result<Document<'a>, Error>
         ensures {
-            (edited : _) → result ≡ Ok edited → IsNewGroup parent name.now [ 52, 56 ] id.now now self.now edited
+            (edited : _) → result ≡ Ok edited → IsNewGroup parent name.now false id.now now self.now edited
         }
     {
-        self.with_new_group(parent, name, FOLDER_ICON, id, now)
+        self.with_new_group(parent, name, false, id, now)
     }
 
-    fn with_new_group(&self, parent: usize, name: &[u8], icon: &[u8], id: &[u8; 16], now: u64) -> Result<Document<'a>, Error>
+    fn with_new_group(&self, parent: usize, name: &[u8], is_bin: bool, id: &[u8; 16], now: u64) -> Result<Document<'a>, Error>
         ensures {
-            (edited : _) → result ≡ Ok edited → IsNewGroup parent name.now icon.now id.now now self.now edited
+            (edited : _) → result ≡ Ok edited → IsNewGroup parent name.now is_bin id.now now self.now edited
         }
     {
         let before = self.view()?;
@@ -146,7 +145,7 @@ impl<'a> Document<'a> {
         let elements = outline(&pieces)?;
         let own = found(&elements, Within::Group(parent))?;
         self.refuse_unknown(&pieces, &elements, &own)?;
-        let new = writing::group(name, icon, id, now)?;
+        let new = writing::group(name, is_bin, id, now)?;
         let edited = self.with_added(&pieces, own.end, Within::Group(parent), &new)?;
         let expected = with_group(before, groups_before(&elements, own.end), parent, name.to_vec()).ok_or(Error::Unwritable)?;
         checked(edited, &expected)
@@ -293,9 +292,9 @@ impl<'a> Document<'a> {
     fn bin_for(&self, entry: usize) -> Result<Option<usize>, Error>
         ensures { (bin : _) → result ≡ Ok (Some bin) → IsBin bin self.now }
     {
-        if let Some(text) = self.setting(&BIN_ENABLED)? {
-            if !truth(&text)? {
-                return Err(Error::Unsupported(Feature::Deletion));
+        if let Some(text) = self.setting(BIN_ENABLED)? {
+            if !truth(&text, BIN_ENABLED)? {
+                return Err(Error::Unsupported(Feature::NoBin));
             }
         }
         let Some(id) = self.id_at(Within::Meta, &BIN)? else { return Ok(None) };
@@ -328,7 +327,7 @@ impl<'a> Document<'a> {
         let Some(group) = bin else { return Ok(None) };
         let around = found(&elements, Within::Group(group))?;
         if around.start < own.start && own.end < around.end {
-            return Err(Error::Unsupported(Feature::Deletion));
+            return Err(Error::Unsupported(Feature::InBin));
         }
         Ok(Some(group))
     }

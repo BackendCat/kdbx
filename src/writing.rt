@@ -4,8 +4,8 @@ ghost { from Rattle.kdbx.specs.Elements use element, end, entry_pieces, escaped,
 ghost { from Rattle.xml.specs use written, written_all };
 
 use super::places::{
-    ACCESSED, CREATED, ENTRY, EXPIRES, EXPIRY, FIELD, GROUP, ICON, ID, IS_EXPANDED, KEY, MODIFIED, MOVED, NAME, TIMES,
-    USE_COUNT,
+    ACCESSED, AUTO_TYPE_FLAG, BIN_ICON, CREATED, ENTRY, EXPIRES, EXPIRY, FIELD, FOLDER_ICON, GROUP, ICON, ID, IS_EXPANDED,
+    KEY, MODIFIED, MOVED, NAME, SEARCH_FLAG, TIMES, USE_COUNT,
 };
 use super::vault::EntryField;
 use container::Error;
@@ -132,14 +132,19 @@ pub fn entry(fields: &[EntryField], id: &[u8; 16], now: u64) -> Result<Vec<u8>, 
     Ok(element(&ENTRY, &inside))
 }
 
-/// A group with nothing in it.
-pub fn group(name: &[u8], icon: &[u8], id: &[u8; 16], now: u64) -> Result<Vec<u8>, Error>
-    ensures { (written : _) → result ≡ Ok written → written ≡ written_all (group_pieces name.now icon.now id.now now) }
+/// A group with nothing in it. No search and no typing takes entries from a recycle bin.
+pub fn group(name: &[u8], is_bin: bool, id: &[u8; 16], now: u64) -> Result<Vec<u8>, Error>
+    ensures { (written : _) → result ≡ Ok written → written ≡ written_all (group_pieces name.now is_bin id.now now) }
 {
+    let icon: &[u8] = if is_bin { &BIN_ICON } else { &FOLDER_ICON };
     let mut inside = leaf(&ID, &to_base64(id));
     inside.extend_from_slice(&leaf(&NAME, &escaped(name)?));
     inside.extend_from_slice(&leaf(&ICON, icon));
     inside.extend_from_slice(&times(now)?);
     inside.extend_from_slice(&leaf(&IS_EXPANDED, b"True"));
+    if is_bin {
+        inside.extend_from_slice(&leaf(&AUTO_TYPE_FLAG, b"false"));
+        inside.extend_from_slice(&leaf(&SEARCH_FLAG, b"false"));
+    }
     Ok(element(&GROUP, &inside))
 }

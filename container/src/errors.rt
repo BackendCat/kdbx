@@ -48,8 +48,12 @@ pub enum Feature {
     Entity,
     /// A time as text in a file that is to be changed. Version 4 has them as numbers.
     TextTime,
-    /// Removing an entry for good: the file wants no recycle bin, or the entry is in it already.
-    Deletion,
+    /// The setting of this name has a value that programs don't read alike, or none that they know, and an edit needs it.
+    Setting(&'static str),
+    /// Removing an entry for good, since the file wants no recycle bin.
+    NoBin,
+    /// Removing an entry for good, since it is in the recycle bin already.
+    InBin,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

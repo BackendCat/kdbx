@@ -167,6 +167,9 @@ class Model:
         add(group, "IconID", icon)
         add_times(group, self.now)
         add(group, "IsExpanded", "True")
+        if icon == "43":
+            add(group, "EnableAutoType", "false")
+            add(group, "EnableSearching", "false")
 
     def rename(self, index, name):
         group = self.group(index)

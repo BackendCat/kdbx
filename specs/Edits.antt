@@ -9,7 +9,7 @@ from Rattle.kdbx.specs.Reading use change, renamed
 from Rattle.kdbx.specs.Steps use Action, Performs, Runs, place_behind
 from Rattle.kdbx.types use
     document-Document as Document, expected-HistoryLimits as HistoryLimits, places-ACCESSED as ACCESSED, places-BIN as BIN,
-    places-BIN_CHANGED as BIN_CHANGED, places-BIN_ICON as BIN_ICON, places-HISTORY as HISTORY, places-ID as ID,
+    places-BIN_CHANGED as BIN_CHANGED, places-HISTORY as HISTORY, places-ID as ID,
     places-MODIFIED as MODIFIED, places-MOVED as MOVED, places-NAME as NAME, places-ORIGIN as ORIGIN, places-TIMES as TIMES,
     places-VALUE as VALUE, standing-Within as Within, vault-Entry as Entry, vault-EntryField as EntryField,
     vault-Group as Group, vault-Vault as Vault
@@ -214,9 +214,9 @@ IsNewEntry group fields id now before after =
     Performs (Action.added (Within.Group group) (entry_pieces fields id now)) before after
     × Views (IsAdded group fields) before after
 
-abbrev pub IsNewGroup : (parent : ℕ) (name icon id : List ℕ) (now : ℕ) → (before after : Document) → Type 0
-IsNewGroup parent name icon id now before after =
-    Performs (Action.added (Within.Group parent) (group_pieces name icon id now)) before after
+abbrev pub IsNewGroup : (parent : ℕ) (name : List ℕ) (is_bin : Bool) (id : List ℕ) (now : ℕ) → (before after : Document) → Type 0
+IsNewGroup parent name is_bin id now before after =
+    Performs (Action.added (Within.Group parent) (group_pieces name is_bin id now)) before after
     × Views (IsGroupAdded parent name) before after
 
 abbrev pub HasNewName : (group : ℕ) (name : List ℕ) → (before after : Document) → Type 0
@@ -267,7 +267,7 @@ IsRecycled entry name id minor now before after =
     (ready : Document) × ((bin : ℕ)
       × ((ready ≡ before)
         ⊎ ((grown : Document)
-          × IsNewGroup 0 name BIN_ICON id now before grown
+          × IsNewGroup 0 name true id now before grown
           × Runs (MaySetBin id now) grown ready
           × Views IsSameView grown ready))
       × IsBin bin ready

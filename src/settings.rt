@@ -1,11 +1,12 @@
-//! What a file wants for its edits. A setting that is there twice, or that is no such value as KeePass writes, is an error.
+//! What a file wants for its edits. Settings are read as KeePassXC does. One that is there twice is an error, and so is one
+//! that programs don't read alike.
 
 use super::document::Document;
 use super::expected::HistoryLimits;
 use super::outline::{find, find_leaf, outline, text_in};
-use super::places::{HISTORY_ITEMS, HISTORY_SIZE, PROTECTION, same};
+use super::places::{PROTECTION, same};
 use super::standing::Within;
-use container::{Error, Place as Damage};
+use container::{Error, Feature, Place as Damage};
 
 const DAMAGED: Error = Error::Damaged(Damage::Document);
 
@@ -16,20 +17,20 @@ const USUAL_SIZE: i64 = 6 * 1024 * 1024;
 impl<'a> Document<'a> {
     /// How many earlier versions of an entry the file wants to keep.
     pub fn history_limits(&self) -> Result<HistoryLimits, Error> {
-        let items = self.number(&HISTORY_ITEMS, USUAL_ITEMS)?;
-        let size = self.number(&HISTORY_SIZE, USUAL_SIZE)?;
+        let items = self.number("HistoryMaxItems", USUAL_ITEMS)?;
+        let size = self.number("HistoryMaxSize", USUAL_SIZE)?;
         Ok(HistoryLimits { items: items.map(|count| count as usize), size })
     }
 
     /// Whether the file wants a new field of this name to be protected. A password always is, and beside that the file only
     /// says it for the usual fields.
     pub fn protects(&self, name: &[u8]) -> Result<bool, Error> {
-        let setting: &[u8] = match name {
+        let setting = match name {
             b"Password" => return Ok(true),
-            b"Title" => b"ProtectTitle",
-            b"UserName" => b"ProtectUserName",
-            b"URL" => b"ProtectURL",
-            b"Notes" => b"ProtectNotes",
+            b"Title" => "ProtectTitle",
+            b"UserName" => "ProtectUserName",
+            b"URL" => "ProtectURL",
+            b"Notes" => "ProtectNotes",
             _ => return Ok(false),
         };
         let pieces = self.pieces()?;
@@ -38,49 +39,61 @@ impl<'a> Document<'a> {
         for element in &elements {
             let Some(parent) = element.parent.and_then(|index| elements.get(index)) else { continue };
             let around = parent.parent.and_then(|index| elements.get(index)).map(|it| it.place);
-            if around == Some(Within::Meta) && same(parent.name, &PROTECTION) && same(element.name, setting) {
+            if around == Some(Within::Meta) && same(parent.name, &PROTECTION) && same(element.name, setting.as_bytes()) {
                 if found.is_some() {
-                    return Err(DAMAGED);
+                    return Err(Error::Unsupported(Feature::Setting(setting)));
                 }
-                found = Some(truth(&text_in(&pieces, element)?)?);
+                let text = text_in(&pieces, element).map_err(|_| Error::Unsupported(Feature::Setting(setting)))?;
+                found = Some(truth(&text, setting)?);
             }
         }
         Ok(found.unwrap_or(false))
     }
 
-    /// `None` stands for no limit, which the file says as a negative number.
-    fn number(&self, name: &[u8], usual: i64) -> Result<Option<u64>, Error> {
+    /// `None` stands for no limit, which the file says as -1. KeePass takes other negative numbers for the same, and KeePassXC
+    /// for its usual limit, so they are refused.
+    fn number(&self, name: &'static str, usual: i64) -> Result<Option<u64>, Error> {
         let number = match self.setting(name)? {
-            Some(text) => whole(&text)?,
+            Some(text) => whole(&text).ok_or(Error::Unsupported(Feature::Setting(name)))?,
             None => usual,
         };
+        if number < -1 {
+            return Err(Error::Unsupported(Feature::Setting(name)));
+        }
         Ok(u64::try_from(number).ok())
     }
 
-    pub(crate) fn setting(&self, name: &[u8]) -> Result<Option<Vec<u8>>, Error> {
+    pub(crate) fn setting(&self, name: &'static str) -> Result<Option<Vec<u8>>, Error> {
         let pieces = self.pieces()?;
         let elements = outline(&pieces)?;
         // Two elements of settings would leave open which one counts.
         find(&elements, Within::Meta)?;
-        match find_leaf(&elements, Within::Meta, name)? {
-            Some(element) => Ok(Some(text_in(&pieces, &element)?)),
+        let unclear = Error::Unsupported(Feature::Setting(name));
+        match find_leaf(&elements, Within::Meta, name.as_bytes()).map_err(|_| unclear)? {
+            Some(element) => Ok(Some(text_in(&pieces, &element).map_err(|_| unclear)?)),
             None => Ok(None),
         }
     }
 }
 
-pub fn truth(text: &[u8]) -> Result<bool, Error> {
-    match text {
-        b"True" => Ok(true),
-        b"False" => Ok(false),
-        _ => Err(DAMAGED),
+/// An empty text is false.
+pub fn truth(text: &[u8], name: &'static str) -> Result<bool, Error> {
+    if text.eq_ignore_ascii_case(b"True") {
+        return Ok(true);
     }
+    if text.is_empty() || text.eq_ignore_ascii_case(b"False") {
+        return Ok(false);
+    }
+    Err(Error::Unsupported(Feature::Setting(name)))
 }
 
-fn whole(text: &[u8]) -> Result<i64, Error> {
-    let digits = text.strip_prefix(b"-").unwrap_or(text);
+/// Spaces may stand around the number, and a plus before it.
+fn whole(text: &[u8]) -> Option<i64> {
+    let text = text.trim_ascii();
+    let digits = text.strip_prefix(b"-").or_else(|| text.strip_prefix(b"+")).unwrap_or(text);
     if digits.is_empty() || !digits.iter().all(|byte| byte.is_ascii_digit()) {
-        return Err(DAMAGED);
+        return None;
     }
-    str::from_utf8(text).ok().and_then(|digits| digits.parse().ok()).ok_or(DAMAGED)
+    let size: i64 = str::from_utf8(digits).ok()?.parse().ok()?;
+    Some(if text.starts_with(b"-") { size.wrapping_neg() } else { size })
 }

@@ -155,7 +155,9 @@ fn name(error: Error) -> String {
             Feature::Namespace => "namespace",
             Feature::TwoFields => "two-fields",
             Feature::TextTime => "text-time",
-            Feature::Deletion => "deletion",
+            Feature::Setting(name) => return format!("unsupported-setting-{name}"),
+            Feature::NoBin => "no-bin",
+            Feature::InBin => "in-bin",
         }),
         Error::Damaged(place) => format!("damaged-{}", match place {
             Place::Header => "header".to_string(),

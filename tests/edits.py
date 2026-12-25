@@ -10,7 +10,7 @@ import shutil
 from checking import BUILT, WORK, check, dump, exported, opened, report, run, skip
 from model import Model, difference, text_of
 from sealing import ARGON2D, CHACHA20, Stream, argon2_items, content, seal
-from trees import complete, document, everything, identity, string, times
+from trees import moment, complete, document, everything, identity, string, times
 
 NOW = 1_800_000_000
 NEW_ID = bytes(range(16))
@@ -121,8 +121,8 @@ def every_refusal():
     refused("no such group", made_up(), "not-there", ("add", 4, []))
     refused("a move to no group", made_up(), "not-there", ("move", 0, 4))
     refused("no such group to rename", made_up(), "not-there", ("rename", 4, "x"))
-    refused("already in the bin", made_up(), "unsupported-deletion", ("recycle", 6))
-    refused("no bin wanted", made_up(has_bin=False, wants_bin=False), "unsupported-deletion", ("recycle", 0))
+    refused("already in the bin", made_up(), "unsupported-in-bin", ("recycle", 6))
+    refused("no bin wanted", made_up(has_bin=False, wants_bin=False), "unsupported-no-bin", ("recycle", 0))
     for character in "\x00\x01\x1b\ufffe":
         refused(f"the character {ord(character)}", made_up(), "character", ("set", 0, [("Password", character, True)]))
     as_text = f"<Group><Name>g</Name><Entry><Times><LastModificationTime>2020-01-01T00:00:00Z</LastModificationTime></Times>{string('Title', 't')}</Entry></Group>"
@@ -234,6 +234,9 @@ def groups_first():
     inside = group(20, "Inner", group(21, "Deep", "") + entry(1, "one", entry(1, "old").replace("<History></History>", "")))
     whole = document(group(10, "Outer", inside + group(30, "Bin", "") + entry(2, "two")))
     settings = f"<DatabaseName/><Color/><RecycleBinEnabled>True</RecycleBinEnabled><RecycleBinUUID>{identity(30)}</RecycleBinUUID><EntryTemplatesGroup/>"
+    # KeePassXC writes the time of now for those that are missing.
+    for name in "DatabaseName", "DatabaseDescription", "DefaultUserName", "MasterKey", "RecycleBin", "EntryTemplatesGroup", "Settings":
+        settings += f"<{name}Changed>{moment(1)}</{name}Changed>"
     payload = content(whole.replace(b"</Meta>", settings.encode() + b"</Meta>"), [])
     change = [("Title", "new", False), ("URL", "u", False)]
     for name, one in [("set", ("set", 0, change)), ("add", ("add", 1, change)), ("add to an empty group", ("add", 2, change)),
@@ -246,7 +249,8 @@ def limits_of_keepassxc():
     """KeePassXC edits the same file, and has to keep the same earlier versions."""
     if not shutil.which("keepassxc-cli"):
         return
-    more = ("<Tags>b; a,b,,\tc </Tags>", "<Tags/>",
+    # A joiner of words is no white space, though it looks like some.
+    more = ("<Tags>b; a,b,,\tc </Tags>", "<Tags/>", "<Tags>\u00a0t\u3000;\u2028u\u0085,\u00a0,a\u2003b,\u200bv\u2060</Tags>",
             "<AutoType><Association><Window>w*</Window><KeystrokeSequence>{USERNAME}Ё</KeystrokeSequence></Association></AutoType>",
             "<CustomData><Item><Key>k</Key><Value>я</Value></Item><Item><Key>_LAST_MODIFIED</Key><Value>Sat Jan 1 00:00:00 2028 GMT</Value></Item></CustomData>",
             string("Own", "x" * 40), string("Notes", "é"), "<OverrideURL>https://example.org</OverrideURL><Tags>t</Tags>")
@@ -281,18 +285,24 @@ def settings():
         start, end = whole.index(f"<{name}>".encode()), whole.index(f"</{name}>".encode()) + len(name) + 3
         return content(whole[:start] + new.encode() + whole[end:], [b"attached"])
     change, removal = ("set", 0, [("Title", "x", False)]), ("recycle", 0)
-    for name, one in [("HistoryMaxItems", change), ("HistoryMaxSize", change)]:
-        for text in "", "+1", " 1", "1.0", "0x1", "-", "9223372036854775808", "one", "<x/>":
-            refused(f"{name} of {text!r}", with_setting(name, f"<{name}>{text}</{name}>"), "damaged-document", one)
-        refused(f"two of {name}", with_setting(name, f"<{name}>1</{name}>" * 2), "damaged-document", one)
-        edited(f"{name} as a reference", with_setting(name, f"<{name}>&#x31;</{name}>"), one, by_keepassxc=False)
-        edited(f"any negative {name}", with_setting(name, f"<{name}>-7</{name}>"), one, by_keepassxc=False)
-        edited(f"no {name}", with_setting(name, ""), one, by_keepassxc=False)
-    for text in "true", "1", "", "TRUE", "yes":
-        refused(f"RecycleBinEnabled of {text!r}", with_setting("RecycleBinEnabled", f"<RecycleBinEnabled>{text}</RecycleBinEnabled>"), "damaged-document", removal)
-    refused("two of RecycleBinEnabled", with_setting("RecycleBinEnabled", "<RecycleBinEnabled>True</RecycleBinEnabled>" * 2), "damaged-document", removal)
+    for name in "HistoryMaxItems", "HistoryMaxSize":
+        error = f"unsupported-setting-{name}"
+        for text in "", "- 1", "+-1", "1.0", "0x1", "-", "-2", "-7", "9223372036854775808", "one", "\u00a01", "<x/>":
+            refused(f"{name} of {text!r}", with_setting(name, f"<{name}>{text}</{name}>"), error, change)
+        refused(f"two of {name}", with_setting(name, f"<{name}>1</{name}>" * 2), error, change)
+        for text in "&#x31;", "+1", " 1", "1 ", "\n1\t", "01", "-1", " -1", "-0":
+            edited(f"{name} of {text!r}", with_setting(name, f"<{name}>{text}</{name}>"), change, by_keepassxc=False)
+        edited(f"no {name}", with_setting(name, ""), change, by_keepassxc=False)
+    name = "RecycleBinEnabled"
+    for text in "1", "yes", "null", " True ", "True\n", "<x/>":
+        refused(f"{name} of {text!r}", with_setting(name, f"<{name}>{text}</{name}>"), f"unsupported-setting-{name}", removal)
+    refused(f"two of {name}", with_setting(name, f"<{name}>True</{name}>" * 2), f"unsupported-setting-{name}", removal)
+    for text in "true", "TRUE", "tRuE":
+        edited(f"{name} of {text!r}", with_setting(name, f"<{name}>{text}</{name}>"), removal, by_keepassxc=False)
+    for text in "", "false", "FALSE":
+        refused(f"{name} of {text!r}", with_setting(name, f"<{name}>{text}</{name}>"), "unsupported-no-bin", removal)
     edited("RecycleBinEnabled as a reference", with_setting("RecycleBinEnabled", "<RecycleBinEnabled>Tru&#101;</RecycleBinEnabled>"), removal, by_keepassxc=False)
-    refused("no bin by a reference", with_setting("RecycleBinEnabled", "<RecycleBinEnabled>F&#97;lse</RecycleBinEnabled>"), "unsupported-deletion", removal)
+    refused("no bin by a reference", with_setting("RecycleBinEnabled", "<RecycleBinEnabled>F&#97;lse</RecycleBinEnabled>"), "unsupported-no-bin", removal)
     bin_id = identity(30)
     as_reference = f"&#{ord(bin_id[0])};{bin_id[1:]}"
     edited("the bin by a reference", with_setting("RecycleBinUUID", f"<RecycleBinUUID>{as_reference}</RecycleBinUUID>"), removal, by_keepassxc=False)

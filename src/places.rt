@@ -53,7 +53,7 @@ pub const IS_EXPANDED: [u8; 10] = *b"IsExpanded";
 pub const ORIGIN: [u8; 19] = *b"PreviousParentGroup";
 pub const BIN: [u8; 14] = *b"RecycleBinUUID";
 pub const BIN_CHANGED: [u8; 17] = *b"RecycleBinChanged";
-pub const BIN_ENABLED: [u8; 17] = *b"RecycleBinEnabled";
+pub const BIN_ENABLED: &str = "RecycleBinEnabled";
 pub const PROTECTION: [u8; 16] = *b"MemoryProtection";
 pub const TAGS: [u8; 4] = *b"Tags";
 pub const AUTO_TYPE: [u8; 8] = *b"AutoType";
@@ -64,8 +64,10 @@ pub const CUSTOM_DATA: [u8; 10] = *b"CustomData";
 pub const ITEM: [u8; 4] = *b"Item";
 /// The icon that KeePass gives to a recycle bin.
 pub const BIN_ICON: [u8; 2] = *b"43";
-pub const HISTORY_ITEMS: [u8; 15] = *b"HistoryMaxItems";
-pub const HISTORY_SIZE: [u8; 14] = *b"HistoryMaxSize";
+/// The icon that KeePass gives to a folder.
+pub const FOLDER_ICON: [u8; 2] = *b"48";
+pub const AUTO_TYPE_FLAG: [u8; 14] = *b"EnableAutoType";
+pub const SEARCH_FLAG: [u8; 15] = *b"EnableSearching";
 
 /// What an element of this name is, if it stands at this place.
 pub fn kind(place: Place, name: &[u8]) -> Kind

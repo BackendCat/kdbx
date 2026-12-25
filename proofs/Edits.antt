@@ -411,7 +411,7 @@ pub edits-impl-Document-a-with_new_group-returns {𝓁} : edits-impl-Document-a-
 edits-impl-Document-a-with_new_group-returns known it found =
     let id = known.args.id.now in
     let now = known.args.now in
-    let new = group_pieces known.args.name.now known.args.icon.now id now in
+    let new = group_pieces known.args.name.now known.args.is_bin id now in
     let before = known.in_ok-before.field-0 in
     let after = known.in_ok-expected.field-0 in
     let (is_it, is_view) = known.checked.ensures.value it found in
