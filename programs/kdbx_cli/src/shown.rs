@@ -23,8 +23,7 @@ pub struct ShownLines {
 
 /// The lines of a value. A value without dangerous characters stays as it is, so that a password with a backslash can be
 /// taken from the screen.
-pub fn shown_lines(value: &[u8]) -> ShownLines {
-    let text = String::from_utf8_lossy(value);
+pub fn shown_lines(text: &str) -> ShownLines {
     let is_escaped = text.chars().any(|character| character != '\n' && is_dangerous(character));
     let line = |part: &str| if is_escaped { shown(part.as_bytes()) } else { part.to_string() };
     ShownLines { lines: text.split('\n').map(line).collect(), is_escaped }

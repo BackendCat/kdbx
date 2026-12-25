@@ -6,9 +6,12 @@ import hashlib
 import hmac
 import os
 import struct
+from pathlib import Path
 
 from argon2.low_level import Type, hash_secret_raw
 from Cryptodome.Cipher import AES, ChaCha20
+
+HERE = Path(__file__).parent
 
 AES256 = bytes.fromhex("31c1f2e6bf714350be5805216afc5aff")
 CHACHA20 = bytes.fromhex("d6038a2b8b6f4cb5a524339a31dbb59a")
@@ -31,12 +34,12 @@ def field(number, value):
     return bytes([number]) + struct.pack("<I", len(value)) + value
 
 
-def dictionary(items):
+def dictionary(items, version=b"\x00\x01"):
     written = b"".join(
         bytes([kind]) + struct.pack("<I", len(name)) + name + struct.pack("<I", len(value)) + value
         for kind, name, value in items
     )
-    return b"\x00\x01" + written + b"\x00"
+    return version + written + b"\x00"
 
 
 def argon2_items(kind, salt=b"s" * 32, memory=64 * 1024, passes=2, lanes=2, version=0x13):
@@ -85,22 +88,20 @@ def content(document, binaries=(), stream_key=b"i" * 64, stream=3):
 
 
 def seal(payload, password=b"pass", key=b"", cipher=AES256, items=None, is_packed=True, minor=1, block=1 << 20,
-         extra=(), drop=(), pack=None, tail=b"", major=4):
+         extra=(), drop=(), pack=None, tail=b"", major=4, version=b"\x00\x01", is_computable=True):
+    """`is_computable` is false for parameters that nobody can derive a key with. The reader has to refuse them before that.
+    `version` is that of the dictionary."""
     items = items or argon2_items(ARGON2D)
     master = os.urandom(32)
     iv = os.urandom(12 if cipher == CHACHA20 else 16)
-    fields = [(2, cipher), (3, struct.pack("<I", int(is_packed))), (4, master), (7, iv), (11, dictionary(items))]
+    fields = [(2, cipher), (3, struct.pack("<I", int(is_packed))), (4, master), (7, iv), (11, dictionary(items, version))]
     fields = [(number, value) for number, value in fields if number not in drop] + list(extra)
     head = SIGNATURE + struct.pack("<HH", minor, major)
     head += b"".join(field(number, value) for number, value in fields)
     head += field(0, b"\r\n\r\n")
 
     composite = sha256((sha256(password) if password is not None else b"") + key)
-    try:
-        moved = transformed(items, composite)
-    except Exception:
-        # Parameters that nobody can compute with. The reader has to refuse them before it needs the key.
-        moved = bytes(32)
+    moved = transformed(items, composite) if is_computable else bytes(32)
     base = sha512(master + moved + b"\x01")
 
     def code(number, message):

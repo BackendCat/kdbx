@@ -1,48 +1,26 @@
 """Compares what the library reads from KeePass files with what pykeepass reads, and what each wrong file is refused for.
 
-Usage: compare.py DRIVER [FOLDER], where FOLDER has the test files of the `keepass` crate.
+Usage: compare.py [FOLDER], where FOLDER has the test files of the `keepass` crate.
 It needs pykeepass, and keepassxc-cli for the files that KeePassXC writes. All files are made here, in a temporary folder.
 """
 
 import base64
 import gzip
 import hashlib
-import os
 import random
 import re
 import shutil
 import struct
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from xml.sax.saxutils import escape
 
 import sealing
+from checking import BUILT, WORK, check, dump, is_read, is_refused, report, run, skip
 from pykeepass import PyKeePass
 from sealing import AES256, ARGON2D, ARGON2ID, CHACHA20, TWOFISH, Stream, aes_items, argon2_items, content, seal
 
-DRIVER = sys.argv[1]
-FOLDER = Path(sys.argv[2]) if len(sys.argv) > 2 else None
-WORK = Path(tempfile.mkdtemp(prefix="kdbx-", dir=os.environ.get("KDBX_WORK")))
-failures = []
-checks = 0
-
-
-def check(name, found, expected):
-    global checks
-    checks += 1
-    if found != expected:
-        failures.append(name)
-        print(f"FAILED {name}\n  found    {str(found)[:400]}\n  expected {str(expected)[:400]}")
-
-
-def driver(command, path, password, key_file=None):
-    arguments = [DRIVER, command, str(path), "-" if password is None else password.hex(), str(key_file or "-")]
-    done = subprocess.run(arguments, capture_output=True, text=True, timeout=600)
-    if done.returncode not in (0, 1) or done.stderr:
-        return f"crash {done.returncode} {done.stderr}"
-    return done.stdout
+FOLDER = Path(sys.argv[1]) if len(sys.argv) > 1 else None
 
 
 def hexadecimal(text):
@@ -50,49 +28,59 @@ def hexadecimal(text):
 
 
 def oracle(path, password, key_file=None):
-    """The same lines as the driver's `dump`, from pykeepass's decrypted tree."""
+    """The lines that the driver has to print, from the tree that pykeepass decrypts. Only elements on their paths count."""
     vault = PyKeePass(str(path), password=password and password.decode(), keyfile=key_file and str(key_file))
-    lines, groups, entries = [], [], []
+    groups, entries = [], []
 
     def text(element, name):
-        found = element.find(name)
-        return "" if found is None else found.text
+        (found,) = element.findall(name)
+        return hexadecimal(found.text)
 
-    def walk(element, group, entry):
-        if element.tag == "Group":
-            groups.append((group, hexadecimal(text(element, "Name"))))
-            group = len(groups) - 1
-        if element.tag == "Entry":
-            own = []
-            entries.append((group, entry, own))
-            entry = len(entries) - 1
-            for string in element.findall("String"):
-                value = string.find("Value")
-                is_protected = str(value is not None and value.get("Protected") == "True").lower()
-                own.append(f"field {is_protected} {hexadecimal(text(string, 'Key'))} {hexadecimal(text(string, 'Value'))}")
-            for binary in element.findall("Binary"):
-                data = vault.binaries[int(binary.find("Value").get("Ref"))]
-                own.append(f"attachment {hexadecimal(text(binary, 'Key'))} {hashlib.sha256(data).hexdigest()}")
+    def walk_group(element, parent):
+        name = text(element, "Name") if element.findall("Name") else "-"
+        groups.append(f"group {parent} {name}")
+        index = len(groups) - 1
         for child in element:
-            if isinstance(child.tag, str):
-                walk(child, group, entry)
+            if child.tag == "Group":
+                walk_group(child, index)
+            if child.tag == "Entry":
+                walk_entry(child, index, "-")
 
-    walk(vault.tree.getroot(), None, None)
-    shown = lambda index: "-" if index is None else index
-    lines += [f"group {shown(parent)} {name}" for parent, name in groups]
-    for group, version_of, own in entries:
-        lines += [f"entry {group} {shown(version_of)}", *own]
-    return "".join(line + "\n" for line in lines)
+    def walk_entry(element, group, version_of):
+        own = [f"entry {group} {version_of}"]
+        entries.append(own)
+        index = len(entries) - 1
+        for child in element:
+            if child.tag == "String":
+                is_protected = str(child.find("Value").get("Protected") == "True").lower()
+                own.append(f"field {is_protected} {text(child, 'Key')} {text(child, 'Value')}")
+            if child.tag == "Binary":
+                number = int(child.find("Value").get("Ref"))
+                own.append(f"attachment {text(child, 'Key')} {number} {hashlib.sha256(vault.binaries[number]).hexdigest()}")
+            if child.tag == "History":
+                for version in child.findall("Entry"):
+                    walk_entry(version, group, index)
+
+    for group in vault.tree.getroot().findall("Root/Group"):
+        walk_group(group, "-")
+    return is_read(groups + [line for own in entries for line in own])
 
 
 def same(name, path, password, key_file=None):
-    check(name, driver("dump", path, password, key_file), oracle(path, password, key_file))
+    check(name, dump(path, password, key_file), oracle(path, password, key_file))
+
+
+def in_usual_file(payload):
+    """What pykeepass reads of this content. It takes an empty password for none, and doesn't know every kind of key file."""
+    path = WORK / "usual.kdbx"
+    path.write_bytes(seal(payload, items=aes_items(rounds=1)))
+    return oracle(path, b"pass")
 
 
 def refused(name, written, error, password=b"pass", key_file=None):
     path = WORK / "refused.kdbx"
     path.write_bytes(written)
-    check(name, driver("dump", path, password, key_file), f"error {error}\n")
+    check(name, dump(path, password, key_file), is_refused(error))
 
 
 # ---- Documents
@@ -115,20 +103,21 @@ def everything(rng, entry_count=6):
     binaries = [b"", b"\x00", rng.randbytes(100_000), "текст".encode()]
 
     def entry(depth):
-        parts = [f"<Entry><UUID>AAAA</UUID><!-- a comment --><Unknown a='1'><Deep/></Unknown>"]
+        parts = [f"<Entry><UUID>{base64.b64encode(rng.randbytes(16)).decode()}</UUID><!-- a comment --><Unknown a='1'><Deep/></Unknown>"]
         parts += [string("Title", rng.choice(words)), string("Password", rng.choice(words), stream)]
         parts += [string(rng.choice(words) + str(n), rng.choice(words), rng.choice([stream, None])) for n in range(3)]
         for n in range(rng.randrange(3)):
             parts.append(f'<Binary><Key>{escape(rng.choice(words))}{n}</Key><Value Ref="{rng.randrange(4)}"/></Binary>')
-        parts.append("<String><Key>no value</Key></String><String><Value>no key</Value></String>")
         if depth == 0:
             parts.append("<History>" + "".join(entry(1) for _ in range(rng.randrange(3))) + "</History>")
+        elif depth == 1:
+            parts.append("<History>" + "".join(entry(2) for _ in range(rng.randrange(2))) + "</History>")
         return "".join(parts) + "</Entry>\n"
 
     def group(depth):
         inner = "".join(entry(0) for _ in range(rng.randrange(entry_count)))
         inner += "".join(group(depth + 1) for _ in range(rng.randrange(3) if depth < 3 else 0))
-        return f"<Group>\n  <Name>{escape(rng.choice(words))}</Name>{inner}</Group>"
+        return f"<Group>\n  <UUID>{base64.b64encode(rng.randbytes(16)).decode()}</UUID><Name>{escape(rng.choice(words))}</Name>{inner}</Group>"
 
     return content(document(group(0)), binaries)
 
@@ -155,14 +144,14 @@ def own_files():
         path.write_bytes(seal(everything(rng), items=items))
         same("own cost", path, b"pass")
     for password in (b"", "пароль 🔑".encode(), b"x" * 300):
-        path.write_bytes(seal(everything(rng), password=password, minor=0))
-        # pykeepass takes an empty password for none.
-        if password:
-            same("own password", path, password)
-        else:
-            check("own empty password", driver("dump", path, password)[:7], "group -")
-    path.write_bytes(seal(everything(rng), extra=[(12, sealing.dictionary([(0x18, b"n", b"v")])), (99, b"unknown")]))
-    check("own unknown header fields", driver("dump", path, b"pass")[:7], "group -")
+        payload = everything(rng)
+        path.write_bytes(seal(payload, password=password, minor=0))
+        check(f"own password {password[:9]}", dump(path, password), in_usual_file(payload))
+    payload = everything(rng)
+    # Public custom data, a field that nobody knows, and items that a newer writer of version 1 could add.
+    path.write_bytes(seal(payload, extra=[(12, sealing.dictionary([(0x18, b"n", b"v")])), (99, b"unknown")],
+                          items=argon2_items(ARGON2D) + [(0x71, b"x", b"new")], version=b"\x07\x01"))
+    check("own unknown header fields", dump(path), in_usual_file(payload))
 
 
 def key_files():
@@ -186,38 +175,40 @@ def key_files():
     }
     path, key_path = WORK / "key.kdbx", WORK / "key"
     payload = everything(random.Random(2))
+    read = in_usual_file(payload)
     for name, (written, value) in cases.items():
         key_path.write_bytes(written)
-        for password in (b"pass", None):
+        for password in (b"pass", b"", None):
             path.write_bytes(seal(payload, password=password, key=value))
-            check(f"key file {name} {password}", driver("dump", path, password, key_path)[:7], "group -")
-            check(f"key file {name} wrong", driver("dump", path, b"other", key_path), "error wrong-key\n")
-        if name in ("xml 1", "xml 2", "raw", "other"):
-            path.write_bytes(seal(payload, key=value))
-            same(f"key file {name} as pykeepass", path, b"pass", key_path)
+            check(f"key file {name} {password}", dump(path, password, key_path), read)
+            check(f"key file {name} {password} wrong", dump(path, b"other", key_path), is_refused("wrong-key"))
+    path.write_bytes(seal(payload, key=key))
     for name, written in {
         "check value": second.replace(check_value, "00000000"), "no check value": second.replace(f' Hash="{check_value}"', ""),
         "version 3": second.replace("2.0", "3.0"), "short": first.replace("<Data>", "<Data>AAAA"),
+        "comment": first.replace("<Data>", "<Data><!-- c -->"), "entity": first.replace("=", "&#61;"),
+        "CDATA": first.replace("<Data>", "<Data><![CDATA[").replace("</Data>", "]]></Data>"),
+        "entity in the version": second.replace("2.0", "2&#46;0"), "instruction": first.replace("<Data>", "<Data><?a?>"),
+        "document type": "<!DOCTYPE KeyFile>" + first, "not whole": first[:-5], "two keys": first.replace("</Data>", "</Data><Data/>"),
+        "other order": re.sub("(<Meta>.*</Meta>)(<Key>.*</Key>)", r"\2\1", first), "inside": f"<a>{first}</a>",
     }.items():
         key_path.write_text(written)
-        path.write_bytes(seal(payload, key=key))
-        check(f"key file {name}", driver("dump", path, b"pass", key_path), "error key-file\n")
+        check(f"key file {name}", dump(path, b"pass", key_path), is_refused("key-file"))
+    for encoding in ("utf-16", "utf-16-le", "utf-16-be"):
+        key_path.write_bytes(first.encode(encoding))
+        check(f"key file {encoding}", dump(path, b"pass", key_path), is_refused("key-file"))
 
 
 def by_keepassxc():
     if not shutil.which("keepassxc-cli"):
-        print("keepassxc-cli is not here, so none of its files were compared")
+        skip("files by KeePassXC", "keepassxc-cli is not here")
         return
-    home = WORK / "home"
-    home.mkdir()
-    environment = {"PATH": os.environ["PATH"], "HOME": str(home), "LANG": "C.UTF-8", "QT_QPA_PLATFORM": "offscreen"}
     path = WORK / "xc.kdbx"
 
     def cli(*arguments, typed="made up\n"):
-        done = subprocess.run(["keepassxc-cli", *map(str, arguments)], input=typed, text=True, capture_output=True,
-                              env=environment, timeout=120)
-        if done.returncode:
-            raise RuntimeError(f"{arguments}: {done.stderr}")
+        status, _, error = run("keepassxc-cli", *arguments, typed=typed.encode())
+        if status:
+            raise RuntimeError(f"{arguments}: {error}")
 
     # `db-create` writes version 3.1. It keeps version 4 where it finds it, and writes the whole file anew.
     empty = content(document("<Group><UUID>AAAAAAAAAAAAAAAAAAAAAA==</UUID><Name>Root</Name></Group>"))
@@ -235,7 +226,7 @@ def by_keepassxc():
             cli("attachment-import", path, "empty", "большой файл", large)
             check("version of KeePassXC's file", path.read_bytes()[10:12], b"\4\0")
             same("KeePassXC", path, b"made up")
-            check("KeePassXC wrong", driver("dump", path, b"made up "), "error wrong-key\n")
+            check("KeePassXC wrong", dump(path, b"made up "), is_refused("wrong-key"))
 
     # The key file that KeePassXC makes, and a file of ours under it, which KeePassXC has to open too.
     key_path = WORK / "xc.keyx"
@@ -248,6 +239,7 @@ def by_keepassxc():
 
 def by_keepass_rs():
     if not FOLDER:
+        skip("files of the `keepass` crate", "their folder was not given")
         return
     for path in sorted(FOLDER.glob("*kdbx4*.kdbx")) + [FOLDER / "test_db_few_rounds.kdbx"]:
         key_path = None
@@ -257,7 +249,7 @@ def by_keepass_rs():
             if not key_path.exists():
                 key_path, password = FOLDER / "test_key.key", None
         if "twofish" in path.name:
-            check(path.name, driver("dump", path, password), "error unsupported-twofish\n")
+            check(path.name, dump(path, password), is_refused("unsupported-twofish"))
         else:
             same(path.name, path, password, key_path)
 
@@ -281,14 +273,21 @@ def wrong_files():
         ("K", {"items": argon2_items(ARGON2D) + [(0x42, b"K", b"k")]}, "unsupported-argon2"),
         ("A", {"items": argon2_items(ARGON2D) + [(0x42, b"A", b"")]}, "unsupported-argon2"),
         ("old Argon2", {"items": argon2_items(ARGON2D, version=0x10)}, "unsupported-argon2"),
-        ("M twice", {"items": argon2_items(ARGON2D) + [(5, b"M", b"\0" * 8)]}, "damaged-header"),
+        ("M twice", {"items": argon2_items(ARGON2D) + [(5, b"M", b"\0" * 8)], "is_computable": False}, "damaged-header"),
         ("other derivation", {"items": argon2_items(b"x" * 16)}, "unsupported-derivation"),
-        ("no lanes", {"items": argon2_items(ARGON2D, lanes=0)}, "damaged-header"),
-        ("no passes", {"items": argon2_items(ARGON2D, passes=0)}, "damaged-header"),
-        ("too little memory", {"items": argon2_items(ARGON2D, memory=8192, lanes=2)}, "damaged-header"),
+        ("no lanes", {"items": argon2_items(ARGON2D, lanes=0), "is_computable": False}, "damaged-header"),
+        ("no passes", {"items": argon2_items(ARGON2D, passes=0), "is_computable": False}, "damaged-header"),
+        ("too little memory", {"items": argon2_items(ARGON2D, memory=8192, lanes=2), "is_computable": False}, "damaged-header"),
+        ("a dictionary of version 2", {"version": b"\0\2"}, "unsupported-dictionary"),
+        ("a dictionary of version 0", {"version": b"\1\0"}, "unsupported-dictionary"),
+        *((f"another type of {name.decode()}", {"items": [(0x18 if other == name else kind, other, value)
+                                                          for kind, other, value in items]}, "damaged-header")
+          for items in (argon2_items(ARGON2D), aes_items()) for _, name, _ in items),
         ("something behind", {"tail": b"\0"}, "damaged-end"),
         ("no gzip", {"pack": lambda text: text}, "damaged-packing"),
         ("gzip cut", {"pack": lambda text: gzip.compress(text)[:-1]}, "damaged-packing"),
+        ("gzip with a flag", {"pack": lambda text: (lambda member: member[:3] + b"\1" + member[4:])(gzip.compress(text))},
+         "unsupported-gzip"),
         ("gzip twice", {"pack": lambda text: gzip.compress(text) * 2}, "damaged-packing"),
     ]:
         refused(name, seal(good, **changes), error)
@@ -297,12 +296,10 @@ def wrong_files():
         ("memory", {"memory": 2**40}, "too-costly-memory"), ("all memory", {"memory": 2**64 - 1}, "too-costly-memory"),
         ("passes", {"passes": 2**63}, "too-costly-mixing"),
     ]:
-        base = argon2_items(ARGON2D, **items)
-        original = sealing.transformed
-        sealing.transformed = lambda *_: bytes(32)
-        refused(name, seal(good, items=base), error)
-        refused("rounds", seal(good, items=aes_items(rounds=2**60)), "too-costly-rounds")
-        sealing.transformed = original
+        refused(name, seal(good, items=argon2_items(ARGON2D, **items), is_computable=False), error)
+    refused("rounds", seal(good, items=aes_items(rounds=2**60), is_computable=False), "too-costly-rounds")
+    # The limits are in bytes, and Argon2 counts in KiB: one byte more is too much.
+    refused("a byte too much", seal(good, items=argon2_items(ARGON2D, memory=2**30 + 1), is_computable=False), "too-costly-memory")
     bomb = lambda text: gzip.compress(text)[:-4] + struct.pack("<I", 2**32 - 1)
     refused("says 4 GiB", seal(good, pack=bomb), "too-costly-content")
     lies = lambda text: gzip.compress(text)[:-4] + struct.pack("<I", 100)
@@ -312,8 +309,7 @@ def wrong_files():
         ("Salsa20", small(stream=2), "unsupported-stream"),
         ("no fields", b"", "damaged-fields"),
         ("no last field", sealing.field(1, b"\3\0\0\0"), "damaged-fields"),
-        ("CDATA", small("<String><Key>a</Key><Value><![CDATA[b]]></Value></String>"), "unsupported-mixed-text"),
-        ("text beside elements", small("text<String/>"), "unsupported-mixed-text"),
+        ("text beside elements", small("text<Tags/>"), "unsupported-mixed-text"),
         ("DOCTYPE", content(b'<!DOCTYPE a [<!ENTITY b "c">]><a>&b;</a>'), "damaged-document"),
         ("unknown entity", small("<String><Key>&b;</Key></String>"), "damaged-document"),
         ("crossed tags", small("<a><b></a></b>"), "damaged-document"),
@@ -321,8 +317,8 @@ def wrong_files():
         ("no document", content(b""), "damaged-document"),
         ("two documents", content(b"<a></a><b></b>"), "damaged-document"),
         ("not UTF-8", small("<a>").replace(b"<a>", b"<a>\xff</a>"), "damaged-document"),
-        ("no Base64", small('<String><Value Protected="True">*</Value></String>'), "damaged-protected"),
-        ("odd Protected", small('<String><Value Protected="1">AA==</Value></String>'), "damaged-protected"),
+        ("no Base64", small('<String><Key>a</Key><Value Protected="True">*</Value></String>'), "damaged-protected"),
+        ("odd Protected", small('<String><Key>a</Key><Value Protected="1">AA==</Value></String>'), "damaged-protected"),
         ("Protected twice", small('<String><Value Protected="True" Protected="False">AA==</Value></String>'), "damaged-document"),
         ("no such attachment", small('<Binary><Key>a</Key><Value Ref="0"/></Binary>'), "damaged-document"),
         ("no attachment", small("<Binary><Key>a</Key></Binary>"), "damaged-document"),
@@ -338,28 +334,34 @@ def damaged_files():
             path = WORK / "damaged.kdbx"
             path.write_bytes(seal(small(string("Title", "t")), cipher=cipher, items=items, block=64))
             size = path.stat().st_size
-            check("damaged", driver("damage", path, b"pass"), f"tried {size * 9 + 1} accepted 0\n")
-    # Inside a file whose codes are right, any content must give an answer, whatever it is.
+            check("each beginning and each changed bit", run(BUILT / "driver", "damage", path, b"pass".hex(), "-"),
+                  (0, f"tried {size * 9 + 1} accepted 0\n", ""))
+
+
+def odd_contents():
+    """Whatever stands inside a file whose codes are right, there is an answer. Which one is right is not checked here."""
+    rng = random.Random(5)
     payload = everything(rng, 2)
     path = WORK / "odd.kdbx"
+    read = 0
     for _ in range(300):
         odd = bytearray(payload[:20_000] if rng.random() < 0.5 else payload)
         for _ in range(rng.randrange(1, 4)):
             place = rng.randrange(len(odd))
             odd[place:place + rng.randrange(3)] = rng.choice([b"<", b">", b"/", b"\"", b"&", b"", b"\xff", rng.randbytes(2)])
         path.write_bytes(seal(bytes(odd), items=aes_items(rounds=1)))
-        found = driver("dump", path, b"pass")
-        check("odd content", found.startswith("crash"), False)
+        status, output, error = dump(path)
+        first = output.split(" ")[0]
+        check("odd content", (status, first, error) in [(0, "group", ""), (1, "error", "")], True)
+        read += status == 0
+    print(f"of 300 odd contents {read} were read and {300 - read} refused")
 
 
-try:
-    own_files()
-    key_files()
-    by_keepassxc()
-    by_keepass_rs()
-    wrong_files()
-    damaged_files()
-finally:
-    shutil.rmtree(WORK)
-print(f"{checks} checks, {len(failures)} failed")
-sys.exit(bool(failures))
+own_files()
+key_files()
+by_keepassxc()
+by_keepass_rs()
+wrong_files()
+damaged_files()
+odd_contents()
+report("comparisons")

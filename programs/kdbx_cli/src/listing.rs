@@ -101,7 +101,11 @@ fn contents(vault: &Vault, entry: &Entry, reveals: bool) -> Vec<String> {
             lines.push(format!("  {name}: {state}"));
             continue;
         }
-        let value = shown_lines(&field.value);
+        let Ok(value) = str::from_utf8(&field.value) else {
+            lines.push(format!("  {name}: (no UTF-8 text, {} bytes)", field.value.len()));
+            continue;
+        };
+        let value = shown_lines(value);
         let mark = if value.is_escaped { ", escaped" } else { "" };
         let mut parts = value.lines.iter();
         lines.push(format!("  {name}{mark}: {}", parts.next().map(String::as_str).unwrap_or_default()));

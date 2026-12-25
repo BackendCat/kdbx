@@ -1,0 +1,209 @@
+"""The terminal program through its command line: what it prints and with which status it ends.
+
+Usage: program.py
+"""
+
+import os
+import pty
+import select
+import subprocess
+import termios
+
+import sealing
+from checking import BUILT, ENVIRONMENT, WORK, check, report, run
+from expected import one, string, title
+from sealing import Stream, content, seal
+
+PROGRAM = BUILT / "kdbx_cli"
+WRAPPER = sealing.HERE.parent / "programs/kdbx_cli/kdbx.sh"
+FILE = WORK / "program.kdbx"
+KEY_FILE = WORK / "--help"
+PROTECTED = ' Protected="True"'
+
+DONE, NOT_FOUND, NOT_DONE, WRONG_KEY = 0, 1, 2, 3
+
+
+def save(document, binaries=(), **more):
+    FILE.write_bytes(seal(content(document.encode(), binaries), **more))
+
+
+def program(*arguments, typed=b"pass\n"):
+    return run(PROGRAM, *arguments, typed=typed)
+
+
+def prints(name, arguments, lines, **more):
+    check(name, program(*arguments, **more), (DONE, "".join(line + "\n" for line in lines), ""))
+
+
+def fails(name, arguments, status, message, **more):
+    check(name, program(*arguments, **more), (status, "", message + "\n"))
+
+
+NO_ENTRY = "there is no such entry"
+
+
+def entries(*insides):
+    return one("</Entry><Entry>".join(insides))
+
+
+def names():
+    save(entries(*(title(name) + string("Notes", note) for name, note in
+                   [("Mail", "first"), ("Mail", "second"), ("1", "third"), ("2", "fourth")])))
+    prints("list", ["list", FILE], ["1  Mail", "2  Mail", "3  1", "4  2"])
+    fails("a title of two entries", ["show", FILE, "Mail"], NOT_FOUND,
+          "more than one entry is meant. Take one with `--number N`:\n1  Mail\n2  Mail")
+    for number, (name, note) in enumerate([("Mail", "first"), ("Mail", "second"), ("1", "third"), ("2", "fourth")], 1):
+        prints(f"the number {number}", ["show", "--number", number, FILE], [name, f"  Title: {name}", f"  Notes: {note}"])
+    prints("a title that is a number", ["show", FILE, "1"], ["1", "  Title: 1", "  Notes: third"])
+    fails("a number that is no title", ["show", FILE, "3"], NOT_FOUND, NO_ENTRY)
+    for number in ("0", "5", "18446744073709551615"):
+        fails(f"no entry {number}", ["show", "--number", number, FILE], NOT_FOUND, NO_ENTRY)
+
+
+def printed_paths():
+    # Each path in the list has to lead back to its own entry, whatever characters are in it.
+    odd = ["a&#9;b", r"a\u{9}b", r"a\\u{9}b", "a\\", "&#x202E;abc", "a/b", " ", "", "--help", "-", "ΟΣ", "e\u0301", "é"]
+    save(entries(*(title(name) + string("Notes", f"note {number}") for number, name in enumerate(odd))))
+    status, listed, _ = program("list", FILE)
+    paths = [line[4:] for line in listed.splitlines()]
+    check("the list of odd titles", (status, paths), (DONE, [
+        r"a\u{9}b", r"a\\u{9}b", r"a\\\\u{9}b", "a\\\\", r"\u{202e}abc", "a/b", " ", "", "--help", "-", "ΟΣ", "e\u0301", "é",
+    ]))
+    for number, path in enumerate(paths):
+        status, shown, _ = program("show", "--", FILE, path)
+        check(f"back from {path!r}", (status, shown.splitlines()[-1:]), (DONE, [f"  Notes: note {number}"]))
+
+    group = lambda name, inside: f"<Group><Name>{name}</Name>{inside}</Group>"
+    entry = lambda name: f"<Entry>{title(name)}</Entry>"
+    inside = group(r"back\slash", entry("x")) + group("a", entry("b/c")) + group("a/b", entry("c"))
+    save(f"<KeePassFile><Root>{group('Root', inside)}</Root></KeePassFile>")
+    prints("paths", ["list", FILE], [r"1  back\\slash/x", "2  a/b/c", "3  a/b/c"])
+    prints("a path", ["show", FILE, r"back\\slash/x"], [r"back\\slash/x", "  Title: x"])
+    fails("a path of two entries", ["show", FILE, "a/b/c"], NOT_FOUND,
+          "more than one entry is meant. Take one with `--number N`:\n2  a/b/c\n3  a/b/c")
+    prints("a title in a group", ["show", FILE, "b/c"], ["a/b/c", "  Title: b/c"])
+
+
+def finding():
+    stream = Stream(b"i" * 64)
+    save(entries(title("Почта") + string("Password", stream.protect(b"needle"), PROTECTED) + string("Own needle", "x"),
+                 title("Bank") + string("URL", "https://NEEDLE.example"),
+                 title("File") + '<Binary><Key>needle.txt</Key><Value Ref="0"/></Binary>',
+                 title("ΟΣ")), [b"12345"])
+    prints("find", ["find", FILE, "needle"], ["1  Почта", "2  Bank", "3  File"])
+    prints("find in a title", ["find", FILE, "ПОЧ"], ["1  Почта"])
+    prints("find sigma", ["find", FILE, "οσ"], ["4  ΟΣ"])
+    fails("not a final sigma", ["find", FILE, "ος"], NOT_FOUND, NO_ENTRY)
+    fails("not the name of a usual field", ["find", FILE, "password"], NOT_FOUND, NO_ENTRY)
+    prints("an attachment", ["show", FILE, "File"], ["File", "  Title: File", "  attachment: needle.txt, 5 bytes"])
+
+
+def values():
+    stream = Stream(b"i" * 64)
+    secret = lambda text: string("Password", stream.protect(text), PROTECTED)
+    now = title("now") + secret(b"a\\b") + string("Notes", "one\ntwo") + string("Tab", "a\\&#9;b\n-")
+    history = f"<History><Entry>{title('old')}{secret(b'was')}<History><Entry>{title('older')}</Entry></History></Entry>"
+    history += f"<Entry>{title('young')}</Entry></History>"
+    save(entries(now + history, title("empty") + f"<String><Key>Password</Key><Value{PROTECTED}/></String>",
+                 title("bytes") + secret(b"\xff\xfe")))
+    hidden = "  Password: (hidden, `--reveal` prints it)"
+    plain = ["  Notes: one", "    two", r"  Tab, escaped: a\\\u{9}b", "    -"]
+    prints("hidden", ["show", FILE, "now"],
+           ["now", "  Title: now", hidden, *plain, "earlier versions: 3, which `--history` prints"])
+    prints("all versions, revealed", ["show", "--history", "--reveal", FILE, "now"], [
+        "now", "  Title: now", "  Password: a\\b", *plain,
+        "earlier version 1", "  Title: old", "  Password: was",
+        "earlier version 2, of version 1", "  Title: older",
+        "earlier version 3", "  Title: young",
+    ])
+    prints("an empty protected value", ["show", FILE, "empty"], ["empty", "  Title: empty", "  Password: (empty)"])
+    prints("bytes that are no text", ["show", "--reveal", FILE, "bytes"],
+           ["bytes", "  Title: bytes", "  Password: (no UTF-8 text, 2 bytes)"])
+    fails("a version is no entry", ["show", FILE, "old"], NOT_FOUND, NO_ENTRY)
+
+
+def arguments():
+    save(one(title("alpha")))
+    usage = program("--help")[1]
+    check("help", (program("--help")[0], usage.startswith("usage: kdbx_cli list")), (DONE, True))
+    check("help behind other options", program("list", "--reveal", "--help"), (DONE, usage, ""))
+    for wrong in [
+        [], ["list"], ["list", FILE, "x"], ["list", "--history", FILE], ["list", "--number", "1", FILE], ["find", FILE],
+        ["find", "--reveal", FILE, "x"], ["show", FILE], ["show", "--number", "1", FILE, "x"], ["show", "--number", "x", FILE],
+        ["show", "--number", "-1", FILE], ["show", "--number"], ["--key-file"], ["list", "--no-password", FILE],
+        ["list", "--unknown", FILE], ["other", FILE], ["show", FILE, "a", "b"], ["list", "--", "--help"],
+    ]:
+        if wrong[-1:] != ["--help"]:
+            check(f"wrong arguments {wrong[:-1]}", program(*wrong), (NOT_DONE, "", usage))
+    fails("a file that is called as an option", ["list", "--", "--missing"], NOT_DONE, "--missing: No such file or directory (os error 2)")
+
+    KEY_FILE.write_bytes(b"k" * 32)
+    save(one(title("alpha")), key=b"k" * 32)
+    prints("a key file that is called as an option", ["list", "--key-file", KEY_FILE.name, FILE], ["1  alpha"])
+    save(one(title("alpha")), key=b"k" * 32, password=None)
+    prints("no password", ["list", "--key-file", KEY_FILE, "--no-password", FILE], ["1  alpha"], typed=b"")
+    save(one(title("alpha")), password=b"")
+    prints("an empty password", ["list", FILE], ["1  alpha"], typed=b"\n")
+    fails("no input", ["list", FILE], NOT_DONE, "the password can't be read: the input is empty", typed=b"")
+
+
+def messages():
+    whole = content(one(title("alpha")).encode())
+    argon2 = sealing.argon2_items(sealing.ARGON2D)
+    flags = lambda number, more=b"": lambda text: (lambda member: member[:3] + bytes([number]) + member[4:10] + more + member[10:])(
+        sealing.gzip.compress(text, mtime=0))
+    unread = "this file can't be read: "
+    damaged = "the file is damaged, so nothing of it is shown: "
+    fields = damaged + "the fields of the content don't fit together"
+    argon2_message = unread + "it uses Argon2 of another version than 0x13, or with a secret or associated data"
+    gzip_message = unread + "its gzip header has flags, such as for a file name, which KeePass does not write"
+    for name, payload, more, message in [
+        ("associated data", whole, {"items": argon2 + [(0x42, b"A", b"")]}, argon2_message),
+        ("a gzip member with a name", whole, {"pack": flags(8, b"payload\0")}, gzip_message),
+        ("a gzip member that says it is text", whole, {"pack": flags(1)}, gzip_message),
+        ("no stream", whole[9:], {}, fields),
+        ("a stream twice", sealing.field(1, b"\3\0\0\0") + whole, {}, fields),
+        ("no key of the stream", whole[:9] + whole[78:], {}, fields),
+        ("another dictionary", whole, {"version": b"\0\2"},
+         unread + "the parameters of its key are in a dictionary of another version than 1"),
+        ("a header field twice", whole, {"extra": [(2, sealing.AES256)]},
+         damaged + "its header is malformed, or not what was written"),
+    ]:
+        FILE.write_bytes(seal(payload, **more))
+        fails(name, ["list", FILE], NOT_DONE, message)
+    save(one(title("alpha")))
+    fails("a wrong password", ["list", FILE], WRONG_KEY,
+          "the password or the key file is wrong. (Or somebody changed the start of the file so that it looks whole.)", typed=b"Pass\n")
+
+
+def terminal():
+    save(one(title("alpha")))
+    for start, status, shown, had_echo in [
+        ([PROGRAM], NOT_DONE, "the terminal would show it", True),
+        ([WRAPPER], DONE, "password: ", False),
+    ]:
+        master, slave = pty.openpty()
+        before = termios.tcgetattr(slave)
+        with subprocess.Popen([*start, "list", FILE], stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              env=ENVIRONMENT | {"KDBX_CLI": str(PROGRAM)}) as process:
+            select.select([process.stderr], [], [], 30)
+            prompt = os.read(process.stderr.fileno(), 4096).decode()
+            echoes = bool(termios.tcgetattr(slave)[3] & termios.ECHO)
+            os.write(master, b"pass\n")
+            output, _ = process.communicate(timeout=60)
+        name = start[0].name
+        check(f"{name} in a terminal", (process.returncode, shown in prompt, echoes, output),
+              (status, True, had_echo, b"1  alpha\n" if status == DONE else b""))
+        check(f"{name} leaves the terminal as it was", termios.tcgetattr(slave), before)
+        os.close(master)
+        os.close(slave)
+
+
+names()
+printed_paths()
+finding()
+values()
+arguments()
+messages()
+terminal()
+report("the program")
