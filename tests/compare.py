@@ -20,7 +20,7 @@ from checking import BUILT, WORK, check, dump, is_read, is_refused, report, run,
 from pykeepass import PyKeePass
 from sealing import AES256, ARGON2D, ARGON2ID, CHACHA20, TWOFISH, Stream, aes_items, argon2_items, content, seal
 
-FOLDER = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+FOLDER = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
 
 
 def hexadecimal(text):
