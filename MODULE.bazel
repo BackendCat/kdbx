@@ -1,0 +1,16 @@
+"""Reads KeePass files (KDBX 4) and keeps everything that is in them, in Rattle."""
+
+module(name = "kdbx")
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = ".cache/upstream/rattle",  # .bazelrc has this path too.
+)
+
+# SHA-256, HMAC and Argon2.
+bazel_dep(name = "passhash")
+local_path_override(
+    module_name = "passhash",
+    path = ".cache/passhash",
+)

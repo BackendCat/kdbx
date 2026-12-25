@@ -1,0 +1,28 @@
+-- The whole message: its blocks, and then what is left with the padding.
+from RattleGenerated.Prelude use ThisTarget, ℕ, length, inl, inr, ◌%◌, ◌+◌, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌
+mod Message ⦃this_target : ThisTarget⦄ where
+from Rattle.sha512.crate.needs use 
+    last_blocks-returns-clause-padded-goal, sha512-returns-goal
+from Rattle.sha512.specs use bytes_of_words, initial, padding, sha512
+from Rattle.sha512.specs.Lemmas.Steps use hash_whole-append
+from Rattle.sha512.specs.Lemmas.Writes use padded
+from native.List use drop-replicate
+from std.Path use ap, ◌∙◌
+
+pub sha512-returns {𝓁} : sha512-returns-goal {𝓁}
+unfolding initial sha512
+sha512-returns known =
+    let message = known.args.message.now in
+    known.digest.ensures.value
+    ∙ ap bytes_of_words (grind (hash_whole-append initial message (padding (length message))))
+
+pub last_blocks-returns-clause-padded {𝓁} : last_blocks-returns-clause-padded-goal {𝓁}
+last_blocks-returns-clause-padded known =
+    let rest = known.args.rest.now in
+    let count = known.if-len-lt112.count in
+    let sum : count ≡ length rest + 17 + (239 - known.args.message_bytes % 128) % 128 =
+      elim known.if-len-lt112.branch [ inl way ↦ grind | inr way ↦ grind ] in
+    let within : count ≤ 256 = elim known.if-len-lt112.branch [ inl way ↦ grind | inr way ↦ grind ] in
+    grind (
+      padded rest known.args.message_bytes count known.requires sum within, drop-replicate {A = ℕ} (length rest) 256 0
+    )
