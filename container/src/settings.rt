@@ -18,6 +18,12 @@ pub struct Limits {
     pub content: usize,
 }
 
+impl Limits {
+    /// For files of one person: far above what KeePass programs write by themselves, and a minute or so of work at most.
+    pub const USUAL: Limits =
+        Limits { memory: 1 << 30, mixing: 1 << 35, rounds: 100_000_000, content: 1 << 29 };
+}
+
 #[derive(Clone, Copy)]
 pub struct Settings<'a> {
     pub cipher: Cipher<'a>,
