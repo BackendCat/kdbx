@@ -75,7 +75,7 @@ In a build with proofs, AnTT checks these theorems without axioms or gaps. [cont
 - The content is exactly the fields and pieces of `read_content`, written one after another. Tags match, and each piece is well formed.
 - All protected values, in the document's order, are decrypted with one ChaCha20 stream, each at its place. Entities are read as XML 1.0 defines them.
 - SHA-512, AES-256, ChaCha20, CRC-32 and gzip compute what the definitions in the `specs` folders say. SHA-256, HMAC and Argon2 are those of [passhash](https://github.com/BackendCat/passhash).
-- No input makes the library panic or run without end, and no cost above the limits is accepted.
+- No input makes the library panic or run without end, and no cost above the limits is accepted. If the system has too little memory, the program aborts.
 
 ## What is not proved
 
@@ -83,6 +83,8 @@ In a build with proofs, AnTT checks these theorems without axioms or gaps. [cont
 - That an error is the right one, or that every good file is read.
 - That the definitions are those of the standards and of KeePass. Test vectors and other programs were compared.
 - The terminal program, except that it is safe.
+- That unpacking does nothing else besides computing. Rattle's `inflate` does not state its effects, so [Allows](container/specs/Allows.antt) can't exclude any for it and its callers.
+- Which kind of key file a file is taken for. That is only tested.
 - How long anything takes and which memory it touches, so nothing about side channels. Argon2d reads memory by the password, by definition.
 - That passwords are gone from memory afterwards. They are not wiped.
 
