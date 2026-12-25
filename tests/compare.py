@@ -13,12 +13,12 @@ import shutil
 import struct
 import sys
 from pathlib import Path
-from xml.sax.saxutils import escape
 
 import sealing
 from checking import BUILT, WORK, check, dump, is_read, is_refused, report, run, skip
 from pykeepass import PyKeePass
-from sealing import AES256, ARGON2D, ARGON2ID, CHACHA20, TWOFISH, Stream, aes_items, argon2_items, content, seal
+from sealing import AES256, ARGON2D, ARGON2ID, CHACHA20, TWOFISH, aes_items, argon2_items, content, seal
+from trees import document, everything, string
 
 FOLDER = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
 
@@ -81,45 +81,6 @@ def refused(name, written, error, password=b"pass", key_file=None):
     path = WORK / "refused.kdbx"
     path.write_bytes(written)
     check(name, dump(path, password, key_file), is_refused(error))
-
-
-# ---- Documents
-
-def string(name, value, stream=None):
-    if stream:
-        return f'<String><Key>{escape(name)}</Key><Value Protected="True">{stream.protect(value.encode())}</Value></String>'
-    return f"<String><Key>{escape(name)}</Key><Value>{escape(value)}</Value></String>"
-
-
-def document(body):
-    start = '<?xml version="1.0" encoding="utf-8" standalone="yes"?>\n<KeePassFile><Meta><Generator>made up</Generator></Meta>'
-    return f"{start}<Root>{body}</Root></KeePassFile>".encode()
-
-
-def everything(rng, entry_count=6):
-    """A document with all that the view knows, and some of what it doesn't."""
-    stream = Stream(b"i" * 64)
-    words = ["Почта", "Ёлка & <хвост>", "🔑🗝️", "", "a\nb\tc", "quote \" and '", "x" * 5000, "]]>", "é", "\u00a0"]
-    binaries = [b"", b"\x00", rng.randbytes(100_000), "текст".encode()]
-
-    def entry(depth):
-        parts = [f"<Entry><UUID>{base64.b64encode(rng.randbytes(16)).decode()}</UUID><!-- a comment --><Unknown a='1'><Deep/></Unknown>"]
-        parts += [string("Title", rng.choice(words)), string("Password", rng.choice(words), stream)]
-        parts += [string(rng.choice(words) + str(n), rng.choice(words), rng.choice([stream, None])) for n in range(3)]
-        for n in range(rng.randrange(3)):
-            parts.append(f'<Binary><Key>{escape(rng.choice(words))}{n}</Key><Value Ref="{rng.randrange(4)}"/></Binary>')
-        if depth == 0:
-            parts.append("<History>" + "".join(entry(1) for _ in range(rng.randrange(3))) + "</History>")
-        elif depth == 1:
-            parts.append("<History>" + "".join(entry(2) for _ in range(rng.randrange(2))) + "</History>")
-        return "".join(parts) + "</Entry>\n"
-
-    def group(depth):
-        inner = "".join(entry(0) for _ in range(rng.randrange(entry_count)))
-        inner += "".join(group(depth + 1) for _ in range(rng.randrange(3) if depth < 3 else 0))
-        return f"<Group>\n  <UUID>{base64.b64encode(rng.randbytes(16)).decode()}</UUID><Name>{escape(rng.choice(words))}</Name>{inner}</Group>"
-
-    return content(document(group(0)), binaries)
 
 
 def small(body="", stream_key=b"i" * 64, **more):

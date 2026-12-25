@@ -13,7 +13,7 @@ hashing=.cache/passhash/hashing
 library=(core os access heap global alloc std)
 # In the order in which they use each other.
 crates=(
-  $zlib/format $zlib/lemmas $zlib/bytes $zlib/common $zlib/inflate
+  $zlib/format $zlib/lemmas $zlib/bytes $zlib/common $zlib/inflate $zlib/blocks $zlib/deflate
   $hashing/sha256 $hashing/kdf $hashing/blake2b $hashing/argon2
   sealing/third_party/rattle-tls hashing/sha512 sealing/aes sealing/chacha20 encoding gzip xml container .
 )

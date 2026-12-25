@@ -1,18 +1,19 @@
 //! For tests: prints all that the library reads from a file, and tries damaged copies of a file.
 //!
 //! dump FILE PASSWORD KEY_FILE    the vault, one fact a line, texts in hexadecimal digits
+//! save FILE PASSWORD KEY_FILE    writes the same document as a new file, FILE.new
 //! damage FILE PASSWORD KEY_FILE  opens each beginning of the file and each copy with one changed bit
 //!
 //! PASSWORD is in hexadecimal digits, and `-` stands for none, as for KEY_FILE.
 
-use kdbx::{Error, Excess, Feature, Limits, Opened, Place, Secret, open, read_content, read_vault};
+use kdbx::{Document, Error, Excess, Feature, Fresh, Limits, Opened, Place, Secret, open, read_content, read_vault};
 use std::env;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = env::args().skip(1).collect();
     let [command, path, password, key_path] = arguments.as_slice() else {
-        eprintln!("usage: driver dump|damage FILE PASSWORD KEY_FILE");
+        eprintln!("usage: driver dump|save|damage FILE PASSWORD KEY_FILE");
         return ExitCode::from(2);
     };
     let file = std::fs::read(path).unwrap();
@@ -23,7 +24,10 @@ fn main() -> ExitCode {
         damage(&file, &secret);
         return ExitCode::SUCCESS;
     }
-    match open(&file, &secret, &Limits::USUAL).and_then(|opened| dump(&opened)) {
+    let done = open(&file, &secret, &Limits::USUAL).and_then(|opened| {
+        if command == "save" { save(&opened, &secret, &format!("{path}.new")) } else { dump(&opened) }
+    });
+    match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             println!("error {}", name(error));
@@ -57,6 +61,14 @@ fn dump(opened: &Opened) -> Result<(), Error> {
             println!("attachment {} {} {digest}", hex(&attachment.name), attachment.binary);
         }
     }
+    Ok(())
+}
+
+fn save(opened: &Opened, secret: &Secret, path: &str) -> Result<(), Error> {
+    let document = Document::from_content(&read_content(&opened.content)?)?;
+    let Ok(fresh) = Fresh::draw() else { panic!("no random bytes") };
+    let file = document.seal(&opened.header, secret, &Limits::USUAL, fresh)?;
+    std::fs::write(path, file).unwrap();
     Ok(())
 }
 
@@ -112,6 +124,7 @@ fn name(error: Error) -> String {
             Place::Document => "document".to_string(),
             Place::Protected => "protected".to_string(),
         }),
+        Error::Unwritable => "unwritable".to_string(),
         Error::TooCostly(excess) => format!("too-costly-{}", match excess {
             Excess::Memory => "memory",
             Excess::Mixing => "mixing",
