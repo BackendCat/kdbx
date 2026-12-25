@@ -1,6 +1,9 @@
 """Reads KeePass files (KDBX 4) and keeps everything that is in them, in Rattle."""
 
-module(name = "kdbx")
+module(
+    name = "kdbx",
+    version = "0.1.0",
+)
 
 bazel_dep(name = "rattle")
 local_path_override(
@@ -10,7 +13,8 @@ local_path_override(
 
 # SHA-256, HMAC and Argon2.
 bazel_dep(name = "passhash")
-local_path_override(
+git_override(
     module_name = "passhash",
-    path = ".cache/passhash",
+    remote = "https://github.com/BackendCat/passhash.git",
+    tag = "v0.1.0",
 )
