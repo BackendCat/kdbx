@@ -1,0 +1,12 @@
+Refused: grind (heavier, within)
+--- a/src/pieces.rt
++++ b/src/pieces.rt
+@@ -79,7 +79,7 @@
+         if !fits(started, &open, &next) {
+             return Err(Unread::Malformed);
+         }
+-        left = left.checked_sub(weight(&next)).ok_or(Unread::TooMany)?;
++        left = left.checked_sub(1).ok_or(Unread::TooMany)?;
+ 
+         match &next {
+             Piece::Open(tag) => {
