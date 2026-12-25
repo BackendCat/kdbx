@@ -1,0 +1,12 @@
+Refused: `changes-is_allowed` has goals that its tactic doesn't prove
+--- a/src/changes.rt
++++ b/src/changes.rt
+@@ -53,7 +53,7 @@
+         return true;
+     }
+     if to - from != 1 {
+-        return false;
++        return may_drop;
+     }
+     match &pieces[from] {
+         Piece::Text(_) => {

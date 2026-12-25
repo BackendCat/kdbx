@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 - 2026-12-25
+
+It writes files too. What an edit does not touch is in the new file exactly as it was, and that is proved.
+
+- `Document`: a content that can be changed, with `set_fields`, `add_entry`, `move_entry`, `recycle`, `add_group` and `rename_group`.
+  Each is proved on the text, of which only named stretches may change, and on the view.
+- `seal` writes a document as a file, under the old header and new random values.
+- `kdbx_cli`: `add`, `edit`, `remove` and `generate`. A save is whole or did not happen, and keeps the old file as `FILE.bak`.
+- `Error` and `Feature` have new variants, so a `match` over all of them needs more arms.
+- `container` has `seal_container`, `xml` has `write`, `gzip` has `pack`, `encoding` has `to_base64`.
+
 ## 0.1.0 - 2026-12-25
 
 The first version. It reads KeePass files, KDBX 4.0 and 4.1, and never writes one.

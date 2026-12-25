@@ -34,6 +34,9 @@ tests/run.sh
 
 - `tests/expected.py` has small documents and the records that have to be read from them, written by hand.
 - `tests/program.py` runs the terminal program: outputs and statuses.
+- `tests/writing.py` saves files of every kind, and `tests/edits.py` edits them. Both compare whole trees: with the old one, and with the
+  same edit made on the old one by hand.
+- `tests/saving.py` is about a save of the program: killed before each system call, each call failing, a full disk, others at the file.
 - `tests/compare.py` compares with pykeepass, and with files that KeePassXC saves if `keepassxc-cli` is there. `tests/run.sh FOLDER` adds
   the test files of the [keepass](https://github.com/sseemayer/keepass-rs) crate, `tests/resources` in its repository.
 

@@ -1,0 +1,11 @@
+Refused: `expected-with_set` has goals that its tactic doesn't prove
+--- a/src/expected.rt
++++ b/src/expected.rt
+@@ -35,7 +35,6 @@
+     let mut versions = versions;
+     let mut old = copied(&it);
+     old.version_of = Some(index);
+-    versions.push(old);
+     let mut left = kept(limits, &binaries, versions);
+     let left_count = left.len();
+     let mut rest = all_moved(count, left_count, rest)?;

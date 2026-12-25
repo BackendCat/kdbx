@@ -1,8 +1,8 @@
-"""Reads KeePass files (KDBX 4) and keeps everything that is in them, in Rattle."""
+"""Reads and writes KeePass files (KDBX 4) and keeps everything that is in them, in Rattle."""
 
 module(
     name = "kdbx",
-    version = "0.1.0",
+    version = "0.2.0",
 )
 
 bazel_dep(name = "rattle")

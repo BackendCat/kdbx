@@ -1,0 +1,9 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "new_password",
+    deps = [
+        "//:kdbx",
+        "@rattle//library/std",
+    ],
+)

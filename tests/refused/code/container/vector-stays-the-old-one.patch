@@ -1,0 +1,12 @@
+Refused: at `known.in-Some.field-0.now.id` = `7`
+--- a/src/sealing.rt
++++ b/src/sealing.rt
+@@ -58,7 +58,7 @@
+     for &field in fields {
+         let value: &'a [u8] = match field.id {
+             4 => fresh.seed.as_slice(),
+-            7 => fresh.iv.get(..field.value.len()).ok_or(Error::Damaged(Place::Header))?,
++            7 => field.value,
+             11 => dictionary,
+             _ => field.value,
+         };

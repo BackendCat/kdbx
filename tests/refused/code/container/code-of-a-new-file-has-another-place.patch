@@ -1,0 +1,12 @@
+Refused: `sealing-seal_container` has goals that its tactic doesn't prove
+--- a/src/sealing.rt
++++ b/src/sealing.rt
+@@ -41,7 +41,7 @@
+ 
+     let mut file = write_header(header.minor, &fields);
+     let hash = sha256(&file);
+-    let head_code = code(&keys.codes, u64::MAX, &file);
++    let head_code = code(&keys.codes, 0, &file);
+     file.extend_from_slice(&hash);
+     file.extend_from_slice(&head_code);
+     file.extend_from_slice(&write_blocks(&text, &keys.codes));

@@ -1,0 +1,12 @@
+Refused: `document-with_key` has goals that its tactic doesn't prove
+--- a/src/document.rt
++++ b/src/document.rt
+@@ -155,7 +155,7 @@
+ {
+     let mut rekeyed = Vec::with_capacity(fields.len());
+     for &field in fields {
+-        rekeyed.push(if field.id == STREAM_KEY { Field { id: field.id, value: key } } else { field });
++        rekeyed.push(field);
+     }
+     rekeyed
+ }

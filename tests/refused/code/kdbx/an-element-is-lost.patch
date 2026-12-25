@@ -1,0 +1,17 @@
+Refused: this has type `known.len-2.result ≤ known.len.result`
+--- a/src/document.rt
++++ b/src/document.rt
+@@ -127,11 +127,11 @@
+ fn are_alike(before: &[Piece<'_>], after: &[Piece<'_>]) -> Result<bool, Error>
+     ensures { result ≡ Ok true → AreAlike before.now after.now }
+ {
+-    if before.len() != after.len() {
++    if before.len() < after.len() {
+         return Ok(false);
+     }
+     let mut is_value = false;
+-    for i in 0..before.len() {
++    for i in 0..after.len() {
+         if before[i] != after[i] && !(is_value && is_text(&before[i]) && is_text(&after[i])) {
+             return Ok(false);
+         }

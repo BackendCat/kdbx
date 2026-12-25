@@ -1,0 +1,12 @@
+Refused: `edits-checked` has goals that its tactic doesn't prove
+--- a/src/edits.rt
++++ b/src/edits.rt
+@@ -263,7 +263,7 @@
+         (it : _) → result ≡ Ok it → (it ≡ document) × IsViewOf document expected.now
+     }
+ {
+-    if is_same(&document.view()?, expected) { Ok(document) } else { Err(Error::Unwritable) }
++    Ok(document)
+ }
+ 
+ // ---- What to change. Whether it is right is seen from the result, so nothing here has to be trusted.

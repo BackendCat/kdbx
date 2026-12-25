@@ -1,0 +1,12 @@
+Refused: `expected-kept` has goals that its tactic doesn't prove
+--- a/src/expected.rt
++++ b/src/expected.rt
+@@ -291,7 +291,7 @@
+ {
+     let mut versions = versions;
+     while !versions.is_empty() && !fits(limits, binaries, &versions) {
+-        versions.remove(0);
++        versions.pop();
+     }
+     versions
+ }
