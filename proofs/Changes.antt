@@ -1,0 +1,60 @@
+-- Lists that change in one place, and texts that are compared.
+from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
+from Rattle.kdbx.specs use same
+from Rattle.kdbx.specs.Lemmas.Moves use same-is
+from Rattle.kdbx.specs.Reading use change, name_at
+from Rattle.kdbx.types use vault-Group as Group
+from native.Bool use eqb
+from native.List use drop, get_elem?, length, set, take
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌, ◌↔◌
+from std.Option use none, some, some-injective
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub changed_place : {A : Type 0} (index : ℕ) (f : A → A) (xs : List A) (x : A)
+    → get_elem? xs index ≡ some x → set xs index (f x) ≡ change index f xs
+changed_place index f [] x is = refl
+changed_place zero f (y ∷ xs) x is = ap (λ it. f it ∷ xs) (sym (some-injective _ _ is))
+changed_place (suc index) f (y ∷ xs) x is = ap (λ it. y ∷ it) (changed_place index f xs x is)
+
+pub changed_name : (index : ℕ) (xs : List Group) (x : Group) → get_elem? xs index ≡ some x → name_at index xs ≡ x.name
+changed_name index [] x is = absurd (grind only is)
+changed_name zero (y ∷ xs) x is = ap (λ it. it.name) (some-injective _ _ is)
+changed_name (suc index) (y ∷ xs) x is = changed_name index xs x is
+
+apart : (a b : List ℕ) → a ≢ b → false ≡ same a b
+apart [] [] not_equal = absurd (not_equal refl)
+apart [] (y ∷ b) not_equal = refl
+apart (x ∷ a) [] not_equal = refl
+apart (x ∷ a) (y ∷ b) not_equal = both (eqb x y) (same a b) refl refl
+  where
+    both : (first rest : Bool) → eqb x y ≡ first → same a b ≡ rest → false ≡ (eqb x y && same a b)
+    both false rest is_first is_rest = grind only is_first
+    both true false is_first is_rest = grind only (is_first, is_rest)
+    both true true is_first is_rest =
+      absurd (not_equal (λ i. (let head : x ≡ y = grind only is_first in head) i ∷ same-is a b is_rest i))
+
+pub same-itself : (a : List ℕ) → same a a ≡ true
+same-itself [] = refl
+same-itself (x ∷ a) = grind (same-itself a)
+
+pub equal_bytes : (a b : List ℕ) (equal : Bool) → ((equal ≡ true) ↔ (a ≡ b)) → equal ≡ same a b
+equal_bytes a b true is = sym (same-itself a) ∙ ap (same a) (is.0 refl)
+equal_bytes a b false is = apart a b (λ equal. absurd (grind only (is.1 equal)))
+
+pub first_apart : (xs : List ℕ) → xs ≢ [] → (first : ℕ) × (xs ≡ first ∷ drop 1 xs)
+first_apart [] some_left = absurd (some_left refl)
+first_apart (x ∷ xs) some_left = (x, refl)
+
+pub not_this : (id wanted : ℕ) (value : List ℕ) (rest : List (List ℕ))
+    → id ≢ wanted → cond (eqb id wanted) [ value ] [] ++ rest ≡ rest
+not_this id wanted value rest apart = grind only apart
+
+pub last_apart : {A : Type 0} (xs : List A) (last : A)
+    → get_elem? xs (length xs - 1) ≡ some last → xs ≡ take (length xs - 1) xs ++ [ last ]
+last_apart [] last is = absurd (grind only is)
+last_apart (x ∷ []) last is = ap (λ it. [ it ]) (some-injective _ _ is)
+last_apart (x ∷ y ∷ xs) last is =
+    let later : get_elem? (y ∷ xs) (length (y ∷ xs) - 1) ≡ some last = grind only is in
+    ap (λ it. x ∷ it) (last_apart (y ∷ xs) last later) ∙ grind only

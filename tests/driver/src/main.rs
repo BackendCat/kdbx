@@ -44,7 +44,8 @@ fn dump(opened: &Opened) -> Result<(), Error> {
     let content = read_content(&opened.content)?;
     let vault = read_vault(&content)?;
     for group in &vault.groups {
-        println!("group {} {}", index(group.parent), hex(&group.name));
+        let name = group.name.as_ref().map(|name| hex(name)).unwrap_or("-".to_string());
+        println!("group {} {name}", index(group.parent));
     }
     for entry in &vault.entries {
         println!("entry {} {}", entry.group, index(entry.version_of));
@@ -52,7 +53,8 @@ fn dump(opened: &Opened) -> Result<(), Error> {
             println!("field {} {} {}", field.is_protected, hex(&field.name), hex(&field.value));
         }
         for attachment in &entry.attachments {
-            println!("attachment {} {}", hex(&attachment.name), hex(&sha256::sha256(vault.binaries[attachment.binary])));
+            let digest = hex(&sha256::sha256(vault.binaries[attachment.binary]));
+            println!("attachment {} {} {digest}", hex(&attachment.name), attachment.binary);
         }
     }
     Ok(())
@@ -98,6 +100,7 @@ fn name(error: Error) -> String {
             Feature::Gzip => "gzip",
             Feature::Stream => "stream",
             Feature::MixedText => "mixed-text",
+            Feature::Entity => "entity",
         }),
         Error::Damaged(place) => format!("damaged-{}", match place {
             Place::Header => "header".to_string(),

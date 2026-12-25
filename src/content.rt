@@ -1,12 +1,16 @@
 //! The content of a file: fields, attachments among them, and an XML document.
 
 use container::{Error, Field, Place, read_fields};
-use xml::Piece;
+use xml::{Piece, behind};
+
+pub const BYTE_ORDER_MARK: [u8; 3] = [0xEF, 0xBB, 0xBF];
 
 #[derive(Drop)]
 pub struct Content<'a> {
     /// All fields in their order, known or not.
     pub fields: Vec<Field<'a>>,
+    /// What stands in front of the document: nothing, or the mark of UTF-8.
+    pub mark: &'a [u8],
     /// The whole document. Protected values are still encrypted in it.
     pub pieces: Vec<Piece<'a>>,
 }
@@ -14,10 +18,14 @@ pub struct Content<'a> {
 pub fn read_content(text: &[u8]) -> Result<Content<'_>, Error>
     ensures { (it : _) → result ≡ Ok it → specs.IsContent text.now it }
 {
-    let (fields, document) = read_fields(text).ok_or(Error::Damaged(Place::Fields))?;
+    let (fields, marked) = read_fields(text).ok_or(Error::Damaged(Place::Fields))?;
+    let (mark, document) = match behind(marked, &BYTE_ORDER_MARK) {
+        Some(document) => (&marked[..3], document),
+        None => (&marked[..0], marked),
+    };
     if core::str::from_utf8(document).is_err() {
         return Err(Error::Damaged(Place::Document));
     }
     let pieces = xml::read(document).ok_or(Error::Damaged(Place::Document))?;
-    Ok(Content { fields, pieces })
+    Ok(Content { fields, mark, pieces })
 }

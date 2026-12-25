@@ -8,10 +8,11 @@ from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.kdbx.crate.needs use
     events-attribute-loop-it-preserved-goal, events-attribute-returns-goal, events-next-returns-goal,
-    events-next-returns-in-Some-goal, events-only_text-returns-goal, events-only_text-returns-in-Close-goal,
+    events-next-returns-in-Some-goal, events-only_text-returns-clause-some-goal,
+    events-only_text-returns-in-Close-clause-some-goal,
     events-read_events-returns-goal, vault-protected_values-returns-goal
 from Rattle.kdbx.specs use
-    AreOpened, IsOnlyText, Reads, Says, Selects, Steps, empty_leaf, finish, held, leaf, none_left, nothing, other, passed, start,
+    AreOpened, HasMore, IsOnlyText, Reads, Says, Selects, Steps, empty_leaf, finish, held, leaf, none_left, nothing, other, passed, start,
     this
 from Rattle.kdbx.specs.Lemmas.Steps use event_step, passed_step, shorter
 from Rattle.kdbx.types use events-Event as Event
@@ -36,16 +37,16 @@ events-read_events-returns known it found =
           (nothing (length known.loop-rest.sealed))) in
     subst (λ it. Reads 0 pieces it.0 it.1) ((λ i. (append-nil known.loop-rest.events i, append-nil known.loop-rest.sealed i)) ∙ same) all
 
-pub events-only_text-returns-in-Close {𝓁} : events-only_text-returns-in-Close-goal {𝓁}
-events-only_text-returns-in-Close known it found =
+pub events-only_text-returns-in-Close-clause-some {𝓁} : events-only_text-returns-in-Close-clause-some-goal {𝓁}
+events-only_text-returns-in-Close-clause-some known it found =
     let (first, after) = known.in_ok-first.field-0 in
     let close = Piece.Close known.in-Close.field-0 known.in-Close.field-1 in
     let front : known.args.pieces.now ≡ first.now ∷ after.now = grind in
     let same = some-injective _ _ found in
     ([ close ], front ∙ (λ i. known.in-Close.is i ∷ (same i).1.now), ap (λ it. it.0.now) (sym same))
 
-pub events-only_text-returns {𝓁} : events-only_text-returns-goal {𝓁}
-events-only_text-returns known it found =
+pub events-only_text-returns-clause-some {𝓁} : events-only_text-returns-clause-some-goal {𝓁}
+events-only_text-returns-clause-some known it found =
     let (first, middle) = known.in_ok-first.field-0 in
     let (second, after) = known.in_ok-second.field-0 in
     elim known.after-match-second.branch [
@@ -120,15 +121,15 @@ events-next-returns-in-Some known rest found =
     let (text, behind) = known.in-Some.field-0 in
     let value = known.in_ok-value-2.field-0 in
     let (own, sealed_is, has) = known.value-value-in-Some.ensures.value value known.in_ok-value-2.is in
-    let (front, after_is, only) = known.only_text.ensures.value known.in-Some.field-0 known.in-Some.is in
+    let (front, after_is, only) = known.only_text.ensures.some known.in-Some.field-0 known.in-Some.is in
     let same : behind ≡ rest = grind only found in
     let whole : pieces ≡ Piece.Open tag ∷ (front ++ rest.now) =
       drop_next pieces 0 known.element-pieces.is
       ∙ (λ i. known.in-Open.is i ∷ (sym known.index-after.ensures.value ∙ after_is ∙ ap (λ it. front ++ it.now) same) i) in
     let short : length rest.now < length pieces = omega (ap length whole, length-append front rest.now) in
-    (short, ([ Event.Leaf (record { now = tag }) value ], (own, known.push-in-Some.ensures.value, sealed_is,
+    (short, ([ Event.Leaf (record { tag = record { now = tag }; value = value }) ], (own, known.push-in-Some.ensures.value, sealed_is,
       λ events sealed reads.
-        subst (λ it. Reads offset it (Event.Leaf (record { now = tag }) value ∷ events) (own ++ sealed)) (sym whole)
+        subst (λ it. Reads offset it (Event.Leaf (record { tag = record { now = tag }; value = value }) ∷ events) (own ++ sealed)) (sym whole)
           (leaf offset tag front text.now value own rest.now events sealed only has reads))))
 
 pub events-next-returns {𝓁} : events-next-returns-goal {𝓁}
@@ -162,8 +163,8 @@ events-next-returns known rest found =
           let same : known.index-after.result ≡ rest = grind only (way.value-is, found) in
           let close = Piece.Close way.in-Close.field-0 way.in-Close.field-1 in
           event_step offset pieces rest.now known.args.events.old known.args.events.new known.args.sealed.old known.args.sealed.new
-            close (Event.End way.in-Close.field-0) (start_is ∙ λ i. way.in-Close.is i ∷ (same i).now) way.push.ensures.value
-            way.end-sealed (λ events sealed. finish offset close (Event.End way.in-Close.field-0) rest.now events sealed refl)
+            close Event.End (start_is ∙ λ i. way.in-Close.is i ∷ (same i).now) way.push.ensures.value
+            way.end-sealed (λ events sealed. finish offset close rest.now events sealed tt)
       | inr (inr (inr (inr (inr (inl way))))) ↦
           let same : known.index-after.result ≡ rest = grind only (way.value-is, found) in
           let tag = way.in-Empty.field-0 in
@@ -171,17 +172,19 @@ events-next-returns known rest found =
           let (own, sealed_is, has) = way.value-value.ensures.value value way.in_ok-value.is in
           let whole : pieces ≡ Piece.Empty tag ∷ rest.now = start_is ∙ λ i. way.in-Empty.is i ∷ (same i).now in
           (shorter pieces rest.now (Piece.Empty tag) whole,
-            ([ Event.Leaf (record { now = tag }) value ], (own, way.push-in-Empty.ensures.value, sealed_is,
+            ([ Event.Leaf (record { tag = record { now = tag }; value = value }) ], (own, way.push-in-Empty.ensures.value, sealed_is,
               λ events sealed reads.
-                subst (λ it. Reads offset it (Event.Leaf (record { now = tag }) value ∷ events) (own ++ sealed)) (sym whole)
+                subst (λ it. Reads offset it (Event.Leaf (record { tag = record { now = tag }; value = value }) ∷ events) (own ++ sealed)) (sym whole)
                   (empty_leaf offset tag value own rest.now events sealed has reads))))
       | inr (inr (inr (inr (inr (inr way))))) ↦
           let same : known.index-after.result ≡ rest = grind only (way.value-is, found) in
           let tag = way.in-Open.field-0 in
           let says : Says tag.attributes false =
             way.is_protected.ensures.value false (way.in_ok-is_protected.is ∙ ap Ok way.if-is_protected.is) in
+          let more : HasMore rest.now =
+            subst HasMore (ap (λ it. it.now) same) (way.only_text.ensures.none way.in-None.is) in
           event_step offset pieces rest.now known.args.events.old known.args.events.new known.args.sealed.old known.args.sealed.new
             (Piece.Open tag) (Event.Start tag.name) (start_is ∙ λ i. way.in-Open.is i ∷ (same i).now)
             way.push-in-Open.ensures.value way.end-sealed
-            (λ events sealed. start offset tag rest.now events sealed says)
+            (λ events sealed. start offset tag rest.now events sealed says more)
     ]

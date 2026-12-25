@@ -1,0 +1,107 @@
+-- What each step of the reader promises: if the rest of the events completes the vault to some other, then so do the events
+-- before the step with the vault before it.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
+from Rattle.kdbx.specs use
+    Each, HasParts, Nodes, Shows, elements, empty, flat, held, leaves, name_texts
+from Rattle.kdbx.types use
+    events-Event as Event, events-Leaf as Leaf, places-NAME as NAME, places-Place as Place, vault-Attachment as Attachment,
+    vault-Entry as Entry, vault-EntryField as EntryField, vault-Group as Group, vault-Reader as Reader
+from native.List use length
+from std.List use List, [], reverse, ◌++◌, ◌∷◌
+from std.Option use Option, none
+from std.Path use ◌≡◌
+
+abbrev pub change : {A : Type 0} (index : ℕ) (f : A → A) → List A → List A
+change _ f [] = []
+change zero f (x ∷ xs) = f x ∷ xs
+change (suc index) f (x ∷ xs) = x ∷ change index f xs
+
+abbrev pub renamed : Option (List ℕ) → Group → Group
+renamed name it = record it { name = name }
+
+abbrev pub grown : List EntryField → List Attachment → Entry → Entry
+grown fields attachments it =
+    record it { fields = it.fields ++ fields; attachments = it.attachments ++ attachments }
+
+abbrev pub name_at : (index : ℕ) → List Group → Option (List ℕ)
+name_at _ [] = none
+name_at zero (it ∷ _) = it.name
+name_at (suc index) (_ ∷ rest) = name_at index rest
+
+-- What `nodes` add to the group or entry that they stand in.
+abbrev pub Fills :
+    (opened : List ℕ) (binaries : ℕ) → Place → Nodes → (groups groups_after : List Group) (entries entries_after : List Entry)
+    → Type 0
+Fills opened binaries (Place.Group index) nodes groups groups_after entries entries_after =
+    (elements NAME nodes ≡ [])
+    × ((name : Option (List ℕ))
+        × (held (λ text. text) (name_at index groups) ++ name_texts opened nodes ≡ held (λ text. text) name)
+        × (groups_after ≡ change index (renamed name) groups))
+    × (entries_after ≡ entries)
+Fills opened binaries (Place.Entry index _) nodes groups groups_after entries entries_after =
+    (groups_after ≡ groups)
+    × ((fields : List EntryField) × ((attachments : List Attachment)
+        × HasParts opened binaries nodes fields attachments
+        × (entries_after ≡ change index (grown fields attachments) entries)))
+Fills _ _ _ nodes groups groups_after entries entries_after = (groups_after ≡ groups) × (entries_after ≡ entries)
+
+-- The rest of what stands at `place`, and then `next` of what is behind that.
+abbrev pub Part :
+    (opened : List ℕ) (binaries : ℕ) → Place → (events : List Event) (groups : List Group) (entries : List Entry)
+    (next : List Event → List Group → List Entry → Type 0) → Type 0
+Part opened binaries place events groups entries next =
+    (nodes : Nodes) × (behind : List Event) × (new : List Group) × (new_entries : List Entry)
+    × (groups_after : List Group) × (entries_after : List Entry)
+    × (events ≡ flat nodes ++ behind)
+    × Shows opened binaries place (length groups) (length entries) nodes new new_entries
+    × Fills opened binaries place nodes groups groups_after entries entries_after
+    × next behind (groups_after ++ new) (entries_after ++ new_entries)
+
+-- `around` has the places of the open elements around `place`, the innermost first.
+abbrev pub Completes :
+    (opened : List ℕ) (binaries : ℕ) (around : List Place) → Place → (events : List Event) (groups : List Group)
+    (entries : List Entry) (all : List Group) (all_entries : List Entry) → Type 0
+Completes opened binaries [] place events groups entries all all_entries =
+    Part opened binaries place events groups entries
+      (λ behind groups entries. (behind ≡ []) × (groups ≡ all) × (entries ≡ all_entries))
+Completes opened binaries (outer ∷ around) place events groups entries all all_entries =
+    Part opened binaries place events groups entries
+      (λ behind groups entries.
+        (later : List Event) × (behind ≡ Event.End ∷ later)
+          × Completes opened binaries around outer later groups entries all all_entries)
+
+-- The indices of a place are those of a group and an entry that are there.
+abbrev pub Exists : (groups entries : ℕ) → Place → Type 0
+Exists groups entries (Place.Group index) = index < groups
+Exists groups entries (Place.Entry index _) = index < entries
+Exists groups entries _ = Unit {0}
+
+abbrev pub AllExist : (groups entries : ℕ) → List Place → Type 0
+AllExist groups entries [] = Unit {0}
+AllExist groups entries (first ∷ rest) = Exists groups entries first × AllExist groups entries rest
+
+abbrev pub open_places : Reader → List Place
+open_places it = it.place ∷ reverse it.around
+
+abbrev pub IsSound : Reader → Type 0
+IsSound it = AllExist (length it.groups) (length it.entries) (open_places it)
+
+abbrev pub entered : Reader → (inner : Place) → Reader
+entered it inner = record it { place = inner; around = it.around ++ [ it.place ] }
+
+abbrev pub Moves : (before after : Reader) (events rest : List Event) → Type 0
+Moves before after events rest =
+    IsSound after
+    × (after.opened ≡ before.opened)
+    × (after.binaries ≡ before.binaries)
+    × ((all : List Group) (all_entries : List Entry)
+        → Completes after.opened.now after.binaries (reverse after.around) after.place rest after.groups after.entries all all_entries
+        → Completes before.opened.now before.binaries (reverse before.around) before.place events before.groups before.entries
+            all all_entries)
+
+-- Elements that start and end, up to the end of `depth` more that are open, and then `rest`.
+abbrev pub Closes : (depth : ℕ) (events rest : List Event) → Type 0
+Closes zero events rest = (nodes : Nodes) × (events ≡ flat nodes ++ Event.End ∷ rest)
+Closes (suc depth) events rest =
+    (nodes : Nodes) × (later : List Event) × (events ≡ flat nodes ++ Event.End ∷ later) × Closes depth later rest

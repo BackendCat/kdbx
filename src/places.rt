@@ -1,0 +1,75 @@
+//! Where an element stands, and what it is there.
+
+#[derive(Clone, Copy)]
+pub enum Place {
+    /// Around the outermost element.
+    Top,
+    File,
+    Root,
+    /// With its index in the vault.
+    Group(usize),
+    Entry { index: usize, group: usize },
+    /// The earlier versions of an entry.
+    History { entry: usize, group: usize },
+}
+
+#[derive(Clone, Copy)]
+pub enum Kind {
+    File,
+    Root,
+    Group,
+    Name,
+    Entry,
+    History,
+    Field,
+    Attachment,
+    Other,
+}
+
+pub const FILE: [u8; 11] = *b"KeePassFile";
+pub const ROOT: [u8; 4] = *b"Root";
+pub const GROUP: [u8; 5] = *b"Group";
+pub const NAME: [u8; 4] = *b"Name";
+pub const ENTRY: [u8; 5] = *b"Entry";
+pub const HISTORY: [u8; 7] = *b"History";
+pub const FIELD: [u8; 6] = *b"String";
+pub const ATTACHMENT: [u8; 6] = *b"Binary";
+pub const KEY: [u8; 3] = *b"Key";
+pub const VALUE: [u8; 5] = *b"Value";
+pub const REFERENCE: [u8; 3] = *b"Ref";
+
+/// What an element of this name is, if it stands at this place.
+pub fn kind(place: Place, name: &[u8]) -> Kind
+    ensures { result ≡ specs.kind place name.now }
+{
+    match place {
+        Place::Top => if same(name, &FILE) { Kind::File } else { Kind::Other },
+        Place::File => if same(name, &ROOT) { Kind::Root } else { Kind::Other },
+        Place::Root => if same(name, &GROUP) { Kind::Group } else { Kind::Other },
+        Place::Group(_) => {
+            if same(name, &NAME) {
+                return Kind::Name;
+            }
+            if same(name, &GROUP) {
+                return Kind::Group;
+            }
+            if same(name, &ENTRY) { Kind::Entry } else { Kind::Other }
+        }
+        Place::Entry { .. } => {
+            if same(name, &FIELD) {
+                return Kind::Field;
+            }
+            if same(name, &ATTACHMENT) {
+                return Kind::Attachment;
+            }
+            if same(name, &HISTORY) { Kind::History } else { Kind::Other }
+        }
+        Place::History { .. } => if same(name, &ENTRY) { Kind::Entry } else { Kind::Other },
+    }
+}
+
+pub fn same(a: &[u8], b: &[u8]) -> bool
+    ensures { result ≡ specs.same a.now b.now }
+{
+    a == b
+}

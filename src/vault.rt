@@ -1,14 +1,22 @@
 //! Groups, entries and attachments as one looks at them. What this does not know, it leaves out: the document has it.
+//!
+//! An element counts only on its path, from `KeePassFile/Root/Group` on. An element with another name is passed over with all
+//! that is in it, but its encrypted values take their part of the stream.
+
+ghost { from std.List use map };
+ghost { from Rattle.kdbx.specs.Reading use Closes, IsSound, Moves, change, entered, grown, name_at, renamed };
 
 use super::content::Content;
-use super::events::{Event, Value, attribute, read_events};
+use super::events::{Event, Leaf, Value, attribute, read_events};
+use super::places::{KEY, Kind, Place, REFERENCE, VALUE, kind, same};
 use chacha20::chacha20;
-use container::{Error, Feature, Place, only};
+use container::{Error, Feature, Field, Place as Damage, only};
 use sha512::sha512;
-use xml::Tag;
+use xml::number;
 
 #[derive(Drop)]
 pub struct Vault<'a> {
+    /// In the order in which they start in the document, as the entries.
     pub groups: Vec<Group>,
     pub entries: Vec<Entry>,
     /// What the attachments of all entries refer to.
@@ -19,7 +27,7 @@ pub struct Vault<'a> {
 pub struct Group {
     /// The index of the group that this one is in.
     pub parent: Option<usize>,
-    pub name: Vec<u8>,
+    pub name: Option<Vec<u8>>,
 }
 
 #[derive(Drop)]
@@ -28,6 +36,7 @@ pub struct Entry {
     pub group: usize,
     /// If this is an earlier version of an entry, the index of that entry. It comes before its versions.
     pub version_of: Option<usize>,
+    /// In their order. Two of them can have the same name.
     pub fields: Vec<EntryField>,
     pub attachments: Vec<Attachment>,
 }
@@ -50,34 +59,21 @@ const STREAM: u8 = 1;
 const STREAM_KEY: u8 = 2;
 const BINARY: u8 = 3;
 
-/// More digits than any index has. So no sum of them overflows.
-const MOST_DIGITS: usize = 9;
+const DAMAGED: Error = Error::Damaged(Damage::Document);
 
-const DAMAGED: Error = Error::Damaged(Place::Document);
-
-pub fn read_vault<'a>(content: &'a Content<'a>) -> Result<Vault<'a>, Error> {
+/// The groups, entries and attachments of a document, and all of them. An error if the document has none, or if a part of
+/// them is there twice, is missing, or is not of the form that KeePass writes.
+pub fn read_vault<'a>(content: &Content<'a>) -> Result<Vault<'a>, Error>
+    ensures { (vault : _) → result ≡ Ok vault → specs.IsVault content.now vault }
+{
+    let binaries = binaries(&content.fields)?;
     let (events, sealed) = read_events(&content.pieces)?;
-    let values = protected_values(content, &sealed)?;
-    let mut reader = Reader {
-        values,
-        names: Vec::new(),
-        open_groups: Vec::new(),
-        open_entries: Vec::new(),
-        key: Vec::new(),
-        value: Vec::new(),
-        is_protected: false,
-        binary: None,
-        vault: Vault { groups: Vec::new(), entries: Vec::new(), binaries: binaries(content) },
-    };
-    for event in &events {
-        match event {
-            Event::Start(name) => reader.start(name)?,
-            Event::End(name) => reader.end(name)?,
-            Event::Leaf(tag, value) => reader.leaf(tag, value)?,
-        }
+    let opened = protected_values(content, &sealed)?;
+    let (groups, entries) = read_document(&events, &opened, binaries.len())?;
+    if groups.is_empty() {
+        return Err(DAMAGED);
     }
-    let Reader { vault, .. } = reader;
-    Ok(vault)
+    Ok(Vault { groups, entries, binaries })
 }
 
 /// All protected values, one behind the other.
@@ -98,154 +94,320 @@ fn protected_values(content: &Content<'_>, sealed: &[u8]) -> Result<Vec<u8>, Err
 }
 
 /// The contents of the attachments. The first byte of each field is a flag for programs that keep them in memory.
-fn binaries<'a>(content: &Content<'a>) -> Vec<&'a [u8]> {
+fn binaries<'a>(fields: &[Field<'a>]) -> Result<Vec<&'a [u8]>, Error>
+    ensures {
+        (binaries : _) → result ≡ Ok binaries
+            → specs.Each specs.IsBinary (specs.binary_values fields.now) (map (λ it. it.now) binaries)
+    }
+{
     let mut binaries = Vec::new();
-    for field in &content.fields {
+    for &field in fields {
         if field.id == BINARY {
-            binaries.push(if field.value.is_empty() { field.value } else { &field.value[1..] });
+            if field.value.is_empty() {
+                return Err(Error::Damaged(Damage::Fields));
+            }
+            binaries.push(&field.value[1..]);
         }
     }
-    binaries
+    Ok(binaries)
 }
 
-/// The vault as far as it is read, and what the document is in at that point.
+/// The vault as far as it is read, and where the reader is.
 #[derive(Drop)]
 struct Reader<'a> {
-    values: Vec<u8>,
-    /// The names of the open elements.
-    names: Vec<&'a [u8]>,
-    /// Indices of the open groups, and of the open entries. An entry inside another is an earlier version of it.
-    open_groups: Vec<usize>,
-    open_entries: Vec<usize>,
-    /// The field or attachment that is being read.
-    key: Vec<u8>,
-    value: Vec<u8>,
-    is_protected: bool,
-    binary: Option<usize>,
-    vault: Vault<'a>,
+    /// All protected values, one behind the other.
+    opened: &'a [u8],
+    /// How many there are.
+    binaries: usize,
+    place: Place,
+    /// The places of the open elements around that, the outermost first.
+    around: Vec<Place>,
+    groups: Vec<Group>,
+    entries: Vec<Entry>,
 }
 
-impl<'a> Reader<'a> {
-    fn start(&mut self, name: &'a [u8]) -> Result<(), Error> {
-        self.names.push(name);
-        if name == b"Group" {
-            self.open_groups.push(self.vault.groups.len());
-            let parent = before_last(&self.open_groups);
-            self.vault.groups.push(Group { parent, name: Vec::new() });
-        }
-        if name == b"Entry" {
-            let group = last(&self.open_groups).ok_or(DAMAGED)?;
-            let version_of = last(&self.open_entries);
-            self.open_entries.push(self.vault.entries.len());
-            self.vault.entries.push(Entry { group, version_of, fields: Vec::new(), attachments: Vec::new() });
-        }
-        if name == b"String" || name == b"Binary" {
-            self.key = Vec::new();
-            self.value = Vec::new();
-            self.is_protected = false;
-            self.binary = None;
-        }
-        Ok(())
+fn read_document(events: &[Event<'_>], opened: &[u8], binaries: usize) -> Result<(Vec<Group>, Vec<Entry>), Error>
+    ensures {
+        (it : _) → result ≡ Ok it
+            → (nodes : _) × (events.now ≡ specs.flat nodes)
+                × specs.Shows opened.now binaries types.places-Place.Top 0 0 nodes it.0 it.1
     }
-
-    fn end(&mut self, name: &[u8]) -> Result<(), Error> {
-        let _ = self.names.pop();
-        if name == b"Group" {
-            let _ = self.open_groups.pop();
-        }
-        if name == b"Entry" {
-            let _ = self.open_entries.pop();
-        }
-        if !self.is_in(b"Entry") {
-            return Ok(());
-        }
-        let Some(index) = last(&self.open_entries) else { return Ok(()) };
-        let Some(entry) = self.vault.entries.get_mut(index) else { return Err(DAMAGED) };
-        if name == b"String" {
-            entry.fields.push(EntryField {
-                name: self.key.clone(),
-                value: self.value.clone(),
-                is_protected: self.is_protected,
-            });
-        }
-        if name == b"Binary" {
-            let binary = self.binary.ok_or(DAMAGED)?;
-            entry.attachments.push(Attachment { name: self.key.clone(), binary });
-        }
-        Ok(())
+{
+    let mut reader = Reader {
+        opened,
+        binaries,
+        place: Place::Top,
+        around: Vec::new(),
+        groups: Vec::new(),
+        entries: Vec::new(),
+    };
+    let mut rest = events;
+    while !rest.is_empty() {
+        rest = reader.step(rest)?;
     }
+    if !reader.around.is_empty() {
+        return Err(DAMAGED);
+    }
+    let Reader { groups, entries, .. } = reader;
+    Ok((groups, entries))
+}
 
-    fn leaf(&mut self, tag: &Tag<'_>, value: &Value) -> Result<(), Error> {
-        let name = tag.name;
-        if name == b"Group" || name == b"Entry" || name == b"String" || name == b"Binary" {
-            return Err(DAMAGED);
+impl Reader<'_> {
+    /// Takes in the first event, or more of them, and gives the rest.
+    fn step<'e>(&mut self, events: &'e [Event<'e>]) -> Result<&'e [Event<'e>], Error>
+        requires some { 0 < length events.now }
+        requires sound { IsSound self.old }
+        ensures {
+            (rest : _) → result ≡ Ok rest
+                → (length rest.now < length events.now) × Moves self.old self.new events.now rest.now
         }
-
-        if name == b"Name" && self.is_in(b"Group") {
-            let index = last(&self.open_groups).ok_or(DAMAGED)?;
-            let text = self.text(value)?;
-            let Some(group) = self.vault.groups.get_mut(index) else { return Err(DAMAGED) };
-            group.name = text;
-            return Ok(());
-        }
-        let is_binary = self.is_in(b"Binary");
-        if !is_binary && !self.is_in(b"String") {
-            return Ok(());
-        }
-        if name == b"Key" {
-            self.key = self.text(value)?;
-        }
-        if name == b"Value" {
-            self.value = self.text(value)?;
-            self.is_protected = matches!(value, Value::Protected { .. });
-            if is_binary {
-                let index = number(attribute(tag, b"Ref")?.ok_or(DAMAGED)?).ok_or(DAMAGED)?;
-                if index >= self.vault.binaries.len() {
-                    return Err(DAMAGED);
-                }
-                self.binary = Some(index);
+    {
+        let rest = &events[1..];
+        match &events[0] {
+            Event::Start(name) => self.start(name, rest),
+            Event::Leaf(leaf) => {
+                self.leaf(leaf)?;
+                Ok(rest)
+            }
+            Event::End => {
+                self.place = self.around.pop().ok_or(DAMAGED)?;
+                Ok(rest)
             }
         }
-        Ok(())
     }
 
-    /// Whether the innermost open element has this name.
-    fn is_in(&self, name: &[u8]) -> bool {
-        match self.names.last() {
-            Some(&innermost) => innermost == name,
-            None => false,
+    fn leaf(&mut self, leaf: &Leaf<'_>) -> Result<(), Error>
+        requires { IsSound self.old }
+        ensures {
+            result ≡ Ok tt → (rest : List _)
+                → Moves self.old self.new (types.events-Event.Leaf leaf.now ∷ rest) rest
+        }
+    {
+        match kind(self.place, leaf.tag.name) {
+            Kind::Group | Kind::Entry | Kind::Field | Kind::Attachment => Err(DAMAGED),
+            Kind::Name => {
+                let name = text(self.opened, &leaf.value)?;
+                let Place::Group(index) = self.place else { return Err(DAMAGED) };
+                if set_name(&mut self.groups, index, name) { Ok(()) } else { Err(DAMAGED) }
+            }
+            Kind::File | Kind::Root | Kind::History | Kind::Other => Ok(()),
         }
     }
 
-    fn text(&self, value: &Value) -> Result<Vec<u8>, Error> {
-        match value {
-            Value::Plain(text) => Ok(text.clone()),
-            Value::Protected { start, end } => match self.values.get(*start..*end) {
-                Some(text) => Ok(text.to_vec()),
-                None => Err(Error::Damaged(Place::Protected)),
-            },
+    /// Goes into an element of this name, or passes it.
+    fn start<'e>(&mut self, name: &[u8], rest: &'e [Event<'e>]) -> Result<&'e [Event<'e>], Error>
+        requires { IsSound self.old }
+        ensures {
+            (after : _) → result ≡ Ok after
+                → (length after.now ≤ length rest.now)
+                    × Moves self.old self.new (types.events-Event.Start name ∷ rest.now) after.now
+        }
+    {
+        match kind(self.place, name) {
+            Kind::File => self.enter(Place::File),
+            Kind::Root => self.enter(Place::Root),
+            Kind::History => {
+                let Place::Entry { index, group } = self.place else { return Err(DAMAGED) };
+                self.enter(Place::History { entry: index, group });
+            }
+            Kind::Group => {
+                let parent = if let Place::Group(index) = self.place { Some(index) } else { None };
+                self.groups.push(Group { parent, name: None });
+                self.enter(Place::Group(self.groups.len() - 1));
+            }
+            Kind::Entry => {
+                let (group, version_of) = match self.place {
+                    Place::Group(index) => (index, None),
+                    Place::History { entry, group } => (group, Some(entry)),
+                    _ => return Err(DAMAGED),
+                };
+                self.entries.push(Entry { group, version_of, fields: Vec::new(), attachments: Vec::new() });
+                self.enter(Place::Entry { index: self.entries.len() - 1, group });
+            }
+            Kind::Field => return self.field(name, rest),
+            Kind::Attachment => return self.attachment(name, rest),
+            Kind::Name => return Err(not_only_text(rest)),
+            Kind::Other => return skip(rest),
+        }
+        Ok(rest)
+    }
+
+    fn enter(&mut self, inner: Place)
+        ensures { self.new ≡ entered self.old inner }
+    {
+        self.around.push(self.place);
+        self.place = inner;
+    }
+
+    fn field<'e>(&mut self, name: &[u8], rest: &'e [Event<'e>]) -> Result<&'e [Event<'e>], Error>
+        requires sound { IsSound self.old }
+        requires field { specs.kind self.old.place name.now ≡ types.places-Kind.Field }
+        ensures {
+            (after : _) → result ≡ Ok after
+                → (length after.now ≤ length rest.now)
+                    × Moves self.old self.new (types.events-Event.Start name ∷ rest.now) after.now
+        }
+    {
+        let Place::Entry { index, .. } = self.place else { return Err(DAMAGED) };
+        let (key, value, after) = pair(rest)?;
+        let field = EntryField {
+            name: text(self.opened, &key.value)?,
+            value: text(self.opened, &value.value)?,
+            is_protected: matches!(value.value, Value::Protected { .. }),
+        };
+        add_field(&mut self.entries, index, field);
+        Ok(after)
+    }
+
+    fn attachment<'e>(&mut self, name: &[u8], rest: &'e [Event<'e>]) -> Result<&'e [Event<'e>], Error>
+        requires sound { IsSound self.old }
+        requires attachment { specs.kind self.old.place name.now ≡ types.places-Kind.Attachment }
+        ensures {
+            (after : _) → result ≡ Ok after
+                → (length after.now ≤ length rest.now)
+                    × Moves self.old self.new (types.events-Event.Start name ∷ rest.now) after.now
+        }
+    {
+        let Place::Entry { index, .. } = self.place else { return Err(DAMAGED) };
+        let (key, value, after) = pair(rest)?;
+        let attachment = Attachment { name: text(self.opened, &key.value)?, binary: reference(value, self.binaries)? };
+        add_attachment(&mut self.entries, index, attachment);
+        Ok(after)
+    }
+}
+
+/// Names a group. False if it has a name already.
+fn set_name(groups: &mut Vec<Group>, index: usize, name: Vec<u8>) -> bool
+    requires { index < length groups.old }
+    ensures {
+        result ≡ true
+            → (name_at index groups.old ≡ None)
+                × (groups.new ≡ change index (renamed (Some name)) groups.old)
+    }
+{
+    let group = &mut groups[index];
+    if group.name.is_some() {
+        return false;
+    }
+    group.name = Some(name);
+    true
+}
+
+fn add_field(entries: &mut Vec<Entry>, index: usize, field: EntryField)
+    requires { index < length entries.old }
+    ensures { entries.new ≡ change index (grown [ field ] []) entries.old }
+{
+    entries[index].fields.push(field);
+}
+
+fn add_attachment(entries: &mut Vec<Entry>, index: usize, attachment: Attachment)
+    requires { index < length entries.old }
+    ensures { entries.new ≡ change index (grown [] [ attachment ]) entries.old }
+{
+    entries[index].attachments.push(attachment);
+}
+
+fn text(opened: &[u8], value: &Value) -> Result<Vec<u8>, Error>
+    ensures { (text : _) → result ≡ Ok text → text ≡ specs.text_of opened.now value.now }
+{
+    match value {
+        Value::Plain(text) => Ok(text.clone()),
+        Value::Protected { start, end } => match opened.get(*start..*end) {
+            Some(text) => Ok(text.to_vec()),
+            None => Err(Error::Damaged(Damage::Protected)),
+        },
+    }
+}
+
+/// The number of the attachment that this value refers to.
+fn reference(value: &Leaf<'_>, binaries: usize) -> Result<usize, Error>
+    ensures {
+        (index : _) → result ≡ Ok index
+            → (digits : _) × (value.now.value ≡ types.events-Value.Plain [])
+                × specs.Selects types.places-REFERENCE value.now.tag.now.attributes [ digits ]
+                × specs.IsDecimal digits index
+                × (index < binaries)
+    }
+{
+    let Value::Plain(text) = &value.value else { return Err(DAMAGED) };
+    if !text.is_empty() {
+        return Err(DAMAGED);
+    }
+    let digits = attribute(value.tag, &REFERENCE)?.ok_or(DAMAGED)?;
+    let index = number(digits, 10).ok_or(DAMAGED)? as usize;
+    if index < binaries { Ok(index) } else { Err(DAMAGED) }
+}
+
+/// The only `Key` and the only `Value` up to the end of an element that has started, and what is behind it.
+fn pair<'a>(events: &'a [Event<'a>]) -> Result<(&'a Leaf<'a>, &'a Leaf<'a>, &'a [Event<'a>]), Error>
+    ensures {
+        (it : _) → result ≡ Ok it
+            → (length it.2.now ≤ length events.now)
+                × (nodes : _) × (events.now ≡ specs.flat nodes ++ types.events-Event.End ∷ it.2.now)
+                × specs.IsOnly types.places-KEY nodes it.0.now
+                × specs.IsOnly types.places-VALUE nodes it.1.now
+    }
+{
+    let mut key = None;
+    let mut value = None;
+    let mut rest = events;
+    while let Some((first, after)) = rest.split_first() {
+        rest = after;
+        match first {
+            Event::End => return Ok((key.ok_or(DAMAGED)?, value.ok_or(DAMAGED)?, after)),
+            Event::Leaf(leaf) => {
+                if same(leaf.tag.name, &KEY) {
+                    if key.is_some() {
+                        return Err(DAMAGED);
+                    }
+                    key = Some(leaf);
+                } else if same(leaf.tag.name, &VALUE) {
+                    if value.is_some() {
+                        return Err(DAMAGED);
+                    }
+                    value = Some(leaf);
+                }
+            }
+            Event::Start(name) => {
+                if same(name, &KEY) || same(name, &VALUE) {
+                    return Err(not_only_text(after));
+                }
+                rest = skip(after)?;
+            }
         }
     }
+    Err(DAMAGED)
 }
 
-fn last(indices: &[usize]) -> Option<usize> {
-    indices.last().copied()
-}
-
-fn before_last(indices: &[usize]) -> Option<usize> {
-    if indices.len() < 2 { None } else { Some(indices[indices.len() - 2]) }
-}
-
-fn number(digits: &[u8]) -> Option<usize> {
-    if digits.is_empty() || digits.len() > MOST_DIGITS {
-        return None;
+/// What is behind the end of an element that has started.
+fn skip<'a>(events: &'a [Event<'a>]) -> Result<&'a [Event<'a>], Error>
+    ensures {
+        (rest : _) → result ≡ Ok rest
+            → (length rest.now ≤ length events.now) × Closes 0 events.now rest.now
     }
-    let mut value = 0_u64;
-    for &digit in digits {
-        if digit < b'0' || digit > b'9' {
-            return None;
+{
+    let mut depth = 0_usize;
+    let mut rest = events;
+    while let Some((first, after)) = rest.split_first() {
+        rest = after;
+        match first {
+            Event::Leaf(_) => {}
+            Event::Start(_) => depth += 1,
+            Event::End => {
+                if depth == 0 {
+                    return Ok(after);
+                }
+                depth -= 1;
+            }
         }
-        value = value % 1000000000 * 10 + (digit - b'0') as u64;
     }
-    Some(value as usize)
+    Err(DAMAGED)
+}
+
+/// Why an element that should hold a text only does not: there are elements in it, or only comments or instructions.
+fn not_only_text(inside: &[Event<'_>]) -> Error {
+    match inside.first() {
+        Some(Event::End) => Error::Unsupported(Feature::MixedText),
+        _ => DAMAGED,
+    }
 }

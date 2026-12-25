@@ -9,6 +9,7 @@
 
 mod content;
 mod events;
+mod places;
 mod vault;
 
 pub use container::{Error, Excess, Feature, Field, Header, Limits, Opened, Place, Secret, open_container as open};

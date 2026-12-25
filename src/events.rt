@@ -1,4 +1,7 @@
 //! The document as a list of elements that start and end, and of elements that hold a text and nothing else.
+//!
+//! An element that holds a text beside anything else, a comment too, has no such event. No KeePass program writes one, and
+//! guessing could show a wrong value.
 
 use container::{Error, Feature, Place};
 use encoding::from_base64;
@@ -7,8 +10,15 @@ use xml::{Piece, Tag, meaning};
 #[derive(Drop)]
 pub enum Event<'a> {
     Start(&'a [u8]),
-    End(&'a [u8]),
-    Leaf(&'a Tag<'a>, Value),
+    /// Of the last element that started and did not end yet.
+    End,
+    Leaf(Leaf<'a>),
+}
+
+#[derive(Drop)]
+pub struct Leaf<'a> {
+    pub tag: &'a Tag<'a>,
+    pub value: Value,
 }
 
 #[derive(Drop)]
@@ -46,19 +56,19 @@ fn next<'a>(pieces: &'a [Piece<'a>], events: &mut Vec<Event<'a>>, sealed: &mut V
         Piece::Instruction(_) => Ok(after),
         Piece::Raw(_) => Err(Error::Unsupported(Feature::MixedText)),
         Piece::Text(text) => if is_blank(text) { Ok(after) } else { Err(Error::Unsupported(Feature::MixedText)) },
-        Piece::Close(name, _) => {
-            events.push(Event::End(name));
+        Piece::Close(_, _) => {
+            events.push(Event::End);
             Ok(after)
         }
         Piece::Empty(tag) => {
             let value = value(tag, &[], sealed)?;
-            events.push(Event::Leaf(tag, value));
+            events.push(Event::Leaf(Leaf { tag, value }));
             Ok(after)
         }
         Piece::Open(tag) => {
             if let Some((text, behind)) = only_text(after) {
                 let value = value(tag, text, sealed)?;
-                events.push(Event::Leaf(tag, value));
+                events.push(Event::Leaf(Leaf { tag, value }));
                 return Ok(behind);
             }
             if is_protected(tag)? {
@@ -72,10 +82,11 @@ fn next<'a>(pieces: &'a [Piece<'a>], events: &mut Vec<Event<'a>>, sealed: &mut V
 
 /// The text up to the end tag, if there are no elements before it, and what is behind the end tag.
 fn only_text<'a>(pieces: &'a [Piece<'a>]) -> Option<(&'a [u8], &'a [Piece<'a>])>
-    ensures {
+    ensures some {
         (it : _) → result ≡ Some it
             → (front : _) × (pieces.now ≡ front ++ it.1.now) × specs.IsOnlyText front it.0.now
     }
+    ensures none { result ≡ None → specs.HasMore pieces.now }
 {
     let (first, after) = pieces.split_first()?;
     if let Piece::Close(_, _) = first {
@@ -100,6 +111,9 @@ fn value(tag: &Tag<'_>, text: &[u8], sealed: &mut Vec<u8>) -> Result<Value, Erro
             None => Err(Error::Damaged(Place::Document)),
         };
     }
+    if text.contains(&b'&') {
+        return Err(Error::Unsupported(Feature::Entity));
+    }
     let own = from_base64(text).ok_or(Error::Damaged(Place::Protected))?;
     let start = sealed.len();
     sealed.extend_from_slice(&own);
@@ -121,7 +135,7 @@ fn is_protected(tag: &Tag<'_>) -> Result<bool, Error>
     }
 }
 
-/// The value of the only attribute of this name. An error if there are more.
+/// The value of the only attribute of this name. An error if there are more, or if it has an entity in it.
 pub fn attribute<'a>(tag: &Tag<'a>, name: &[u8]) -> Result<Option<&'a [u8]>, Error>
     ensures {
         (value : _) → result ≡ Ok value
@@ -133,6 +147,9 @@ pub fn attribute<'a>(tag: &Tag<'a>, name: &[u8]) -> Result<Option<&'a [u8]>, Err
         if it.name == name {
             if found.is_some() {
                 return Err(Error::Damaged(Place::Document));
+            }
+            if it.value.contains(&b'&') {
+                return Err(Error::Unsupported(Feature::Entity));
             }
             found = Some(it.value);
         }

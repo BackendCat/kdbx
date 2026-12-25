@@ -28,8 +28,10 @@ pub enum Feature {
     Gzip,
     /// Another cipher than ChaCha20 for the protected values.
     Stream,
-    /// CDATA, or text beside elements, where KeePass writes neither.
+    /// CDATA, or a text beside elements or comments. KeePass writes none of these.
     MixedText,
+    /// An entity in an attribute or in an encrypted value.
+    Entity,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
