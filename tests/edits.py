@@ -1,0 +1,326 @@
+"""Edits files, and compares each with what it has to be: the old tree of pykeepass, edited here by hand. KeePassXC reads
+them too.
+
+Usage: edits.py
+"""
+
+import base64
+import copy
+import random
+import shutil
+
+from checking import BUILT, WORK, check, dump, exported, opened, report, run, skip
+from lxml import etree
+from sealing import ARGON2D, CHACHA20, Stream, argon2_items, content, seal
+from trees import complete, document, everything, string
+
+NOW = 1_800_000_000
+NEW_ID = bytes(range(16))
+TIMES = ["LastModificationTime", "CreationTime", "LastAccessTime", "ExpiryTime"]
+
+
+def time(now):
+    return base64.b64encode((now + 62_135_596_800).to_bytes(8, "little")).decode()
+
+
+def add(parent, name, text=None, **attributes):
+    child = etree.SubElement(parent, name, attributes)
+    child.text = text
+    return child
+
+
+def add_times(parent):
+    times = add(parent, "Times")
+    for name in TIMES:
+        add(times, name, time(NOW))
+    add(times, "Expires", "False")
+    add(times, "UsageCount", "0")
+    add(times, "LocationChanged", time(NOW))
+
+
+def add_field(parent, name, value, is_protected):
+    field = etree.Element("String")
+    add(field, "Key", name)
+    add(field, "Value", value, **({"Protected": "True"} if is_protected else {}))
+    others = parent.findall("String")
+    if others:
+        others[-1].addnext(field)
+    elif parent.find("History") is not None:
+        parent.find("History").addprevious(field)
+    else:
+        parent.append(field)
+
+
+class Model:
+    """The tree of a file, on which each edit is made by hand."""
+
+    def __init__(self, path):
+        vault = opened(path)
+        self.attached = [bytes(binary.data) for binary in vault.kdbx.body.payload.inner_header.get("binary", [])]
+        self.tree = vault.tree
+        self.meta = self.tree.find("Meta")
+
+    def entry(self, index):
+        return list(self.tree.find("Root").iter("Entry"))[index]
+
+    def group(self, index):
+        return list(self.tree.find("Root").iter("Group"))[index]
+
+    def limit(self, name, usual):
+        number = int(self.meta.findtext(name, usual))
+        return float("inf") if number < 0 else number
+
+    def size(self, version):
+        size = 0
+        for field in version.findall("String"):
+            size += len(field.findtext("Key").encode()) + len((field.findtext("Value") or "").encode())
+        for file in version.findall("Binary"):
+            size += len(file.findtext("Key").encode()) + len(self.attached[int(file.find("Value").get("Ref"))])
+        return size
+
+    def set(self, index, fields):
+        entry = self.entry(index)
+        version = copy.deepcopy(entry)
+        version.tail = None
+        for history in version.findall("History"):
+            version.remove(history)
+        for name, value, is_protected in fields:
+            own = [field for field in entry.findall("String") if field.findtext("Key") == name]
+            if own:
+                own[0].find("Value").text = value
+            else:
+                add_field(entry, name, value, is_protected)
+        self.touch(entry, "LastModificationTime")
+        history = entry.find("History")
+        versions = ([] if history is None else history.findall("Entry")) + [version]
+        most, size = self.limit("HistoryMaxItems", 10), self.limit("HistoryMaxSize", 6291456)
+        kept = list(versions)
+        while kept and (len(kept) > most or sum(map(self.size, kept)) > size):
+            kept.pop(0)
+        for old in versions[:len(versions) - len(kept)]:
+            if old is not version:
+                history.remove(old)
+        if kept:
+            (add(entry, "History") if history is None else history).append(version)
+
+    def touch(self, entry, name):
+        moment = entry.find(f"Times/{name}")
+        if moment is not None:
+            moment.text = time(NOW)
+
+    def put(self, entry, group):
+        others, inner = group.findall("Entry"), group.findall("Group")
+        if others:
+            others[-1].addnext(entry)
+        elif inner:
+            inner[0].addprevious(entry)
+        else:
+            group.append(entry)
+
+    def add(self, index, fields):
+        entry = etree.Element("Entry")
+        add(entry, "UUID", base64.b64encode(NEW_ID).decode())
+        add(entry, "IconID", "0")
+        add_times(entry)
+        for name, value, is_protected in fields:
+            field = add(entry, "String")
+            add(field, "Key", name)
+            add(field, "Value", value, **({"Protected": "True"} if is_protected else {}))
+        self.put(entry, self.group(index))
+
+    def move(self, index, group):
+        entry, group = self.entry(index), self.group(group)
+        self.touch(entry, "LocationChanged")
+        entry.getparent().remove(entry)
+        self.put(entry, group)
+
+    def add_group(self, parent, name, icon="48"):
+        group = add(self.group(parent), "Group")
+        add(group, "UUID", base64.b64encode(NEW_ID).decode())
+        add(group, "Name", name)
+        add(group, "IconID", icon)
+        add_times(group)
+        add(group, "IsExpanded", "True")
+
+    def rename(self, index, name):
+        group = self.group(index)
+        (add(group, "Name") if group.find("Name") is None else group.find("Name")).text = name
+
+    def recycle(self, index):
+        entry = self.entry(index)
+        wanted = self.meta.findtext("RecycleBinUUID")
+        found = [number for number, group in enumerate(self.tree.find("Root").iter("Group")) if wanted and group.findtext("UUID") == wanted]
+        if not found:
+            self.add_group(0, "Recycle Bin", "43")
+            for name, text in [("RecycleBinUUID", base64.b64encode(NEW_ID).decode()), ("RecycleBinChanged", time(NOW))]:
+                old = self.meta.find(name)
+                (add(self.meta, name) if old is None else old).text = text
+            found = [number for number, group in enumerate(self.tree.find("Root").iter("Group"))
+                     if group.findtext("UUID") == base64.b64encode(NEW_ID).decode()]
+        index = list(self.tree.find("Root").iter("Entry")).index(entry)
+        self.move(index, found[0])
+
+
+def written(edit):
+    """The edit as the driver reads it."""
+    def fields(those):
+        return [name.encode().hex() + ("*" if is_protected else "=") + value.encode().hex() for name, value, is_protected in those]
+    kind, *parts = edit
+    if kind == "set":
+        words = [parts[0], NOW, *fields(parts[1])]
+    elif kind == "add":
+        words = [parts[0], NEW_ID.hex(), NOW, *fields(parts[1])]
+    elif kind == "move":
+        words = [*parts, NOW]
+    elif kind == "recycle":
+        words = [parts[0], NEW_ID.hex(), NOW]
+    elif kind == "rename":
+        words = [parts[0], parts[1].encode().hex()]
+    else:
+        words = [parts[0], parts[1].encode().hex(), NEW_ID.hex(), NOW]
+    return " ".join(str(word) for word in [kind, *words])
+
+
+def text_of(tree):
+    """An element without a text and one with an empty text are the same."""
+    for element in tree.iter():
+        if element.text == "":
+            element.text = None
+    return etree.tostring(tree, method="c14n").decode().replace("><", ">\n<").splitlines()
+
+
+def difference(found, expected):
+    if found == expected:
+        return None
+    apart = next((place for place, pair in enumerate(zip(found, expected)) if pair[0] != pair[1]), min(len(found), len(expected)))
+    return found[apart - 2:apart + 3], expected[apart - 2:apart + 3]
+
+
+def edit(path, *edits):
+    path.with_name(path.name + ".edits").write_text("".join(written(it) + "\n" for it in edits))
+    return run(BUILT / "driver", "save", path, b"pass".hex(), "-")
+
+
+def edited(name, payload, *edits, by_keepassxc=True):
+    path = WORK / "edited.kdbx"
+    path.write_bytes(seal(payload, cipher=CHACHA20, items=argon2_items(ARGON2D)))
+    if not check_done(name, edit(path, *edits)):
+        return None
+    new_path = path.with_name(path.name + ".new")
+    expected, found = Model(path), Model(new_path)
+    for kind, *parts in edits:
+        getattr(expected, {"group": "add_group"}.get(kind, kind))(*parts)
+    check(f"{name}: the tree", difference(text_of(found.tree), text_of(expected.tree)), None)
+    check(f"{name}: the attachments", found.attached, expected.attached)
+    if by_keepassxc and shutil.which("keepassxc-cli"):
+        # KeePassXC can write what pykeepass made of the same edit, so it has to read both as the same.
+        by_hand = WORK / "by-hand.kdbx"
+        vault = opened(path)
+        vault.kdbx.body.payload.xml = expected.tree
+        vault.save(str(by_hand))
+        check(f"{name}: KeePassXC", difference(exported(new_path, b"pass", None), exported(by_hand, b"pass", None)), None)
+    return new_path
+
+
+def check_done(name, result):
+    check(f"{name}: done", result, (0, "", ""))
+    return result[0] == 0
+
+
+def refused(name, payload, error, *edits):
+    path = WORK / "refused.kdbx"
+    path.write_bytes(seal(payload, cipher=CHACHA20, items=argon2_items(ARGON2D)))
+    new_path = path.with_name(path.name + ".new")
+    new_path.unlink(missing_ok=True)
+    check(name, edit(path, *edits), (1, f"error {error}\n", ""))
+    check(f"{name}: no file", new_path.exists(), False)
+
+
+def made_up(**options):
+    return content(complete(Stream(b"i" * 64), **options), [b"attached"])
+
+
+# Entries of `complete`: 0 with the versions 1 and 2, 3 and 4 beside it, 5 in a deeper group, 6 in the bin.
+# Its groups: 0 the root, 1 with 2 inside, 3 the bin.
+def every_edit():
+    new_values = [("Password", "нов & <ый>", True), ("Title", "T", False), ("Own", "", False), ("More", " x\n\ty ", False), ("Pin", "1", True)]
+    edited("fields", made_up(), ("set", 0, new_values))
+    edited("a first version", made_up(), ("set", 3, new_values))
+    edited("an empty history", made_up(), ("set", 4, new_values))
+    edited("no field at all", made_up(), ("set", 0, []))
+    edited("three times", made_up(), *[("set", 0, [("Password", str(n), True)]) for n in range(3)])
+    for most in (0, 1, 2, 3, -1):
+        edited(f"{most} versions", made_up(max_items=most), ("set", 0, new_values), ("set", 0, new_values[:1]))
+    for size in (0, 60, 90, 130, 200, 400, -1):
+        edited(f"versions of {size} bytes", made_up(max_size=size), ("set", 0, new_values))
+    for group in range(4):
+        edited(f"an entry in group {group}", made_up(), ("add", group, new_values))
+        for entry in (0, 3, 4, 5, 6):
+            edited(f"entry {entry} to group {group}", made_up(), ("move", entry, group))
+        edited(f"group {group} renamed", made_up(), ("rename", group, "Имя & <x>"))
+        edited(f"a group in group {group}", made_up(), ("group", group, "Имя & <x>"))
+    for entry in (0, 3, 4, 5):
+        edited(f"entry {entry} recycled", made_up(), ("recycle", entry))
+        edited(f"entry {entry} into a new bin", made_up(has_bin=False), ("recycle", entry))
+    edited("several", made_up(), ("add", 1, new_values), ("recycle", 0), ("rename", 2, ""), ("set", 1, new_values), ("group", 0, "g"))
+
+
+def every_refusal():
+    refused("no such entry", made_up(), "not-there", ("set", 7, []))
+    refused("an earlier version changed", made_up(), "not-there", ("set", 1, []))
+    refused("an earlier version moved", made_up(), "not-there", ("move", 1, 0))
+    refused("no such group", made_up(), "not-there", ("add", 4, []))
+    refused("a move to no group", made_up(), "not-there", ("move", 0, 4))
+    refused("no such group to rename", made_up(), "not-there", ("rename", 4, "x"))
+    refused("already in the bin", made_up(), "unsupported-deletion", ("recycle", 6))
+    refused("no bin wanted", made_up(has_bin=False, wants_bin=False), "unsupported-deletion", ("recycle", 0))
+    for character in "\x00\x01\x1b\ufffe":
+        refused(f"the character {ord(character)}", made_up(), "character", ("set", 0, [("Password", character, True)]))
+    as_text = f"<Group><Name>g</Name><Entry><Times><LastModificationTime>2020-01-01T00:00:00Z</LastModificationTime></Times>{string('Title', 't')}</Entry></Group>"
+    refused("a time as text", content(document(as_text), []), "unsupported-text-time", ("set", 0, []))
+
+
+def bare_elements():
+    """Elements that are missing or empty. KeePassXC would fill them in, so it is not asked."""
+    bare = "<Group><Entry><UUID/></Entry><Entry><String><Key>Title</Key><Value/></String><String><Key>P</Key><Value Protected='True'/></String><History/></Entry></Group>"
+    def one(name, *edits):
+        edited(f"bare: {name}", content(document(bare), []), *edits, by_keepassxc=False)
+    one("a field where there is none", ("set", 0, [("Title", "t", False)]))
+    one("empty values", ("set", 1, [("Title", "t", False), ("P", "p", False)]))
+    one("a name", ("rename", 0, "n"))
+    one("a bin", ("recycle", 1))
+
+
+def random_edits():
+    rng = random.Random(4)
+    words = ["", "a", "Ёлка & <хвост>", "x" * 3000, "🔑", "]]>", "a\nb"]
+    for number in range(150):
+        payload = everything(rng)
+        path = WORK / "random.kdbx"
+        path.write_bytes(seal(payload, items=argon2_items(ARGON2D)))
+        lines = dump(path)[1].splitlines()
+        entries = [line.split() for line in lines if line.startswith("entry")]
+        current = [index for index, words_of in enumerate(entries) if words_of[2] == "-"]
+        has_deep = {int(words_of[2]) for words_of in entries if words_of[2] != "-"
+                    and entries[int(words_of[2])][2] != "-"}
+        deep_owners = {int(entries[version][2]) for version in has_deep}
+        groups = sum(line.startswith("group") for line in lines)
+        fields = [(rng.choice(["Title", "Password", "n0", "new"]) + str(n), rng.choice(words), rng.random() < 0.5) for n in range(2)]
+        fields.append(("Password", rng.choice(words), True))
+        edits = [("add", rng.randrange(groups), fields), ("rename", rng.randrange(groups), rng.choice(words)),
+                 ("group", rng.randrange(groups), rng.choice(words))]
+        usable = [index for index in current if index not in deep_owners]
+        if usable:
+            edits += [("set", rng.choice(usable), fields), ("move", rng.choice(usable), rng.randrange(groups))]
+        edited(f"random {number}", payload, rng.choice(edits), by_keepassxc=False)
+        if deep_owners:
+            refused(f"random {number}: a version of a version", payload, "not-there", ("set", min(deep_owners), fields))
+
+
+if not shutil.which("keepassxc-cli"):
+    skip("KeePassXC reads what is edited", "keepassxc-cli is not here")
+every_edit()
+every_refusal()
+bare_elements()
+random_edits()
+report("edits")

@@ -1,12 +1,17 @@
 //! For tests: prints all that the library reads from a file, and tries damaged copies of a file.
 //!
 //! dump FILE PASSWORD KEY_FILE    the vault, one fact a line, texts in hexadecimal digits
-//! save FILE PASSWORD KEY_FILE    writes the same document as a new file, FILE.new
+//! save FILE PASSWORD KEY_FILE    makes the edits that FILE.edits has, one a line, and writes the document to FILE.new:
+//!                                  set ENTRY NOW FIELD..    add GROUP ID NOW FIELD..    move ENTRY GROUP NOW
+//!                                  recycle ENTRY ID NOW     rename GROUP NAME           group PARENT NAME ID NOW
+//!                                where FIELD is NAME=VALUE or NAME*VALUE, protected
 //! damage FILE PASSWORD KEY_FILE  opens each beginning of the file and each copy with one changed bit
 //!
-//! PASSWORD is in hexadecimal digits, and `-` stands for none, as for KEY_FILE.
+//! PASSWORD and the parts of an edit but for numbers are in hexadecimal digits. `-` stands for no password or no key file.
 
-use kdbx::{Document, Error, Excess, Feature, Fresh, Limits, Opened, Place, Secret, open, read_content, read_vault};
+use kdbx::{
+    Document, EntryField, Error, Excess, Feature, Fresh, Limits, Opened, Place, Secret, open, read_content, read_vault,
+};
 use std::env;
 use std::process::ExitCode;
 
@@ -25,7 +30,7 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let done = open(&file, &secret, &Limits::USUAL).and_then(|opened| {
-        if command == "save" { save(&opened, &secret, &format!("{path}.new")) } else { dump(&opened) }
+        if command == "save" { save(&opened, &secret, path) } else { dump(&opened) }
     });
     match done {
         Ok(()) => ExitCode::SUCCESS,
@@ -65,11 +70,43 @@ fn dump(opened: &Opened) -> Result<(), Error> {
 }
 
 fn save(opened: &Opened, secret: &Secret, path: &str) -> Result<(), Error> {
-    let document = Document::from_content(&read_content(&opened.content)?)?;
+    let content = read_content(&opened.content)?;
+    let mut document = Document::from_content(&content)?;
+    let edits = std::fs::read_to_string(format!("{path}.edits")).unwrap_or_default();
+    for line in edits.lines() {
+        document = edited(&document, line)?;
+    }
     let Ok(fresh) = Fresh::draw() else { panic!("no random bytes") };
     let file = document.seal(&opened.header, secret, &Limits::USUAL, fresh)?;
-    std::fs::write(path, file).unwrap();
+    std::fs::write(format!("{path}.new"), file).unwrap();
     Ok(())
+}
+
+fn edited<'a>(document: &Document<'a>, line: &str) -> Result<Document<'a>, Error> {
+    let words: Vec<&str> = line.split(' ').collect();
+    let number = |place: usize| words[place].parse::<usize>().unwrap();
+    let time = |place: usize| words[place].parse::<u64>().unwrap();
+    let text = |place: usize| encoding::from_hex(words[place].as_bytes()).unwrap();
+    let id = |place: usize| <[u8; 16]>::try_from(text(place).as_slice()).unwrap();
+    match words[0] {
+        "set" => document.set_fields(number(1), fields(&words[3..]), &document.history_limits()?, time(2)),
+        "add" => document.add_entry(number(1), fields(&words[4..]), &id(2), time(3)),
+        "move" => document.move_entry(number(1), number(2), time(3)),
+        "recycle" => document.recycle(number(1), b"Recycle Bin", &id(2), time(3)),
+        "rename" => document.rename_group(number(1), &text(2)),
+        "group" => document.add_group(number(1), &text(2), &id(3), time(4)),
+        _ => panic!("no such edit"),
+    }
+}
+
+fn fields(words: &[&str]) -> Vec<EntryField> {
+    let field = |word: &&str| {
+        let is_protected = word.contains('*');
+        let (name, value) = word.split_once(['=', '*']).unwrap();
+        let bytes = |digits: &str| encoding::from_hex(digits.as_bytes()).unwrap();
+        EntryField { name: bytes(name), value: bytes(value), is_protected }
+    };
+    words.iter().map(field).collect()
 }
 
 fn damage(file: &[u8], secret: &Secret) {
@@ -114,6 +151,8 @@ fn name(error: Error) -> String {
             Feature::Stream => "stream",
             Feature::MixedText => "mixed-text",
             Feature::Entity => "entity",
+            Feature::TextTime => "text-time",
+            Feature::Deletion => "deletion",
         }),
         Error::Damaged(place) => format!("damaged-{}", match place {
             Place::Header => "header".to_string(),
@@ -125,6 +164,8 @@ fn name(error: Error) -> String {
             Place::Protected => "protected".to_string(),
         }),
         Error::Unwritable => "unwritable".to_string(),
+        Error::NotThere => "not-there".to_string(),
+        Error::Character => "character".to_string(),
         Error::TooCostly(excess) => format!("too-costly-{}", match excess {
             Excess::Memory => "memory",
             Excess::Mixing => "mixing",

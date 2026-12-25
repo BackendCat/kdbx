@@ -1,4 +1,4 @@
-"""What the test scripts share: the folder that they write into, the two programs, and the counts."""
+"""What the test scripts share: the folder that they write into, the two programs, the counts, and how others read a file."""
 
 import atexit
 import os
@@ -7,6 +7,9 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+from lxml import etree
+from pykeepass import PyKeePass
 
 BUILT = Path(os.environ.get("KDBX_BUILT", Path(__file__).parent.parent / ".scratch/unproved"))
 WORK = Path(tempfile.mkdtemp(prefix="kdbx-", dir=os.environ.get("KDBX_WORK")))
@@ -53,3 +56,27 @@ def is_read(lines):
 
 def is_refused(error):
     return 1, f"error {error}\n", ""
+
+
+def opened(path, password=b"pass", key_file=None):
+    return PyKeePass(str(path), password=password and password.decode(), keyfile=key_file and str(key_file))
+
+
+def tree(path, password, key_file):
+    """The whole document as pykeepass decrypts it, and the attachments in front of it, with their flags."""
+    vault = opened(path, password, key_file)
+    attached = [bytes(binary.data) for binary in vault.kdbx.body.payload.inner_header.get("binary", [])]
+    return etree.tostring(vault.tree, method="c14n"), attached
+
+
+def exported(path, password, key_file):
+    """The document as KeePassXC writes it. It adds the time of now to custom data, whose items it has in no order."""
+    options = ["--key-file", key_file] if key_file else []
+    status, output, error = run("keepassxc-cli", "export", *options, path, typed=password + b"\n")
+    if status:
+        raise RuntimeError(error)
+    root = etree.fromstring(output.encode(), etree.XMLParser(remove_blank_text=True))
+    for custom in root.iter("CustomData"):
+        items = [item for item in custom if item.findtext("Key") != "_LAST_MODIFIED"]
+        custom[:] = sorted(items, key=lambda item: item.findtext("Key"))
+    return etree.tostring(root, encoding="unicode", pretty_print=True).splitlines()

@@ -1,8 +1,11 @@
-//! Reads KeePass files, KDBX 4.0 and 4.1, and keeps everything that is in them.
+//! Reads and writes KeePass files, KDBX 4.0 and 4.1, and keeps everything that is in them.
 //!
 //! `open` checks and decrypts a file. `read_content` takes its content apart into fields and the pieces of its document, and
 //! these are the content, byte for byte. `read_vault` is a view of them: groups, entries and attachments, without what it
 //! does not know.
+//!
+//! A `Document` is a content that can be changed and written. An edit replaces some stretches of its text, and `seal` makes
+//! a new file of it. All else stays as it was, also what this crate does not know.
 
 #![targets("x86_64-linux")]
 #![total]
@@ -19,7 +22,8 @@ mod vault;
 mod writing;
 
 pub use container::{
-    Error, Excess, Feature, Field, Fresh, Header, Limits, NoRandomness, Opened, Place, Secret, open_container as open,
+    Error, Excess, Feature, Field, Fresh, Header, Limits, NoRandomness, Opened, Place, Secret, new_id,
+    open_container as open,
 };
 pub use content::{Content, read_content};
 pub use document::Document;

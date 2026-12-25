@@ -335,11 +335,11 @@ fn set_values(
     let old = &before.entries.get(entry).ok_or(Error::NotThere)?.fields;
     let strings = children(elements, own, &FIELD);
     // A new field goes behind the others.
-    let last = match strings.last() {
-        Some(index) => elements.get(*index).ok_or(DAMAGED)?.end,
-        None => elements.get(own).ok_or(DAMAGED)?.start,
+    let end = match (strings.last(), child(elements, own, &HISTORY)) {
+        (Some(last), _) => elements.get(*last).ok_or(DAMAGED)?.end.saturating_add(1),
+        (None, Some(history)) => elements.get(history).ok_or(DAMAGED)?.start,
+        (None, None) => elements.get(own).ok_or(DAMAGED)?.end,
     };
-    let end = last.saturating_add(1);
     for field in fields {
         let mut place = None;
         for index in 0..old.len() {

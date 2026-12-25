@@ -8,9 +8,7 @@ import shutil
 import struct
 
 import sealing
-from checking import BUILT, WORK, check, dump, report, run, skip
-from lxml import etree
-from pykeepass import PyKeePass
+from checking import BUILT, WORK, check, dump, exported, report, run, skip, tree
 from sealing import AES256, ARGON2D, ARGON2ID, CHACHA20, Stream, aes_items, argon2_items, content, seal
 from trees import complete, everything
 
@@ -51,26 +49,6 @@ def kept_parts(file):
             value = without_salt(value)[0]
         kept.append((number, value))
     return kept
-
-
-def tree(path, password, key_file):
-    """The whole document as pykeepass decrypts it, and the attachments in front of it, with their flags."""
-    vault = PyKeePass(str(path), password=password and password.decode(), keyfile=key_file and str(key_file))
-    attached = [bytes(binary.data) for binary in vault.kdbx.body.payload.inner_header.get("binary", [])]
-    return etree.tostring(vault.tree, method="c14n"), attached
-
-
-def exported(path, password, key_file):
-    """The document as KeePassXC writes it. It adds the time of now to custom data, whose items it has in no order."""
-    options = ["--key-file", key_file] if key_file else []
-    status, output, error = run("keepassxc-cli", "export", *options, path, typed=password + b"\n")
-    if status:
-        raise RuntimeError(error)
-    root = etree.fromstring(output.encode(), etree.XMLParser(remove_blank_text=True))
-    for custom in root.iter("CustomData"):
-        items = [item for item in custom if item.findtext("Key") != "_LAST_MODIFIED"]
-        custom[:] = sorted(items, key=lambda item: item.findtext("Key"))
-    return etree.tostring(root, encoding="unicode", pretty_print=True).splitlines()
 
 
 def saved(name, path, password=b"pass", key_file=None, is_known=True):

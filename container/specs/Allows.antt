@@ -10,6 +10,7 @@ abbrev pub allowances {𝓁} : List (String × Allowance {𝓁})
 allowances = [
   ("", allocations),
   ("fresh::impl-Fresh::draw", calls_named [ "getrandom" ]),
+  ("fresh::new_id", calls_named [ "getrandom" ]),
   ("open_container", unrestricted),
   ("unpacked", unrestricted),
   ("sealing::packed", unrestricted),

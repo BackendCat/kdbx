@@ -41,3 +41,15 @@ impl Fresh {
         &self.stream_key
     }
 }
+
+/// The id of a new entry or group.
+#[partial]
+#[unconfined]
+#[never_panics]
+pub fn new_id() -> Result<[u8; 16], NoRandomness> {
+    let mut id = [0; 16];
+    if linux::getrandom(&mut id, 0) != 16 {
+        return Err(NoRandomness);
+    }
+    Ok(id)
+}
