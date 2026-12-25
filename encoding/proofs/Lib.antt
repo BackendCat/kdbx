@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌
-from Rattle.core.specs.Lemmas.Auto use with_elements
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.encoding.crate.needs use
     from_base64-loop-rest-init-goal, from_base64-loop-rest-preserved-goal,
     from_base64-returns-clause-refused-goal,
@@ -12,20 +12,21 @@ from Rattle.encoding.crate.needs use
     from_base64-returns-then-z-eq61-clause-read-goal,
     from_base64-returns-then-z-eq61-clause-refused-goal, from_hex-returns-clause-refused-goal,
     from_hex-returns-in_err-hex_value-2-clause-refused-goal,
-    from_hex-returns-in_err-hex_value-clause-refused-goal, with_last_group-returns-clause-read-goal,
+    from_hex-returns-in_err-hex_value-clause-refused-goal, to_base64-loop-rest-preserved-goal,
+    to_base64-returns-goal, with_last_group-returns-clause-read-goal,
     with_last_group-returns-clause-refused-goal,
     with_last_group-returns-in_err-base64_value-2-clause-refused-goal,
     with_last_group-returns-in_err-base64_value-clause-refused-goal,
     with_last_group-returns-in_err-y-clause-refused-goal,
     with_last_group-returns-then-y-eq61-clause-read-goal,
     with_last_group-returns-then-y-eq61-clause-refused-goal
-from Rattle.encoding.specs use to_base64
+from Rattle.encoding.specs use base64_symbol, to_base64
 from Rattle.encoding.specs.Lemmas.Groups use
-    base64_rest, empty, first_four, joined_group, joined_one, joined_two, last_group, last_symbols,
-    no_pad, no_part, refuses_group, symbol_injective, to_base64-append, to_base64-nil
+    base64_rest, empty, first_four, first_three, group, joined_group, joined_one, joined_two, just_one, just_two, last_group, last_symbols,
+    no_pad, no_part, none_left, one_left, refuses_group, symbol_injective, to_base64-append, to_base64-nil, two_left
 from Rattle.encoding.specs.Lemmas.Steps use
     no_hex, no_odd_hex, to_hex-append, to_hex-cons, to_hex-nil, to_hex-one
-from native.List use drop, elements, lengths
+from native.List use drop, elements, length, lengths
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
@@ -241,4 +242,60 @@ with_last_group-returns-clause-refused known none last all same =
             let same_y = symbol_injective _ (b % 16 * 4) read_y.0 omega (read_y.1 ∙ is_y) in
             way.if-y-eq0.is (omega same_y)
       ]
+    ]
+
+pub to_base64-loop-rest-preserved {𝓁} : to_base64-loop-rest-preserved-goal {𝓁}
+to_base64-loop-rest-preserved known =
+    let rest = known.loop-rest.rest.now in
+    let text = known.loop-rest.text in
+    let a = known.element-value-field-0-field-0.value in
+    let b = known.element-value-field-0-field-0-2.value in
+    let c = known.element-value-field-0-field-0-3.value in
+    let split : rest ≡ a ∷ b ∷ c ∷ drop 3 rest = first_three rest a b c grind grind grind in
+    let after : known.in-Some.field-0.1.now ≡ drop 3 rest = grind in
+    let four = [ base64_symbol (a / 4), base64_symbol (a % 4 * 16 + b / 16), base64_symbol (b % 16 * 4 + c / 64), base64_symbol (c % 64) ] in
+    let longer : known.borrow-extend_from_slice.new ≡ text ++ four =
+      grind with_lists in
+    rw (longer, after) (append_assoc text four (to_base64 (drop 3 rest)))
+    ∙ ap (λ it. text ++ it) (sym (group a b c (drop 3 rest)))
+    ∙ ap (λ it. text ++ to_base64 it) (sym split)
+    ∙ known.loop-rest.invariant
+
+pub to_base64-returns {𝓁} : to_base64-returns-goal {𝓁}
+to_base64-returns known =
+    let rest = known.loop-rest.rest.now in
+    let text = known.loop-rest.text in
+    let short : ¬ (3 ≤ length rest) = grind only (known.split_first_chunk.ensures.value, known.in-None.is) in
+    elim known.if-len-eq2.branch [
+      | inl way ↦
+          let a = way.element-rest.value in
+          let b = way.element-rest-2.value in
+          let split : rest ≡ [ a, b ] =
+            just_two rest a b (sym known.len.ensures.value ∙ way.if-len-eq2.is) way.element-rest.is way.element-rest-2.is in
+          let longer : way.borrow-extend_from_slice-then-len-eq2.new
+                ≡ text ++ [ base64_symbol (a / 4), base64_symbol (a % 4 * 16 + b / 16), base64_symbol (b % 16 * 4), 61 ] =
+            grind with_lists in
+          way.text-is ∙ longer ∙ ap (λ it. text ++ it) (sym (two_left a b))
+          ∙ ap (λ it. text ++ to_base64 it) (sym split)
+          ∙ known.loop-rest.invariant
+      | inr not_two ↦ elim not_two.if-len-eq1.branch [
+          | inl way ↦
+              let a = way.element-rest.value in
+              let split : rest ≡ [ a ] =
+                just_one rest a (sym not_two.len-else-len-eq2.ensures.value ∙ way.if-len-eq1.is) way.element-rest.is in
+              let longer : way.borrow-extend_from_slice-then-len-eq1.new
+                    ≡ text ++ [ base64_symbol (a / 4), base64_symbol (a % 4 * 16), 61, 61 ] =
+                grind with_lists in
+              not_two.text-is ∙ way.text-is ∙ longer ∙ ap (λ it. text ++ it) (sym (one_left a))
+              ∙ ap (λ it. text ++ to_base64 it) (sym split)
+              ∙ known.loop-rest.invariant
+          | inr way ↦
+              let split : rest ≡ [] =
+                none_left rest (grind only (known.len.ensures.value, not_two.if-len-eq2.is))
+                  (grind only (not_two.len-else-len-eq2.ensures.value, way.if-len-eq1.is)) short in
+              not_two.text-is ∙ way.text-is ∙ sym (append-nil text)
+              ∙ ap (λ it. text ++ it) (sym to_base64-nil)
+              ∙ ap (λ it. text ++ to_base64 it) (sym split)
+              ∙ known.loop-rest.invariant
+        ]
     ]

@@ -6,6 +6,7 @@
 #![total]
 
 const HEX_DIGITS: [u8; 16] = *b"0123456789abcdef";
+const BASE64_SYMBOLS: [u8; 64] = *b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /// Two lowercase digits for each byte.
 pub fn to_hex(bytes: &[u8]) -> Vec<u8>
@@ -43,6 +44,35 @@ fn hex_value(digit: u8) -> Option<u8>
         b'a'..=b'f' => Some(digit - b'a' + 10),
         _ => None,
     }
+}
+
+/// Base64 with its padding, on one line.
+pub fn to_base64(bytes: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.to_base64 bytes.now }
+{
+    let mut text = Vec::new();
+    let mut rest = bytes;
+    while let Some((&[a, b, c], after)) = rest.split_first_chunk::<3>() {
+        let group = [symbol(a / 4), symbol(a % 4 * 16 + b / 16), symbol(b % 16 * 4 + c / 64), symbol(c % 64)];
+        text.extend_from_slice(&group);
+        rest = after;
+    }
+
+    if rest.len() == 2 {
+        let (a, b) = (rest[0], rest[1]);
+        text.extend_from_slice(&[symbol(a / 4), symbol(a % 4 * 16 + b / 16), symbol(b % 16 * 4), b'=']);
+    } else if rest.len() == 1 {
+        let a = rest[0];
+        text.extend_from_slice(&[symbol(a / 4), symbol(a % 4 * 16), b'=', b'=']);
+    }
+    text
+}
+
+fn symbol(value: u8) -> u8
+    requires { value < 64 }
+    ensures { result ≡ specs.base64_symbol value }
+{
+    BASE64_SYMBOLS[value as usize]
 }
 
 /// `None` if the text is not the Base64 of some bytes, with its padding and nothing else, not even a line break.
