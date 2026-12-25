@@ -44,7 +44,7 @@ Passwords come from the input, never from arguments: first that of the file, the
 
 **A save** writes the new file beside the old one, reads it back from the disk, opens it and compares. Then the two change names in one step, and the old file becomes `FILE.20261225-062001.bak`, by the UTC time. Nothing else on the disk is replaced or removed. An edit that changes nothing writes nothing.
 
-- **Close the file in other programs first, on every file system.** If one saved in between, the program says which name holds what, and ends with status 4.
+- **Close the file in other programs first, on every file system.** If one saves at the same time, either nothing is changed, or status 4 comes with which name holds what.
 - Old files, and so old passwords, stay beside the database until you delete them.
 - A killed program can leave the new file as `.FILE.saving-...`. Where names can't be exchanged, nothing has the name FILE for a moment, and it can leave only that and the backup.
 - Refused: while KeePassXC's lock file is there, if FILE is read-only or has a second hard link, and where every rename can replace a file (NFS, older FUSE).
