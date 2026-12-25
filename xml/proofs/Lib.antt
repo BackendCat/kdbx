@@ -24,6 +24,8 @@ from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
 from std.Option use some, some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
+pub mod Text
+
 pub ruleset default_tactic = (with_elements, with_lists, append-nil, append_assoc)
 
 pub cuts-split_while-returns-clause-all {𝓁} : cuts-split_while-returns-clause-all-goal {𝓁}

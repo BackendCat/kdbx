@@ -2,9 +2,10 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.xml.crate.given use
-    cuts-split_at-given, cuts-split_while-given, pieces-read-given, pieces-tag-given
+    cuts-split_at-given, cuts-split_while-given, pieces-read-given, pieces-tag-given, text-meaning-given,
+    text-number-given
 from Rattle.xml.specs use
-    AreAttributes, AreFormed, Nested, is_in, written_all, written_attributes
+    AreAttributes, AreFormed, IsReadOn, Means, Nested, is_in, written_all, written_attributes
 from Rattle.xml.types use pieces-Piece as Piece
 from native.List use drop, get_elem?, length
 from std.Bool use false, true
@@ -42,4 +43,19 @@ pieces-read = record {
           → Nested now.started (map (λ name. name.now) now.open) later
           → Nested false [] (now.pieces ++ later));
   loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub text-meaning {𝓁} : text-meaning-given {𝓁, _}
+text-meaning = record {
+  loop-rest = λ now. (later : List ℕ) → Means now.rest.now later → Means now.text.now (now.meant ++ later);
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub text-number {𝓁} : text-number-given {𝓁, _}
+text-number = record {
+  loop-symbol = λ now.
+      (now.value ≤ 0x10FFFF)
+      × ((value : ℕ)
+          → IsReadOn now.base now.value now.symbol-iterator value
+          → IsReadOn now.base 0 now.digits.now value);
 }

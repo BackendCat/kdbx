@@ -1,0 +1,106 @@
+//! What a text between tags stands for.
+
+ghost { from Rattle.core.specs.Text.Utf8 use encode };
+
+use super::cuts::{behind, split_at};
+
+const HIGHEST_CODE: u32 = 0x10FFFF;
+
+/// The text with its entities replaced and with one line feed for each end of a line, as XML 1.0 asks for in sections 2.11
+/// and 4.4. `None` if an `&` starts no entity that XML itself knows.
+pub fn meaning(text: &[u8]) -> Option<Vec<u8>>
+    ensures { (meant : _) → result ≡ Some meant → specs.Means text.now meant }
+{
+    let mut meant = Vec::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        rest = next(rest, &mut meant)?;
+    }
+    Some(meant)
+}
+
+/// Adds what the front of `text` stands for, and gives what is behind that front.
+fn next<'a>(text: &'a [u8], meant: &mut Vec<u8>) -> Option<&'a [u8]>
+    requires { 0 < length text.now }
+    ensures {
+        (rest : _) → result ≡ Some rest
+            → (length rest.now < length text.now)
+                × ((added : List ℕ) × (meant.new ≡ meant.old ++ added)
+                    × ((later : List ℕ) → specs.Means rest.now later → specs.Means text.now (added ++ later)))
+    }
+{
+    let after = &text[1..];
+    if text[0] == b'\r' {
+        meant.push(b'\n');
+        return match behind(after, b"\n") {
+            Some(rest) => Some(rest),
+            None => Some(after),
+        };
+    }
+    if text[0] != b'&' {
+        meant.push(text[0]);
+        return Some(after);
+    }
+
+    let (name, rest) = split_at(after, b";")?;
+    let mut buffer = [0; 4];
+    let character = char::from_u32(entity(name)?)?;
+    meant.extend_from_slice(character.encode_utf8(&mut buffer).as_bytes());
+    Some(rest)
+}
+
+/// The code of the character that the entity stands for.
+fn entity(name: &[u8]) -> Option<u32>
+    ensures { (code : _) → result ≡ Some code → specs.Names name.now code }
+{
+    if name == b"lt" {
+        return Some(b'<' as u32);
+    }
+    if name == b"gt" {
+        return Some(b'>' as u32);
+    }
+    if name == b"amp" {
+        return Some(b'&' as u32);
+    }
+    if name == b"quot" {
+        return Some(b'"' as u32);
+    }
+    if name == b"apos" {
+        return Some(b'\'' as u32);
+    }
+
+    if let Some(digits) = behind(name, b"#x") {
+        return number(digits, 16);
+    }
+    number(behind(name, b"#")?, 10)
+}
+
+fn number(digits: &[u8], base: u32) -> Option<u32>
+    requires { base ≤ 16 }
+    ensures { (value : _) → result ≡ Some value → specs.IsNumber base digits.now value }
+{
+    if digits.is_empty() {
+        return None;
+    }
+
+    let mut value = 0;
+    for &symbol in digits {
+        value = value * base + digit(symbol, base)?;
+        if value > HIGHEST_CODE {
+            return None;
+        }
+    }
+    Some(value)
+}
+
+fn digit(symbol: u8, base: u32) -> Option<u32>
+    ensures { (value : _) → result ≡ Some value → (value < base) × specs.IsDigit symbol value }
+{
+    let value = match symbol {
+        b'0'..=b'9' => symbol - b'0',
+        b'a'..=b'f' => symbol - b'a' + 10,
+        b'A'..=b'F' => symbol - b'A' + 10,
+        _ => return None,
+    };
+    if (value as u32) < base { Some(value as u32) } else { None }
+}

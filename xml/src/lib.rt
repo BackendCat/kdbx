@@ -7,5 +7,7 @@
 
 mod cuts;
 mod pieces;
+mod text;
 
 pub use pieces::{Attribute, Piece, Tag, read};
+pub use text::meaning;

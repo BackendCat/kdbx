@@ -11,6 +11,8 @@ allowances = [
   ("pieces::read", allocations),
   ("pieces::piece", allocations),
   ("pieces::tag", allocations),
+  ("text::meaning", allocations),
+  ("text::next", allocations),
   ("pieces::Tag::impl-Drop", allocations),
   ("pieces::Piece::impl-Drop", allocations),
 ]

@@ -4,7 +4,8 @@
 -- than XML 1.0: a name is any run of bytes without spaces and without < > / = " ' & ? !, a text may hold `]]>`, an `&` may
 -- stand alone, and an element may have two attributes of one name.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Text.Utf8 use IsScalar, encode
 from Rattle.xml.types use
     cuts-Class as Class, pieces-Attribute as Attribute, pieces-Piece as Piece, pieces-Tag as Tag
 from native.Bool use eqb
@@ -131,3 +132,54 @@ abbrev pub Nested : (started : Bool) (around : List (List ℕ)) → List Piece �
 Nested started around [] = (started ≡ true) × (around ≡ [])
 Nested started around (first ∷ rest) =
     Fits started around first × Nested (has_started started first) (open_after around first) rest
+
+-- ---- What a text stands for: XML 1.0, sections 2.11, 4.1 and 4.6
+
+abbrev pub IsDigit : (symbol value : ℕ) → Type 0
+IsDigit symbol value =
+    ((symbol ≡ 48 + value) × (value < 10))
+    ⊎ ((symbol ≡ 87 + value) × (10 ≤ value) × (value < 16))
+    ⊎ ((symbol ≡ 55 + value) × (10 ≤ value) × (value < 16))
+
+-- `value` is what the digits after `before` make of it.
+pub data IsReadOn (base : ℕ) : (before : ℕ) (digits : List ℕ) (value : ℕ) → Type 0 where
+  done : (value : ℕ) → IsReadOn base value [] value
+  digit : (before symbol one value : ℕ) (digits : List ℕ)
+      → IsDigit symbol one
+      → one < base
+      → IsReadOn base (before * base + one) digits value
+      → IsReadOn base before (symbol ∷ digits) value
+
+abbrev pub IsNumber : (base : ℕ) (digits : List ℕ) (value : ℕ) → Type 0
+IsNumber base digits value = (digits ≢ []) × IsReadOn base 0 digits value
+
+-- lt, gt, amp, quot, apos, and a character's number in hexadecimal or decimal digits.
+abbrev pub Names : (name : List ℕ) (code : ℕ) → Type 0
+Names name code =
+    ((name ≡ [ 108, 116 ]) × (code ≡ 60))
+    ⊎ ((name ≡ [ 103, 116 ]) × (code ≡ 62))
+    ⊎ ((name ≡ [ 97, 109, 112 ]) × (code ≡ 38))
+    ⊎ ((name ≡ [ 113, 117, 111, 116 ]) × (code ≡ 34))
+    ⊎ ((name ≡ [ 97, 112, 111, 115 ]) × (code ≡ 39))
+    ⊎ ((digits : List ℕ) × (name ≡ [ 35, 120 ] ++ digits) × IsNumber 16 digits code)
+    ⊎ ((digits : List ℕ) × (name ≡ [ 35 ] ++ digits) × IsNumber 10 digits code)
+
+-- 38 is `&`, 59 is `;`, 13 and 10 end a line.
+pub data Means : (text meant : List ℕ) → Type 0 where
+  nothing : Means [] []
+  itself : (byte : ℕ) (text meant : List ℕ)
+      → byte ≢ 38
+      → byte ≢ 13
+      → Means text meant
+      → Means (byte ∷ text) (byte ∷ meant)
+  line_end : (text meant : List ℕ) → Means text meant → Means (13 ∷ 10 ∷ text) (10 ∷ meant)
+  lone_return : (text meant : List ℕ)
+      → ((rest : List ℕ) → text ≢ [ 10 ] ++ rest)
+      → Means text meant
+      → Means (13 ∷ text) (10 ∷ meant)
+  entity : (name text meant : List ℕ) (code : ℕ)
+      → Lacks [ 59 ] name
+      → Names name code
+      → IsScalar code
+      → Means text meant
+      → Means (38 ∷ (name ++ [ 59 ] ++ text)) (encode code ++ meant)

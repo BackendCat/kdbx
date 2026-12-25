@@ -1,0 +1,125 @@
+-- What a text stands for, one character at a time.
+from RattleGenerated.Prelude use ThisTarget
+mod Text ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌
+from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.core.specs.Text.Utf8 use IsScalar, encode
+from Rattle.xml.crate.needs use
+    text-meaning-loop-rest-preserved-goal, text-meaning-returns-goal, text-next-returns-goal,
+    text-next-returns-then-text-eq13-goal, text-next-returns-then-text-ne38-goal,
+    text-number-loop-symbol-preserved-goal, text-number-returns-goal
+from Rattle.xml.specs use
+    IsReadOn, Lacks, Means, Names, digit, done, entity, itself, line_end, lone_return, nothing
+from native.List use drop, get_elem?, length, length-append, length-drop, lengths
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The first byte, and what is behind it.
+split : (text : List ℕ) (first : ℕ) → get_elem? text 0 ≡ some first → text ≡ first ∷ drop 1 text
+split text first is_first = drop_next text 0 is_first
+
+shorter : (text rest front : List ℕ) (first : ℕ)
+    → text ≡ first ∷ (front ++ rest)
+    → length rest < length text
+shorter text rest front first same = omega (ap length same, length-append front rest)
+
+pub text-meaning-loop-rest-preserved {𝓁} : text-meaning-loop-rest-preserved-goal {𝓁}
+text-meaning-loop-rest-preserved known later meant =
+    let (_, (added, grown, before)) = known.next-rest.ensures.value known.in_ok-rest.field-0 known.in_ok-rest.is in
+    subst (Means known.args.text.now)
+      (sym (append_assoc known.loop-rest.meant added later) ∙ ap (λ it. it ++ later) (sym grown))
+      (known.loop-rest.invariant (added ++ later) (before later meant))
+
+pub text-meaning-returns {𝓁} : text-meaning-returns-goal {𝓁}
+text-meaning-returns known meant found =
+    let none : known.loop-rest.rest.now ≡ [] =
+      grind (lengths, known.loop-rest-test.is, known.is_empty.ensures.value) in
+    subst (Means known.args.text.now) (append-nil known.loop-rest.meant ∙ some-injective _ _ found)
+      (known.loop-rest.invariant [] (subst (λ rest. Means rest []) (sym none) nothing))
+
+pub text-next-returns-then-text-ne38 {𝓁} : text-next-returns-then-text-ne38-goal {𝓁}
+text-next-returns-then-text-ne38 known rest found =
+    let text = known.args.text.now in
+    let first = known.element-text.value in
+    let whole : text ≡ first ∷ rest.now =
+      split text first known.element-text.is
+      ∙ ap (λ it. first ∷ it) (sym known.index-after.ensures.value ∙ ap (λ it. it.now) (some-injective _ _ found)) in
+    (shorter text rest.now [] first whole, ([ first ], known.push-then-text-ne38.ensures.value,
+      λ later meant.
+        subst (λ text. Means text (first ∷ later)) (sym whole)
+          (itself first rest.now later known.if-text-ne38.is known.if-text-eq13.is meant)))
+
+pub text-next-returns-then-text-eq13 {𝓁} : text-next-returns-then-text-eq13-goal {𝓁}
+text-next-returns-then-text-eq13 known rest found =
+    let text = known.args.text.now in
+    let after = known.index-after.result.now in
+    let whole : text ≡ 13 ∷ after =
+      split text known.element-text.value known.element-text.is
+      ∙ λ i. known.if-text-eq13.is i ∷ (sym known.index-after.ensures.value) i in
+    elim known.match-behind.branch [
+      | inl way ↦
+          let same : way.in-Some.field-0 ≡ rest = some-injective _ _ (sym way.value-is ∙ found) in
+          let both : text ≡ 13 ∷ 10 ∷ rest.now =
+            whole
+            ∙ ap (λ it. 13 ∷ it)
+                (known.behind.ensures.found way.in-Some.field-0 way.in-Some.is ∙ ap (λ it. 10 ∷ it.now) same) in
+          (shorter text rest.now [ 10 ] 13 both, ([ 10 ], known.push.ensures.value,
+            λ later meant. subst (λ text. Means text (10 ∷ later)) (sym both) (line_end rest.now later meant)))
+      | inr way ↦
+          let same : known.index-after.result ≡ rest = some-injective _ _ (sym way.value-is ∙ found) in
+          let alone : text ≡ 13 ∷ rest.now = whole ∙ ap (λ it. 13 ∷ it.now) same in
+          let no_feed : (left : List ℕ) → rest.now ≢ [ 10 ] ++ left =
+            λ left is_feed. known.behind.ensures.none way.in-None.is left (ap (λ it. it.now) same ∙ is_feed) in
+          (shorter text rest.now [] 13 alone, ([ 10 ], known.push.ensures.value,
+            λ later meant.
+              subst (λ text. Means text (10 ∷ later)) (sym alone) (lone_return rest.now later no_feed meant)))
+    ]
+
+pub text-next-returns {𝓁} : text-next-returns-goal {𝓁}
+text-next-returns known rest found =
+    let text = known.args.text.now in
+    let name = known.in_ok-name.field-0.0.now in
+    let code = known.in_ok-character.field-0 in
+    let same : known.in_ok-name.field-0.1 ≡ rest = some-injective _ _ found in
+    let (cut, no_end) = known.split_at-name.ensures.value known.in_ok-name.field-0 known.in_ok-name.is in
+    let whole : text ≡ 38 ∷ (name ++ [ 59 ] ++ rest.now) =
+      split text known.element-text.value known.element-text.is
+      ∙ (λ i. known.if-text-ne38.is i ∷ (sym known.index-after.ensures.value) i)
+      ∙ ap (λ it. 38 ∷ it) (cut ∙ ap (λ it. name ++ [ 59 ] ++ it.now) same) in
+    let (is_code, scalar) = (known.from_u32-character.ensures.value code).0 known.in_ok-character.is in
+    let named : Names name code =
+      subst (Names name) (sym is_code) (known.entity.ensures.value known.in_ok-entity.field-0 known.in_ok-entity.is) in
+    let grown : known.args.meant.new ≡ known.args.meant.old ++ encode code =
+      grind (with_lists, known.extend_from_slice.ensures.value, known.as_bytes.ensures.same, known.encode_utf8.ensures.value) in
+    (shorter text rest.now (name ++ [ 59 ]) 38 whole, (encode code, grown,
+      λ later meant.
+        subst (λ text. Means text (encode code ++ later)) (sym whole)
+          (entity name rest.now later code no_end named (subst IsScalar (sym is_code) scalar) meant)))
+
+pub text-number-loop-symbol-preserved {𝓁} : text-number-loop-symbol-preserved-goal {𝓁}
+text-number-loop-symbol-preserved known =
+    let base = known.args.base in
+    let before = known.loop-symbol.value in
+    let one = known.in_ok-digit.field-0 in
+    let symbol = known.in-Some.field-0.now in
+    let left = known.borrow-next.new in
+    let (small, is_digit) = known.digit.ensures.value one known.in_ok-digit.is in
+    let front : known.loop-symbol.symbol-iterator ≡ symbol ∷ left = grind with_lists in
+    (known.if-value-gt1114111.is,
+      λ value read.
+        known.loop-symbol.invariant.1 value
+          (subst (λ digits. IsReadOn base before digits value) (sym front)
+            (digit before symbol one value left is_digit small
+              (subst (λ start. IsReadOn base start left value) known.value.is read))))
+
+pub text-number-returns {𝓁} : text-number-returns-goal {𝓁}
+text-number-returns known value found =
+    let none : known.loop-symbol.symbol-iterator ≡ [] = grind with_lists in
+    let same : known.loop-symbol.value ≡ value = some-injective _ _ found in
+    ((λ empty. absurd (grind only (empty, known.is_empty.ensures.value, known.if-is_empty.is))),
+      known.loop-symbol.invariant.1 value
+        (subst (λ digits. IsReadOn known.args.base known.loop-symbol.value digits value) (sym none)
+          (subst (λ start. IsReadOn known.args.base start [] value) (sym same) (done value))))
