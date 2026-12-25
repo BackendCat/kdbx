@@ -30,7 +30,9 @@ pub fn in_words(error: Error) -> String {
                 Feature::Stream => "its protected values are encrypted with another cipher than ChaCha20",
                 Feature::MixedText => "its document has CDATA, or a text beside elements or comments, which KeePass does not write",
                 Feature::Entity => "its document has an entity in an attribute or in an encrypted value, which KeePass does not write",
-                Feature::Encoding => "its document says that it is in another encoding than UTF-8. (US-ASCII can be read, but not changed.)",
+                Feature::Encoding => {
+                    return "the file's document says that it is not in UTF-8. Only US-ASCII is read beside that, and not changed".to_string();
+                }
                 Feature::Namespace => {
                     return "the place has names of an XML namespace, which KeePass does not write, so it is not changed".to_string();
                 }

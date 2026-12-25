@@ -8,7 +8,7 @@ Reads and writes the password files of [KeePass](https://keepass.info), KeePassX
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 > [!WARNING]
-> Nobody has audited this, and Rattle is a research preview. Keep copies of your files, and read [what is not proved](#what-is-not-proved).
+> Nobody has audited this, and Rattle is a research preview. Keep copies of your files. Read [what is not proved](#what-is-not-proved).
 
 Not made or endorsed by the authors of KeePass or KeePassXC.
 
@@ -42,7 +42,7 @@ ENTRY is a title or path as `list` prints it. `--help` has the rest, such as key
 
 Passwords come from the input, never from arguments: first that of the file, then a new one. [kdbx.sh](programs/kdbx_cli/kdbx.sh) hides what is typed. Protected values and each `Password` are hidden.
 
-**A save** writes the new file beside the old one, waits for the disk, reads it back, opens it and compares. Only then the two change names in one step, and the old file becomes `FILE.bak`. So the name always stands for a whole file, and if another program saved in between, the names change back. Where a file system has no such step, close other programs first. A save is refused while KeePassXC's lock file is there, if `FILE.bak` is your key file, a link or no KeePass file, or if FILE has a second hard link. A killed program can leave an encrypted `.FILE.saving-...` behind. An old password stays in the entry's history and in `FILE.bak`.
+**A save** writes the new file beside the old one, waits for the disk, reads it back, opens it and compares. Only then the two change names in one step, and the old file becomes `FILE.bak`. So the name always stands for a whole file, and if another program saved in between, the names change back. Where a file system has no such step, close other programs first. A save is refused while KeePassXC's lock file is there, if `FILE.bak` is your key file, a link or no KeePass file, or if FILE has a second hard link. A killed program can leave `.FILE.saving-...` or `.FILE.bak-...`, both encrypted. An old password stays in the entry's history and in `FILE.bak`.
 
 ## The library
 
