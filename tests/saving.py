@@ -136,6 +136,10 @@ def generating():
     check("each is another", len(set(drawn)), 3)
     check("all 64 characters come", (len(set("".join(drawn))), {len(it) for it in drawn}), (64, {1024}))
     check("the usual length", len(program("generate", typed=b"")[1]), 21)
+    # By chance this fails once in more than ten million runs: 6 standard deviations around the mean of 1,600.
+    many = "".join(program("generate", "--length", "1024", typed=b"")[1].strip() for _ in range(100))
+    counts = [many.count(it) for it in set(many)]
+    check("each as often as the others", (len(counts), min(counts) > 1360, max(counts) < 1840), (64, True, True))
     for wrong in [["generate", FILE], ["generate", "--length", "0"], ["generate", "--reveal"], ["edit", FILE, "x"],
                   ["edit", "--password", "--generate", FILE, "x"], ["add", "--password", FILE, "x"], ["add", FILE],
                   ["remove", "--title", "x", FILE, "x"], ["add", "--length", "3", FILE, "x"], ["list", "--generate", FILE]]:

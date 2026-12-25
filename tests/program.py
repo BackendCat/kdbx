@@ -101,6 +101,26 @@ def printed_paths():
           "more than one entry is meant. Take one with `--number N`:\n3  x/y\n4  x/y")
 
 
+def looking():
+    """It opens nothing for writing, so it works where nobody can write, and leaves everything as it was."""
+    folder = WORK / "only to read"
+    folder.mkdir()
+    file = folder / "vault.kdbx"
+    save(one(title("alpha")))
+    file.write_bytes(FILE.read_bytes())
+    file.chmod(0o400)
+    folder.chmod(0o500)
+    before = file.read_bytes(), file.stat().st_mtime_ns, folder.stat().st_mtime_ns
+    for arguments in (["list", file], ["find", file, "alp"], ["show", "--reveal", file, "alpha"]):
+        calls = []
+        status = tracing.trace([PROGRAM, *arguments], b"pass\n", WORK, lambda _, call, about: calls.append((call, about)))
+        written = {call for call, about in calls if call in ("rename", "renameat", "renameat2", "unlink", "unlinkat", "fchmod", "fsync")
+                   or call == "write" and about not in (1, 2)}
+        check(f"{arguments[0]} only looks", (status, written), (DONE, set()))
+    check("the file is as it was", (file.read_bytes(), file.stat().st_mtime_ns, folder.stat().st_mtime_ns), before)
+    folder.chmod(0o700)
+
+
 def finding():
     stream = Stream(b"i" * 64)
     save(entries(title("Почта") + string("Password", stream.protect(b"needle"), PROTECTED) + string("Own needle", "x"),
@@ -354,6 +374,7 @@ def new_password_in_a_terminal():
 
 names()
 printed_paths()
+looking()
 finding()
 values()
 what_is_hidden()
