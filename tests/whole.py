@@ -98,7 +98,7 @@ def every_kind():
 
 
 def after_an_error():
-    """A save that failed when its file was already written, and the next one, share nothing that has to be random."""
+    """A save that failed after its file was written, and the next one, share nothing that has to be random."""
     old = seal(content(complete(Stream(b"i" * 64)), [b"attached"]))
     fresh_folder(old)
     failed = WORK / "failed.kdbx"
@@ -112,7 +112,8 @@ def after_an_error():
 
     edit = [PROGRAM, "edit", "--title", "B", FILE, "Bank"]
     status = tracing.trace(edit, b"pass\n", WORK, keep_and_disturb)
-    check("the first save fails", (status, FILE.read_bytes() == old + b"x"), (2, True))
+    (disturbed,) = FOLDER.glob("*.bak")
+    check("the first save fails", (status, disturbed.read_bytes() == old + b"x"), (4, True))
     FILE.write_bytes(old)
     seen = [{drawn} for drawn in draws(FILE)]
     is_fresh("the save that failed", failed, seen)
