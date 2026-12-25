@@ -1,0 +1,161 @@
+-- The recursive definitions one step at a time, and lists that a loop fills from the front.
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.chacha20.specs use
+    block, blocks_in, bytes_of, combined, double_round, double_rounds, first_state, xor
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_drop, written_next
+from Rattle.core.specs.Numbers.Bits use little_endian
+from native.List use
+    drop, drop-drop, drop-set_of_lt, drop_of_length-le, elements, get_elem?, get_elem?-eq-get_or, get_or,
+    length, length-drop, lengths, set, take, take_of_length-le
+from std.List use List, [], zip_with, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub double_rounds-zero : (state : List ℕ) → double_rounds state 0 ≡ state
+unfolding double_rounds
+double_rounds-zero state = refl
+
+pub double_rounds-next : (state : List ℕ) (count : ℕ)
+    → double_rounds state (count + 1) ≡ double_round (double_rounds state count)
+unfolding double_rounds
+double_rounds-next state count = let next : count + 1 ≡ suc count = omega in ap (double_rounds state) next
+
+pub bytes_of-nil : bytes_of [] ≡ []
+unfolding bytes_of
+bytes_of-nil = refl
+
+pub bytes_of-cons :
+    (word : ℕ) (rest : List ℕ) → bytes_of (word ∷ rest) ≡ little_endian 4 word ++ bytes_of rest
+unfolding bytes_of
+bytes_of-cons word rest = refl
+
+pub length-bytes_of : (words : List ℕ) → length (bytes_of words) ≡ 4 * length words
+unfolding bytes_of
+length-bytes_of [] = refl
+length-bytes_of (word ∷ rest) = grind (lengths, length-bytes_of rest)
+
+pub combined-done : (key nonce text : List ℕ) (number : ℕ)
+    → length text ≡ 0
+    → combined key nonce text number (blocks_in text) ≡ []
+unfolding combined
+combined-done key nonce text number none =
+    let no_blocks : blocks_in text ≡ 0 = omega in ap (combined key nonce text number) no_blocks
+
+pub combined-next : (key nonce text : List ℕ) (number : ℕ)
+    → 0 < length text
+    → combined key nonce text number (blocks_in text)
+      ≡ xor (take 64 text) (bytes_of (block key number nonce))
+        ++ combined key nonce (drop 64 text) ((number + 1) % 2 ^ 32) (blocks_in (drop 64 text))
+unfolding combined
+combined-next key nonce text number some_left =
+    let one_less : blocks_in text ≡ suc (blocks_in (drop 64 text)) = grind lengths in
+    ap (combined key nonce text number) one_less
+
+pub block-is : (key : List ℕ) (number : ℕ) (nonce : List ℕ)
+    → block key number nonce
+      ≡ zip_with (λ mixed word. (mixed + word) % 2 ^ 32) (double_rounds (first_state key number nonce) 10)
+          (first_state key number nonce)
+unfolding block
+block-is key number nonce = refl
+
+at_place : (items : List ℕ) (i item : ℕ) → get_elem? items i ≡ some item → get_or items i 0 ≡ item
+at_place items i item is_item = grind (get_elem?-eq-get_or, elements)
+
+pub zip-next : (f : ℕ → ℕ → ℕ) (left right : List ℕ) (i : ℕ)
+    → i < length left
+    → i < length right
+    → zip_with f (take (i + 1) left) (take (i + 1) right)
+      ≡ zip_with f (take i left) (take i right) ++ [ f (get_or left i 0) (get_or right i 0) ]
+unfolding zip_with
+zip-next f [] right i in_left in_right = absurd omega
+zip-next f (x ∷ left) [] i in_left in_right = absurd omega
+zip-next f (x ∷ left) (y ∷ right) zero in_left in_right = refl
+zip-next f (x ∷ left) (y ∷ right) (suc i) in_left in_right =
+    let next : suc i + 1 ≡ suc (i + 1) = omega in
+    ap (λ n. zip_with f (take n (x ∷ left)) (take n (y ∷ right))) next
+    ∙ ap (λ rest. f x y ∷ rest) (zip-next f left right i omega omega)
+
+-- One more byte behind those that are done.
+pub zip-grown : (left right : List ℕ) (i x y : ℕ)
+    → get_elem? left i ≡ some x
+    → get_elem? right i ≡ some y
+    → xor (take i left) (take i right) ++ [ bit_xor x y ] ≡ xor (take (i + 1) left) (take (i + 1) right)
+zip-grown left right i x y is_x is_y =
+    let in_left : i < length left = grind elements in
+    let in_right : i < length right = grind elements in
+    rw (sym (at_place left i x is_x), sym (at_place right i y is_y))
+      (sym (zip-next bit_xor left right i in_left in_right))
+
+zip-fill : (f : ℕ → ℕ → ℕ) (left right filled : List ℕ) (i x y : ℕ)
+    → get_elem? left i ≡ some x
+    → get_elem? right i ≡ some y
+    → i < length filled
+    → take i filled ≡ zip_with f (take i left) (take i right)
+    → take (i + 1) (set filled i (f x y)) ≡ zip_with f (take (i + 1) left) (take (i + 1) right)
+zip-fill f left right filled i x y is_x is_y within so_far =
+    let in_left : i < length left = grind elements in
+    let in_right : i < length right = grind elements in
+    let same_x : get_or left i 0 ≡ x = at_place left i x is_x in
+    let same_y : get_or right i 0 ≡ y = at_place right i y is_y in
+    let grown : take (i + 1) (set filled i (f x y)) ≡ take i filled ++ [ f x y ] =
+      written_next filled i (f x y) within in
+    grown
+    ∙ ap (λ front. front ++ [ f x y ]) so_far
+    ∙ rw (sym same_x, sym same_y) (sym (zip-next f left right i in_left in_right))
+
+-- The same for a list that is changed in place: behind `i` it is still as at the start.
+pub zip-update : (f : ℕ → ℕ → ℕ) (start other items : List ℕ) (i x y : ℕ)
+    → get_elem? items i ≡ some x
+    → get_elem? other i ≡ some y
+    → (take i items ≡ zip_with f (take i start) (take i other)) × (drop i items ≡ drop i start)
+    → (take (i + 1) (set items i (f x y)) ≡ zip_with f (take (i + 1) start) (take (i + 1) other))
+      × (drop (i + 1) (set items i (f x y)) ≡ drop (i + 1) start)
+zip-update f start other items i x y is_x is_y (so_far, untouched) =
+    let within : i < length items = grind elements in
+    let is_start : get_elem? start i ≡ some x =
+      sym (at_drop start i)
+      ∙ ap (λ rest. get_elem? rest 0) (sym untouched)
+      ∙ at_drop items i
+      ∙ is_x in
+    let behind : drop (i + 1) items ≡ drop (i + 1) start =
+      sym (drop-drop 1 i items) ∙ ap (drop 1) untouched ∙ drop-drop 1 i start in
+    (zip-fill f start other items i x y is_start is_y within so_far,
+      drop-set_of_lt (i + 1) items i (f x y) omega ∙ behind)
+
+xor-cut : (text mask : List ℕ) (n : ℕ) → n ≡ length text → xor text (take n mask) ≡ xor text mask
+unfolding zip_with
+xor-cut [] mask n all = refl
+xor-cut (t ∷ text) mask zero all = absurd omega
+xor-cut (t ∷ text) [] (suc n) all = refl
+xor-cut (t ∷ text) (m ∷ mask) (suc n) all = ap (λ rest. bit_xor t m ∷ rest) (xor-cut text mask n omega)
+
+-- A mask counts only as far as the text goes.
+pub xor-all : (text mask : List ℕ) (n : ℕ)
+    → n ≤ 64
+    → (n ≡ length text) ⊎ ((n ≡ 64) × (64 ≤ length text))
+    → length mask ≡ 64
+    → xor (take n text) (take n mask) ≡ xor (take 64 text) mask
+xor-all text mask n small (inl all) full =
+    ap (λ it. xor it (take n mask)) (take_of_length-le text {i = n} omega ∙ sym (take_of_length-le text {i = 64} omega))
+    ∙ xor-cut (take 64 text) mask n (all ∙ ap length (sym (take_of_length-le text {i = 64} omega)))
+xor-all text mask n small (inr (whole, longer)) full =
+    rw (whole, take_of_length-le mask {i = 64} omega) refl
+
+-- The sum of the mixed words and those at the start, when all sixteen are done.
+pub finished : (start state : List ℕ) (i : ℕ)
+    → i ≡ 16
+    → length start ≡ 16
+    → length state ≡ 16
+    → (take i state ≡ zip_with (λ mixed word. (mixed + word) % 2 ^ 32) (take i (double_rounds start 10)) (take i start))
+      × (drop i state ≡ drop i (double_rounds start 10))
+    → state ≡ zip_with (λ mixed word. (mixed + word) % 2 ^ 32) (double_rounds start 10) start
+finished start state i all start_long state_long (so_far, untouched) =
+    let mixed = double_rounds start 10 in
+    let left : length mixed - i ≡ length state - i =
+      sym (length-drop i mixed) ∙ ap length (sym untouched) ∙ length-drop i state in
+    sym (take_of_length-le state {i = i} omega)
+    ∙ so_far
+    ∙ λ at. zip_with (λ mixed word. (mixed + word) % 2 ^ 32) (take_of_length-le mixed {i = i} omega at)
+        (take_of_length-le start {i = i} omega at)

@@ -1,0 +1,108 @@
+//! ChaCha20, RFC 8439, sections 2.1 to 2.4, with the first block numbered 0.
+//!
+//! Ported from the `chacha20` crate of RustCrypto, version 0.10.2, commit 1e55920c40f6a87dc290739f9c0cb8b386618e56, file
+//! `src/backends/soft.rs`, licensed MIT or Apache-2.0.
+//!
+//! What differs, and why: twenty rounds only, and one call for a whole text, so there is no state between calls.
+
+#![targets("x86_64-linux")]
+#![total]
+
+/// Encrypts, and decrypts what it encrypted. A second text under the same key and nonce would give both away.
+///
+/// The numbers of the blocks start over after 2^32 of them, so no text may be longer than 256 GiB.
+pub fn chacha20(key: &[u8; 32], nonce: &[u8; 12], text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.chacha20 key.now nonce.now text.now }
+{
+    let mut combined = Vec::with_capacity(text.len());
+    let mut rest = text;
+    let mut number = 0_u32;
+    while !rest.is_empty() {
+        let mask = bytes_of(&block(key, number, nonce));
+        let count = if rest.len() < 64 { rest.len() } else { 64 };
+        for i in 0..count {
+            combined.push(rest[i] ^ mask[i]);
+        }
+        rest = &rest[count..];
+        number = number.wrapping_add(1);
+    }
+    combined
+}
+
+fn block(key: &[u8; 32], number: u32, nonce: &[u8; 12]) -> [u32; 16]
+    ensures { result ≡ specs.block key.now number nonce.now }
+{
+    // "expand 32-byte k"
+    let start = [
+        0x61707865, 0x3320646e, 0x79622d32, 0x6b206574,
+        word(key, 0), word(key, 1), word(key, 2), word(key, 3),
+        word(key, 4), word(key, 5), word(key, 6), word(key, 7),
+        number, word(nonce, 0), word(nonce, 1), word(nonce, 2),
+    ];
+
+    let mut state = start;
+    for _ in 0..10_usize {
+        state = double_round(&state);
+    }
+
+    for i in 0..16 {
+        state[i] = state[i].wrapping_add(start[i]);
+    }
+    state
+}
+
+fn double_round(state: &[u32; 16]) -> [u32; 16]
+    ensures { result ≡ specs.double_round state.now }
+{
+    let mut mixed = *state;
+
+    quarter_round(0, 4, 8, 12, &mut mixed);
+    quarter_round(1, 5, 9, 13, &mut mixed);
+    quarter_round(2, 6, 10, 14, &mut mixed);
+    quarter_round(3, 7, 11, 15, &mut mixed);
+
+    quarter_round(0, 5, 10, 15, &mut mixed);
+    quarter_round(1, 6, 11, 12, &mut mixed);
+    quarter_round(2, 7, 8, 13, &mut mixed);
+    quarter_round(3, 4, 9, 14, &mut mixed);
+
+    mixed
+}
+
+#[inline]
+fn quarter_round(a: usize, b: usize, c: usize, d: usize, state: &mut [u32; 16])
+    requires { (a < 16) × (b < 16) × (c < 16) × (d < 16) }
+    ensures { state.new ≡ specs.quarter_round a b c d state.old }
+{
+    state[a] = state[a].wrapping_add(state[b]);
+    state[d] = (state[d] ^ state[a]).rotate_left(16);
+
+    state[c] = state[c].wrapping_add(state[d]);
+    state[b] = (state[b] ^ state[c]).rotate_left(12);
+
+    state[a] = state[a].wrapping_add(state[b]);
+    state[d] = (state[d] ^ state[a]).rotate_left(8);
+
+    state[c] = state[c].wrapping_add(state[d]);
+    state[b] = (state[b] ^ state[c]).rotate_left(7);
+}
+
+fn word(bytes: &[u8], i: usize) -> u32
+    requires { 4 * i + 4 ≤ length bytes.now }
+    ensures { result ≡ specs.word bytes.now i }
+{
+    let mut four = [0; 4];
+    four.copy_from_slice(&bytes[4 * i..4 * i + 4]);
+    u32::from_le_bytes(four)
+}
+
+fn bytes_of(words: &[u32; 16]) -> Vec<u8>
+    ensures length { length result ≡ 64 }
+    ensures value { result ≡ specs.bytes_of words.now }
+{
+    let mut bytes = Vec::with_capacity(64);
+    for word in words {
+        bytes.extend_from_slice(&word.to_le_bytes());
+    }
+    bytes
+}

@@ -1,0 +1,33 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.chacha20.crate.given use block-given, bytes_of-given, chacha20-given
+from Rattle.chacha20.specs use blocks_in, bytes_of as written, combined, double_rounds, xor
+from native.List use drop, length, take
+from std.List use zip_with, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub chacha20 {𝓁} : chacha20-given {𝓁, _}
+chacha20 = record {
+  loop-rest = λ now.
+      now.combined ++ combined now.key.now now.nonce.now now.rest.now now.number (blocks_in now.rest.now)
+        ≡ combined now.key.now now.nonce.now now.text.now 0 (blocks_in now.text.now);
+  loop-rest-measure = λ now. length now.rest;
+  loop-i = λ now.
+      now.combined ≡ now.combined-initial ++ xor (take now.i now.rest.now) (take now.i now.mask);
+}
+
+abbrev pub block {𝓁} : block-given {𝓁, _}
+block = record {
+  loop-state = λ now. now.state ≡ double_rounds now.start now.for-counter;
+  loop-i = λ now.
+      let rounds = double_rounds now.start 10 in
+      (take now.i now.state
+        ≡ zip_with (λ mixed word. (mixed + word) % 2 ^ 32) (take now.i rounds) (take now.i now.start))
+      × (drop now.i now.state ≡ drop now.i rounds);
+}
+
+abbrev pub bytes_of {𝓁} : bytes_of-given {𝓁, _}
+bytes_of = record {
+  loop-word = λ now. now.bytes ++ written now.word-iterator ≡ written now.words.now;
+}

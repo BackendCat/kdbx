@@ -1,0 +1,79 @@
+-- ChaCha20 as RFC 8439 states it, sections 2.1 to 2.4. A reader has to trust this file.
+--
+-- A state is a list of sixteen words below 2^32, and a text is a list of bytes.
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
+from native.List use drop, get_or, length, set, take
+from std.List use List, [], zip_with, ◌++◌, ◌∷◌
+
+-- What each function may do besides computing: also to be read and trusted.
+pub mod Allows
+-- Theorems about the definitions below. AnTT checks them, so a reader can skip their proofs.
+pub mod Lemmas
+
+-- ---- Section 2.1
+
+abbrev pub rotl : (n x : ℕ) → ℕ
+rotl n x = (x * 2 ^ n + x / 2 ^ (32 - n)) % 2 ^ 32
+
+abbrev pub at : List ℕ → ℕ → ℕ
+at words i = get_or words i 0
+
+-- `to += by`, and then `turned = (turned ^ to) <<< n`
+abbrev pub step : (to by turned n : ℕ) (state : List ℕ) → List ℕ
+step to by turned n state =
+    let added = set state to ((at state to + at state by) % 2 ^ 32) in
+    set added turned (rotl n (bit_xor (at added turned) (at added to)))
+
+abbrev pub quarter_round : (a b c d : ℕ) (state : List ℕ) → List ℕ
+quarter_round a b c d state = step c d b 7 (step a b d 8 (step c d b 12 (step a b d 16 state)))
+
+-- ---- Section 2.3: the columns, and then the diagonals
+
+unfoldable pub double_round : (state : List ℕ) → List ℕ
+double_round state =
+    let columns = quarter_round 3 7 11 15 (quarter_round 2 6 10 14 (quarter_round 1 5 9 13 (quarter_round 0 4 8 12 state))) in
+    quarter_round 3 4 9 14 (quarter_round 2 7 8 13 (quarter_round 1 6 11 12 (quarter_round 0 5 10 15 columns)))
+
+unfoldable pub double_rounds : (state : List ℕ) (count : ℕ) → List ℕ
+double_rounds state zero = state
+double_rounds state (suc count) = double_round (double_rounds state count)
+
+abbrev pub word : (bytes : List ℕ) (i : ℕ) → ℕ
+word bytes i = of_little_endian (take 4 (drop (4 * i) bytes))
+
+abbrev pub first_state : (key : List ℕ) (number : ℕ) (nonce : List ℕ) → List ℕ
+first_state key number nonce = [
+  0x61707865, 0x3320646e, 0x79622d32, 0x6b206574,
+  word key 0, word key 1, word key 2, word key 3,
+  word key 4, word key 5, word key 6, word key 7,
+  number, word nonce 0, word nonce 1, word nonce 2
+]
+
+unfoldable pub block : (key : List ℕ) (number : ℕ) (nonce : List ℕ) → List ℕ
+block key number nonce =
+    let start = first_state key number nonce in
+    zip_with (λ mixed word. (mixed + word) % 2 ^ 32) (double_rounds start 10) start
+
+unfoldable pub bytes_of : (words : List ℕ) → List ℕ
+bytes_of [] = []
+bytes_of (word ∷ rest) = little_endian 4 word ++ bytes_of rest
+
+-- ---- Section 2.4
+
+abbrev pub xor : (left right : List ℕ) → List ℕ
+xor = zip_with bit_xor
+
+-- `count` blocks, the first of them numbered `number`. The last one may be short.
+unfoldable pub combined : (key nonce text : List ℕ) (number count : ℕ) → List ℕ
+combined key nonce text number zero = []
+combined key nonce text number (suc more) =
+    xor (take 64 text) (bytes_of (block key number nonce))
+      ++ combined key nonce (drop 64 text) ((number + 1) % 2 ^ 32) more
+
+abbrev pub blocks_in : (text : List ℕ) → ℕ
+blocks_in text = (length text + 63) / 64
+
+abbrev pub chacha20 : (key nonce text : List ℕ) → List ℕ
+chacha20 key nonce text = combined key nonce text 0 (blocks_in text)
