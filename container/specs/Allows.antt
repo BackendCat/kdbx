@@ -3,6 +3,7 @@
 
 from Prim.Native.String use String
 from RattleDescriptions.Mode use Allowance, allocations, no_more, unrestricted
+from RattleGenerated.Prelude.Allowed use calls_named
 from std.List use List, [], ◌∷◌
 
 abbrev pub allowances {𝓁} : List (String × Allowance {𝓁})
@@ -35,6 +36,16 @@ allowances = [
   ("keys::transformed", allocations),
   ("blocks::read_blocks", allocations),
   ("blocks::block_code", allocations),
+  ("fields::write_fields", allocations),
+  ("fields::write_sized", allocations),
+  ("header::write_header", allocations),
+  ("dictionary::with_salt", allocations),
+  ("blocks::write_blocks", allocations),
+  ("sealing::renewed", allocations),
+  ("sealing::encrypted", allocations),
+  ("sealing::packed", unrestricted),
+  ("sealing::seal_container", unrestricted),
+  ("fresh::impl-Fresh::draw", calls_named [ "getrandom" ]),
   ("Opened::impl-Drop", allocations),
   ("header::Header::impl-Drop", allocations),
   ("open_container", unrestricted),

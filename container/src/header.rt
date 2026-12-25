@@ -1,7 +1,7 @@
 //! The start of the file, which everybody can read.
 
 use super::errors::{Error, Place};
-use super::fields::{Field, read_fields};
+use super::fields::{Field, read_fields, write_fields};
 
 const KEEPASS: [u8; 8] = *b"\x03\xd9\xa2\x9a\x67\xfb\x4b\xb5";
 const KEEPASS_1: [u8; 8] = *b"\x03\xd9\xa2\x9a\x65\xfb\x4b\xb5";
@@ -41,4 +41,15 @@ pub fn read_header(file: &[u8]) -> Result<(Header<'_>, &[u8], &[u8]), Error>
     let (fields, after) = read_fields(after).ok_or(damaged)?;
     let (head, _) = file.split_at(file.len() - after.len());
     Ok((Header { minor, fields }, head, after))
+}
+
+pub fn write_header(minor: u16, fields: &[Field<'_>]) -> Vec<u8>
+    ensures { result ≡ specs.written_header (record { minor = minor; fields = fields.now }) }
+{
+    let mut head = Vec::new();
+    head.extend_from_slice(&KEEPASS);
+    head.extend_from_slice(&minor.to_le_bytes());
+    head.extend_from_slice(&[4, 0]);
+    write_fields(fields, &mut head);
+    head
 }

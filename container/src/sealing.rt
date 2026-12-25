@@ -1,0 +1,83 @@
+//! Writes a file: a content under the header of the file that it came from, with new random values.
+
+ghost { from std.List use map };
+
+use super::blocks::write_blocks;
+use super::dictionary::with_salt;
+use super::errors::{Error, Excess, Place};
+use super::fields::{Field, is_ended, only};
+use super::fresh::Fresh;
+use super::header::{Header, write_header};
+use super::keys::{Secret, code, composite, keys, transformed};
+use super::settings::{Cipher, Limits, settings};
+use aes::aes256_cbc_encrypt;
+use chacha20::chacha20;
+use sha256::sha256;
+
+/// The file with this content. Everything in its header is as in `header`, but for the seed, the initialization vector and
+/// the salt, which are those of `fresh`. So the key costs what it did.
+pub fn seal_container(
+    header: &Header, content: &[u8], secret: &Secret, limits: &Limits, fresh: &Fresh,
+) -> Result<Vec<u8>, Error>
+    ensures {
+        (file : _) → result ≡ Ok file
+            → (renewed : _) × specs.IsRenewed fresh.now header.now renewed
+                × specs.Holds file secret.now limits.now renewed content.now
+    }
+{
+    if content.len() > limits.content {
+        return Err(Error::TooCostly(Excess::Content));
+    }
+    let dictionary = with_salt(only(&header.fields, 11, Place::Header)?, &fresh.salt)?;
+    let fields = renewed(&header.fields, fresh, &dictionary)?;
+    if header.minor > 1 || !is_ended(&fields) {
+        return Err(Error::Damaged(Place::Header));
+    }
+
+    let settings = settings(&fields, limits)?;
+    let transformed = transformed(&settings.derivation, &composite(secret)?);
+    let keys = keys(settings.seed, &transformed);
+    let text = encrypted(settings.cipher, &keys.cipher, &packed(settings.is_packed, content));
+
+    let mut file = write_header(header.minor, &fields);
+    let hash = sha256(&file);
+    let head_code = code(&keys.codes, u64::MAX, &file);
+    file.extend_from_slice(&hash);
+    file.extend_from_slice(&head_code);
+    file.extend_from_slice(&write_blocks(&text, &keys.codes));
+    Ok(file)
+}
+
+/// The fields with the new values in their places.
+fn renewed<'a>(fields: &[Field<'a>], fresh: &'a Fresh, dictionary: &'a [u8]) -> Result<Vec<Field<'a>>, Error>
+    ensures {
+        (it : _) → result ≡ Ok it → it ≡ map (specs.renewed fresh.now dictionary.now) fields.now
+    }
+{
+    let mut renewed = Vec::with_capacity(fields.len());
+    for &field in fields {
+        let value: &'a [u8] = match field.id {
+            4 => fresh.seed.as_slice(),
+            7 => fresh.iv.get(..field.value.len()).ok_or(Error::Damaged(Place::Header))?,
+            11 => dictionary,
+            _ => field.value,
+        };
+        renewed.push(Field { id: field.id, value });
+    }
+    Ok(renewed)
+}
+
+fn packed(is_packed: bool, content: &[u8]) -> Vec<u8>
+    ensures { specs.IsPacked is_packed result content.now }
+{
+    if is_packed { gzip::pack(content) } else { content.to_vec() }
+}
+
+fn encrypted(cipher: Cipher, key: &[u8; 32], plain: &[u8]) -> Vec<u8>
+    ensures { specs.IsCiphertext cipher key.now plain.now result }
+{
+    match cipher {
+        Cipher::Aes256(iv) => aes256_cbc_encrypt(key, iv, plain),
+        Cipher::ChaCha20(nonce) => chacha20(key, nonce, plain),
+    }
+}

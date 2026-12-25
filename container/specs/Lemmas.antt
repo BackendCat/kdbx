@@ -1,3 +1,4 @@
 -- Lemmas about the definitions, by induction.
 pub mod Steps
 pub mod Search
+pub mod Equal

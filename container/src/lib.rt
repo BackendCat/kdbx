@@ -1,4 +1,4 @@
-//! Opens the outer layers of a KeePass file, KDBX 4.0 and 4.1: header, keys, blocks, cipher and packing.
+//! Opens and writes the outer layers of a KeePass file, KDBX 4.0 and 4.1: header, keys, blocks, cipher and packing.
 //!
 //! Written from the format's description, <https://keepass.info/help/kb/kdbx.html>. The order of the work is that of the
 //! `keepass` crate, commit 4abbda8b4c2610695b421f5101098000c1fd349f, file `src/format/kdbx4/parse.rs`, licensed MIT.
@@ -10,15 +10,19 @@ mod blocks;
 mod dictionary;
 mod errors;
 mod fields;
+mod fresh;
 mod header;
 mod key_file;
 mod keys;
+mod sealing;
 mod settings;
 
 pub use errors::{Error, Excess, Feature, Place};
 pub use fields::{Field, only, read_fields};
+pub use fresh::{Fresh, NoRandomness};
 pub use header::Header;
 pub use keys::Secret;
+pub use sealing::seal_container;
 pub use settings::Limits;
 
 use aes::aes256_cbc_decrypt;

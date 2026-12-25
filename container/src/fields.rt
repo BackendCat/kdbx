@@ -56,3 +56,33 @@ pub fn only<'a>(fields: &[Field<'a>], id: u8, place: Place) -> Result<&'a [u8], 
     }
     found.ok_or(Error::Damaged(place))
 }
+
+/// The fields one after another, as `read_fields` takes them.
+pub fn write_fields(fields: &[Field<'_>], text: &mut Vec<u8>)
+    ensures { text.new ≡ text.old ++ specs.written_fields fields.now }
+{
+    for &field in fields {
+        text.push(field.id);
+        write_sized(field.value, text);
+    }
+}
+
+pub fn write_sized(value: &[u8], text: &mut Vec<u8>)
+    ensures { text.new ≡ text.old ++ specs.sized value.now }
+{
+    text.extend_from_slice(&((value.len() % 0x100000000) as u32).to_le_bytes());
+    text.extend_from_slice(value);
+}
+
+/// Whether the last field, and no other, has the id 0.
+pub fn is_ended(fields: &[Field<'_>]) -> bool
+    ensures { result ≡ true → specs.IsEnded fields.now }
+{
+    let Some((last, others)) = fields.split_last() else { return false };
+    for field in others {
+        if field.id == 0 {
+            return false;
+        }
+    }
+    last.id == 0
+}

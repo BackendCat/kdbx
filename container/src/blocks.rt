@@ -1,7 +1,7 @@
 //! The blocks behind the header, each with its authentication code in front.
 
 use super::errors::{Error, Place};
-use super::fields::sized;
+use super::fields::{sized, write_sized};
 use super::keys::code;
 
 /// What the blocks hold, one after another. Each code is checked before the block's bytes are used.
@@ -35,4 +35,26 @@ fn block_code(codes: &[u8; 64], number: u64, block: &[u8]) -> [u8; 32]
     message.extend_from_slice(&((block.len() % 0x100000000) as u32).to_le_bytes());
     message.extend_from_slice(block);
     code(codes, number, &message)
+}
+
+/// How much a block holds, as KeePass writes them.
+const BLOCK_BYTES: usize = 1 << 20;
+
+/// The text cut into blocks, each behind its code, and the empty one that ends them.
+pub fn write_blocks(text: &[u8], codes: &[u8; 64]) -> Vec<u8>
+    ensures { specs.IsSealed codes.now 0 result text.now }
+{
+    let mut sealed = Vec::with_capacity(text.len());
+    let mut rest = text;
+    let mut number = 0_u64;
+    while !rest.is_empty() {
+        let (block, after) = rest.split_at(rest.len().min(BLOCK_BYTES));
+        sealed.extend_from_slice(&block_code(codes, number, block));
+        write_sized(block, &mut sealed);
+        rest = after;
+        number += 1;
+    }
+    sealed.extend_from_slice(&block_code(codes, number, &[]));
+    write_sized(&[], &mut sealed);
+    sealed
 }

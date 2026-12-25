@@ -3,6 +3,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod Vault ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.container.specs use values_of
+from Rattle.container.specs.Lemmas.Equal use equal_bytes, same-is
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.kdbx.crate.needs use
@@ -12,7 +13,7 @@ from Rattle.kdbx.crate.needs use
     vault-impl-Reader-start-returns-in-Other-goal, vault-impl-Reader-step-returns-goal, vault-pair-loop-rest-preserved-goal,
     vault-pair-returns-in-End-goal, vault-read_document-returns-goal, vault-reference-returns-goal,
     vault-set_name-returns-goal, vault-skip-loop-rest-preserved-goal, vault-text-returns-goal
-from Rattle.kdbx.crate.proofs.Changes use changed_name, changed_place, equal_bytes, first_apart, last_apart, not_this
+from Rattle.kdbx.crate.proofs.Changes use changed_name, changed_place, first_apart, last_apart, not_this
 from Rattle.kdbx.crate.invariants use held_leaf
 from Rattle.kdbx.specs use
     Each, Enters, HoldsNoText, IsAttachment, IsBinary, IsDecimal, IsEntryOf, IsField, IsOnly, Nodes, Selects, Shows,
@@ -20,7 +21,7 @@ from Rattle.kdbx.specs use
 from Rattle.kdbx.specs.Lemmas.Moves use
     IsQuiet, around_both, at_entry, at_group, at_inner, at_leaf, at_other, at_place, attachment_step, closes_end, closes_leaf,
     closes_start, elements-apart, field_step, fills-nothing, leaves-apart, leaves-first, length-change, moves_in, moves_on,
-    moves_out, name_step, same-is
+    moves_out, name_step
 from Rattle.kdbx.specs.Reading use Closes, Completes, Exists, IsSound, Moves, change, entered, grown, name_at, renamed
 from Rattle.kdbx.types use
     events-Event as Event, events-Leaf as Leaf, events-Value as Value, places-KEY as KEY, places-Kind as Kind,

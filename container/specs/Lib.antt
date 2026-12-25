@@ -7,7 +7,7 @@ from Rattle.argon2.specs use argon2
 from Rattle.argon2.types use Cost, Kind
 from Rattle.chacha20.specs use chacha20
 from Rattle.container.types use
-    dictionary-Item as Item, fields-Field as Field, header-Header as Header, key_file-BYTE_ORDER_MARK as BYTE_ORDER_MARK, key_file-START as START,
+    dictionary-Item as Item, fields-Field as Field, fresh-Fresh as Fresh, header-Header as Header, key_file-BYTE_ORDER_MARK as BYTE_ORDER_MARK, key_file-START as START,
    
     keys-Secret as Secret, settings-AES256 as AES256, settings-AES_KDF as AES_KDF, settings-ARGON2D as ARGON2D,
     settings-ARGON2ID as ARGON2ID, settings-CHACHA20 as CHACHA20, settings-Cipher as Cipher,
@@ -81,6 +81,11 @@ pub data Selects (name : List ℕ) : (items : List Item) (values : List (ℕ × 
       → item.name.now ≢ name
       → Selects name items values
       → Selects name (item ∷ items) values
+
+abbrev pub same : (a b : List ℕ) → Bool
+same [] [] = true
+same (a ∷ rest) (b ∷ others) = eqb a b && same rest others
+same _ _ = false
 
 abbrev pub held : {A B : Type 0} (meaning : A → B) → Option A → List B
 held _ none = []
@@ -160,6 +165,41 @@ IsPossibleCost cost = (1 ≤ cost.passes) × (1 ≤ cost.lanes) × (cost.lanes <
 abbrev pub IsPossible : Derivation → Type 0
 IsPossible (Derivation.Aes seed rounds) = Unit {0}
 IsPossible (Derivation.Argon2 kind salt memory cost) = (length salt.now < 2 ^ 32) × IsPossibleCost cost
+
+-- ---- What is new in a file that is written
+
+-- "S" is the salt of Argon2, and what AES encrypts with in the derivation that repeats it.
+abbrev pub salted : (salt : List ℕ) → Item → Item
+salted salt item = record { kind = item.kind; name = item.name; value = record { now = cond (same item.name.now [ 83 ]) salt item.value.now } }
+
+abbrev pub IsSalted : (salt before after : List ℕ) → Type 0
+IsSalted salt before after =
+    (minor : ℕ) × ((items : List Item)
+      × (before ≡ written_dictionary minor items)
+      × (after ≡ written_dictionary minor (map (salted salt) items)))
+
+-- 4 is the seed, 7 the initialization vector, and 11 the dictionary of the derivation.
+abbrev pub renewed : Fresh → (dictionary : List ℕ) → Field → Field
+renewed fresh dictionary field =
+    record {
+      id = field.id;
+      value = record {
+        now =
+          cond (eqb field.id 4) fresh.seed
+            (cond (eqb field.id 7) (take (length field.value.now) fresh.iv)
+              (cond (eqb field.id 11) dictionary field.value.now));
+      };
+    }
+
+-- All fields are there in their order, known or not, and all other values are as they were: the ciphers, the packing, what
+-- the key costs, and the public custom data.
+abbrev pub IsRenewed : Fresh → (old new : Header) → Type 0
+IsRenewed fresh old new =
+    (before after : List ℕ)
+    × (values_of 11 old.fields ≡ [ before ])
+    × IsSalted fresh.salt before after
+    × (new.minor ≡ old.minor)
+    × (new.fields ≡ map (renewed fresh after) old.fields)
 
 -- ---- Key files
 

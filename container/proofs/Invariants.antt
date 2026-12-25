@@ -2,14 +2,15 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
 from Rattle.container.crate.given use
-    blocks-read_blocks-given, dictionary-named-given, dictionary-read_dictionary-given, fields-only-given,
+    blocks-read_blocks-given, blocks-write_blocks-given, dictionary-named-given, dictionary-with_salt-given,
+    fields-is_ended-given, fields-write_fields-given, sealing-renewed-given, dictionary-read_dictionary-given, fields-only-given,
     fields-read_fields-given, key_file-contains-given, key_file-lowered-given,
     key_file-next-given, key_file-without_spaces-given, key_file-without_zeros-given
 from Rattle.container.specs use
-    IsSealed, NoneIsLast, Selects, contains, held, lowered, typed, values_of, without_blanks, without_spaces, without_zeros,
+    IsSealed, NoneIsLast, Selects, contains, held, lowered, renewed, salted, typed, values_of, without_blanks, without_spaces, without_zeros,
     written_fields, written_items
-from native.List use drop, length
-from std.List use List, ◌++◌, ◌∷◌
+from native.List use drop, length, take
+from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Path use ◌≡◌
 
 abbrev pub fields-read_fields {𝓁} : fields-read_fields-given {𝓁, _}
@@ -72,4 +73,38 @@ key_file-lowered = record {
 abbrev pub key_file-without_spaces {𝓁} : key_file-without_spaces-given {𝓁, _}
 key_file-without_spaces = record {
   loop-byte = λ now. now.kept ++ without_spaces now.byte-iterator ≡ without_spaces now.text.now;
+}
+
+abbrev pub fields-write_fields {𝓁} : fields-write_fields-given {𝓁, _}
+fields-write_fields = record {
+  loop-field = λ now. now.text.old ++ written_fields now.field-iterator ≡ now.text-initial.old ++ written_fields now.fields.now;
+}
+
+abbrev pub fields-is_ended {𝓁} : fields-is_ended-given {𝓁, _}
+fields-is_ended = record {
+  loop-field = λ now. NoneIsLast now.field-iterator → NoneIsLast now.others.now;
+}
+
+abbrev pub dictionary-with_salt {𝓁} : dictionary-with_salt-given {𝓁, _}
+dictionary-with_salt = record {
+  loop-item = λ now.
+      now.salted ++ written_items (map (salted now.salt.now) now.item-iterator)
+      ≡ now.salted-initial ++ written_items (map (salted now.salt.now) now.items);
+}
+
+abbrev pub sealing-renewed {𝓁} : sealing-renewed-given {𝓁, _}
+sealing-renewed = record {
+  loop-field = λ now.
+      now.renewed ++ map (renewed now.fresh.now now.dictionary.now) now.field-iterator
+      ≡ map (renewed now.fresh.now now.dictionary.now) now.fields.now;
+}
+
+abbrev pub blocks-write_blocks {𝓁} : blocks-write_blocks-given {𝓁, _}
+blocks-write_blocks = record {
+  loop-rest = λ now.
+      (now.number + length now.rest.now ≤ length now.text.now)
+      × ((later : List ℕ)
+          → IsSealed now.codes.now now.number later now.rest.now
+          → IsSealed now.codes.now 0 (now.sealed ++ later) now.text.now);
+  loop-rest-measure = λ now. length now.rest;
 }

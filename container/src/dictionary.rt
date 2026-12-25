@@ -1,7 +1,7 @@
 //! The parameters of a key derivation: named values in one field of the header.
 
 use super::errors::{Error, Feature, Place};
-use super::fields::sized;
+use super::fields::{sized, write_sized};
 
 /// The types of values that a key derivation has: a number of four bytes, one of eight, and bytes.
 pub const NUMBER: u8 = 0x04;
@@ -56,4 +56,21 @@ pub fn named<'a>(items: &[Item<'a>], name: &[u8]) -> Result<Option<Item<'a>>, Er
         }
     }
     Ok(found)
+}
+
+/// The dictionary with another salt, and all else as it was.
+pub fn with_salt(text: &[u8], salt: &[u8; 32]) -> Result<Vec<u8>, Error>
+    ensures { (salted : _) → result ≡ Ok salted → specs.IsSalted salt.now text.now salted }
+{
+    let items = read_dictionary(text)?;
+    let mut salted = Vec::new();
+    salted.push(text[0]);
+    salted.push(1);
+    for &item in &items {
+        salted.push(item.kind);
+        write_sized(item.name, &mut salted);
+        write_sized(if item.name == b"S" { salt } else { item.value }, &mut salted);
+    }
+    salted.push(0);
+    Ok(salted)
 }

@@ -4,6 +4,7 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌
 from Rattle.chacha20.specs use chacha20
 from Rattle.container.specs use IsEnded, values_of, written_fields
+pub from Rattle.container.specs use same
 from Rattle.container.types use fields-Field as Field
 from Rattle.encoding.specs use to_base64
 from Rattle.kdbx.types use
@@ -168,11 +169,6 @@ abbrev pub flat : Nodes → List Event
 flat empty = []
 flat (leaf_of it behind) = Event.Leaf it ∷ flat behind
 flat (element name inside behind) = Event.Start (record { now = name }) ∷ (flat inside ++ Event.End ∷ flat behind)
-
-abbrev pub same : (a b : List ℕ) → Bool
-same [] [] = true
-same (a ∷ rest) (b ∷ others) = eqb a b && same rest others
-same _ _ = false
 
 -- The elements of this name that stand directly in `nodes`: those that hold a text only, and what is inside of the others.
 abbrev pub leaves : (name : List ℕ) → Nodes → List Leaf

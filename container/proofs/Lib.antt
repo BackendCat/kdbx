@@ -6,5 +6,6 @@ from std.List use append-nil, append_assoc
 pub mod Fields
 pub mod KeyFiles
 pub mod Opening
+pub mod Sealing
 
 pub ruleset default_tactic = (with_elements, append-nil, append_assoc)

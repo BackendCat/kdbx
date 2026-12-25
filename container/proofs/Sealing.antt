@@ -1,0 +1,274 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Sealing ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.chacha20.specs use chacha20
+from Rattle.chacha20.specs.Lemmas.Back use back
+from Rattle.container.crate.needs use
+    blocks-write_blocks-loop-rest-init-goal, blocks-write_blocks-loop-rest-preserved-goal,
+    blocks-write_blocks-overflow_add-number-goal, blocks-write_blocks-returns-goal,
+    dictionary-with_salt-loop-item-preserved-goal, dictionary-with_salt-returns-goal,
+    fields-is_ended-loop-field-preserved-goal, fields-is_ended-returns-goal,
+    fields-write_fields-loop-field-preserved-goal, fields-write_fields-returns-goal,
+    sealing-encrypted-returns-goal, sealing-renewed-loop-field-preserved-goal,
+    sealing-renewed-returns-goal, sealing-seal_container-returns-goal
+from Rattle.container.specs use
+    Holds, IsCiphertext, IsEnded, IsRenewed, IsSealed, NoneIsLast, Sets, values_of, block, block_code, cipher_key, code, codes_key, last,
+    renewed, same, salted, sized, transformed, written_fields, written_header, written_items
+from Rattle.container.specs.Lemmas.Equal use equal_bytes
+from Rattle.container.specs.Lemmas.Steps use ended, whole, written_items-append
+from Rattle.container.types use Opened, dictionary-Item as Item, fields-Field as Field, header-Header as Header
+from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
+from Rattle.sha256.specs use sha256
+from native.List use drop, get_elem?, length, length-drop, lengths, take, take-append-drop
+from std.Bool use cond, false, true
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub fields-write_fields-loop-field-preserved {𝓁} : fields-write_fields-loop-field-preserved-goal {𝓁}
+fields-write_fields-loop-field-preserved known =
+    let field = known.in-Some.field-0.now in
+    let left = known.borrow-next.new in
+    let front : known.loop-field.field-iterator ≡ field ∷ left = grind with_lists in
+    let text = known.loop-field.text in
+    let added : known.borrow-write_sized.new ≡ (text ++ [ field.id ]) ++ sized field.value.now =
+      known.write_sized.ensures.value ∙ ap (λ it. it ++ sized field.value.now) known.push.ensures.value in
+    ap (λ it. it ++ written_fields left) added
+    ∙ simp (append_assoc, append-nil)
+    ∙ ap (λ it. text ++ written_fields it) (sym front)
+    ∙ known.loop-field.invariant
+
+pub fields-write_fields-returns {𝓁} : fields-write_fields-returns-goal {𝓁}
+fields-write_fields-returns known =
+    let none_left : known.loop-field.field-iterator ≡ [] = grind with_lists in
+    known.end-text
+    ∙ sym (append-nil known.loop-field.text)
+    ∙ ap (λ it. known.loop-field.text ++ written_fields it) (sym none_left)
+    ∙ known.loop-field.invariant
+
+pub fields-is_ended-loop-field-preserved {𝓁} : fields-is_ended-loop-field-preserved-goal {𝓁}
+fields-is_ended-loop-field-preserved known others =
+    let field = known.in-Some-next.field-0.now in
+    let left = known.borrow-next.new in
+    let front : known.loop-field.field-iterator ≡ field ∷ left = grind with_lists in
+    known.loop-field.invariant (subst NoneIsLast (sym front) (known.if-id-eq0.is, others))
+
+pub fields-is_ended-returns {𝓁} : fields-is_ended-returns-goal {𝓁}
+fields-is_ended-returns known is_last =
+    let (final, others) = known.in-Some.field-0 in
+    let none_left : known.loop-field.field-iterator ≡ [] = grind with_lists in
+    let parts : known.args.fields.now ≡ others.now ++ [ final.now ] = grind in
+    subst IsEnded (sym parts)
+      (ended others.now final.now (known.loop-field.invariant (subst NoneIsLast (sym none_left) tt)) (grind only is_last))
+
+pub dictionary-with_salt-loop-item-preserved {𝓁} : dictionary-with_salt-loop-item-preserved-goal {𝓁}
+dictionary-with_salt-loop-item-preserved known =
+    let item = known.in-Some.field-0.now in
+    let left = known.borrow-next.new in
+    let front : known.loop-item.item-iterator ≡ item ∷ left = grind with_lists in
+    let text = known.loop-item.salted in
+    let salt = known.args.salt.now in
+    let is_salt = equal_bytes item.name.now [ 83 ] known.eq.result (grind with_elements) in
+    let value : known.if-eq.value.now ≡ (salted salt item).value.now =
+      elim known.if-eq.branch [
+        | inl way ↦ ap (λ it. it.now) way.value-is ∙ ap (λ it. cond it salt item.value.now) (sym way.if-eq.is ∙ is_salt)
+        | inr way ↦ ap (λ it. it.now) way.value-is ∙ ap (λ it. cond it salt item.value.now) (sym way.if-eq.is ∙ is_salt)
+      ] in
+    let added : known.borrow-write_sized-2.new ≡ ((text ++ [ item.kind ]) ++ sized item.name.now) ++ sized (salted salt item).value.now =
+      known.write_sized-2.ensures.value
+      ∙ (λ i. (known.write_sized.ensures.value ∙ ap (λ it. it ++ sized item.name.now) known.push-3.ensures.value) i ++ sized (value i)) in
+    ap (λ it. it ++ written_items (map (salted salt) left)) added
+    ∙ simp (append_assoc, append-nil)
+    ∙ ap (λ it. text ++ written_items (map (salted salt) it)) (sym front)
+    ∙ known.loop-item.invariant
+
+pub dictionary-with_salt-returns {𝓁} : dictionary-with_salt-returns-goal {𝓁}
+dictionary-with_salt-returns known after found =
+    let items = known.in_ok-items.field-0 in
+    let salt = known.args.salt.now in
+    let (minor, is_text) = known.read_dictionary-items.ensures.value items known.in_ok-items.is in
+    let first : known.element-text.value ≡ minor = grind (with_elements, is_text) in
+    let none_left : known.loop-item.item-iterator ≡ [] = grind with_lists in
+    let start : known.borrow-push-2.new ≡ [ minor, 1 ] =
+      known.push-2.ensures.value
+      ∙ ap (λ it. it ++ [ 1 ]) (known.push.ensures.value ∙ (λ i. known.new-salted.ensures.value i ++ [ first i ])) in
+    let all : known.loop-item.salted ≡ [ minor, 1 ] ++ written_items (map (salted salt) items) =
+      sym (append-nil known.loop-item.salted)
+      ∙ ap (λ it. known.loop-item.salted ++ written_items (map (salted salt) it)) (sym none_left)
+      ∙ known.loop-item.invariant
+      ∙ ap (λ it. it ++ written_items (map (salted salt) items)) start in
+    let same_text : known.borrow-push-4.new ≡ after = grind only found in
+    (minor, (items, is_text,
+      sym same_text ∙ known.push-4.ensures.value ∙ ap (λ it. it ++ [ 0 ]) all
+      ∙ append_assoc [ minor, 1 ] (written_items (map (salted salt) items)) [ 0 ]))
+
+pub sealing-renewed-loop-field-preserved {𝓁} : sealing-renewed-loop-field-preserved-goal {𝓁}
+sealing-renewed-loop-field-preserved known =
+    let field = known.in-Some.field-0.now in
+    let left = known.borrow-next.new in
+    let fresh = known.args.fresh.now in
+    let dictionary = known.args.dictionary.now in
+    let front : known.loop-field.field-iterator ≡ field ∷ left = grind with_lists in
+    let value : known.match-id.value ≡ (renewed fresh dictionary field).value =
+      elim known.match-id.branch [
+        | inl way ↦ grind (way.value-is, way.in_4.is)
+        | inr (inl way) ↦ grind (way.value-is, way.in_7.is)
+        | inr (inr (inl way)) ↦ grind (way.value-is, way.in_11.is)
+        | inr (inr (inr way)) ↦ grind (way.value-is, way.in_default.is)
+      ] in
+    let one : Field = record { id = field.id; value = known.match-id.value } in
+    let same_one : one ≡ renewed fresh dictionary field = λ i. record { id = field.id; value = value i } in
+    ap (λ it. it ++ map (renewed fresh dictionary) left) (known.push.ensures.value ∙ ap (λ it. known.loop-field.renewed ++ [ it ]) same_one)
+    ∙ append_assoc known.loop-field.renewed [ renewed fresh dictionary field ] (map (renewed fresh dictionary) left)
+    ∙ ap (λ it. known.loop-field.renewed ++ map (renewed fresh dictionary) it) (sym front)
+    ∙ known.loop-field.invariant
+
+pub sealing-renewed-returns {𝓁} : sealing-renewed-returns-goal {𝓁}
+sealing-renewed-returns known it found =
+    let f = renewed known.args.fresh.now known.args.dictionary.now in
+    let none_left : known.loop-field.field-iterator ≡ [] = grind with_lists in
+    let same_list : known.loop-field.renewed ≡ it = grind only found in
+    sym same_list
+    ∙ sym (append-nil known.loop-field.renewed)
+    ∙ ap (λ it. known.loop-field.renewed ++ map f it) (sym none_left)
+    ∙ known.loop-field.invariant
+
+pub sealing-encrypted-returns {𝓁} : sealing-encrypted-returns-goal {𝓁}
+sealing-encrypted-returns known =
+    let key = known.args.key.now in
+    let plain = known.args.plain.now in
+    elim known.match-cipher.branch [
+      | inl way ↦
+          subst (λ cipher. IsCiphertext cipher key plain known.match-cipher.value) (sym way.in-Aes256.is)
+            (sym (way.value-is ∙ way.aes256_cbc_encrypt.ensures.value))
+      | inr way ↦
+          subst (λ cipher. IsCiphertext cipher key plain known.match-cipher.value) (sym way.in-ChaCha20.is)
+            (sym (ap (chacha20 key way.in-ChaCha20.field-0.now) (way.value-is ∙ way.chacha20.ensures.value)
+              ∙ back key way.in-ChaCha20.field-0.now plain))
+    ]
+
+pub blocks-write_blocks-loop-rest-init {𝓁} : blocks-write_blocks-loop-rest-init-goal {𝓁}
+blocks-write_blocks-loop-rest-init known =
+    (omega,
+      λ later sealed.
+        subst (λ it. IsSealed known.args.codes.now 0 (it ++ later) known.args.text.now)
+          (sym known.with_capacity-sealed.ensures.value) sealed)
+
+pub blocks-write_blocks-overflow_add-number {𝓁} : blocks-write_blocks-overflow_add-number-goal {𝓁}
+blocks-write_blocks-overflow_add-number known = grind (known.loop-rest.invariant.0, known.len.range)
+
+pub blocks-write_blocks-loop-rest-preserved {𝓁} : blocks-write_blocks-loop-rest-preserved-goal {𝓁}
+blocks-write_blocks-loop-rest-preserved known =
+    let codes = known.args.codes.now in
+    let number = known.loop-rest.number in
+    let rest = known.loop-rest.rest.now in
+    let (here, after) = known.split_at-block.result in
+    let parts : rest ≡ here.now ++ after.now = grind (take-append-drop, with_elements) in
+    let long : 1 ≤ length here.now = grind lengths in
+    let some_left : here.now ≢ [] = λ none. absurd (omega (long, ap length none)) in
+    let small : length here.now < 2 ^ 32 = grind lengths in
+    let sum : length rest ≡ length here.now + length after.now = ap length parts ∙ grind lengths in
+    let sealed = known.loop-rest.sealed in
+    let one = block_code codes number here.now in
+    let added : known.borrow-write_sized.new ≡ (sealed ++ one) ++ sized here.now =
+      known.write_sized.ensures.value
+      ∙ ap (λ it. it ++ sized here.now)
+          (let grown : known.borrow-extend_from_slice.new ≡ sealed ++ known.block_code.result = grind with_lists in
+            grown ∙ ap (λ it. sealed ++ it) known.block_code.ensures.value) in
+    (omega (known.loop-rest.invariant.0, sum, long, known.number.is),
+      λ later behind.
+        subst (λ it. IsSealed codes 0 it known.args.text.now)
+          (sym (ap (λ it. it ++ later) added ∙ simp append_assoc))
+          (known.loop-rest.invariant.1 (one ++ sized here.now ++ later)
+            (subst (IsSealed codes number (one ++ sized here.now ++ later)) (sym parts)
+              (block number here.now later after.now some_left small
+                (subst (λ n. IsSealed codes n later after.now) known.number.is behind)))))
+
+pub blocks-write_blocks-returns {𝓁} : blocks-write_blocks-returns-goal {𝓁}
+blocks-write_blocks-returns known =
+    let codes = known.args.codes.now in
+    let number = known.loop-rest.number in
+    let sealed = known.loop-rest.sealed in
+    let none : known.loop-rest.rest.now ≡ [] = grind lengths in
+    let one = block_code codes number [] in
+    let added : known.borrow-write_sized-2.new ≡ sealed ++ (one ++ sized []) =
+      known.write_sized-2.ensures.value
+      ∙ ap (λ it. it ++ sized [])
+          (let grown : known.borrow-extend_from_slice-2.new ≡ sealed ++ known.block_code-2.result = grind with_lists in
+            grown ∙ ap (λ it. sealed ++ it) known.block_code-2.ensures.value)
+      ∙ append_assoc sealed one (sized []) in
+    subst (λ it. IsSealed codes 0 it known.args.text.now) (sym added)
+      (known.loop-rest.invariant.1 (one ++ sized []) (subst (IsSealed codes number (one ++ sized [])) (sym none) (last number)))
+
+pub sealing-seal_container-returns {𝓁} : sealing-seal_container-returns-goal {𝓁}
+sealing-seal_container-returns known file found =
+    let old = known.args.header.now in
+    let content = known.args.content.now in
+    let dictionary = known.in_ok-dictionary.field-0 in
+    let fields = known.in_ok-fields.field-0 in
+    let settings = known.in_ok-settings.field-0 in
+    let composite = known.in_ok-composite.field-0 in
+    let packed = known.packed.result in
+    let text = known.encrypted-text.result in
+    let header : Header = record { minor = old.minor; fields = fields } in
+    let head = written_header header in
+    let key = transformed settings.derivation composite in
+    let codes = codes_key settings.seed.now key in
+    let is_key = known.transformed-transformed.ensures.value in
+    let is_codes : known.keys-keys.result.codes ≡ codes =
+      known.keys-keys.ensures.codes ∙ ap (codes_key settings.seed.now) is_key in
+    let is_cipher : known.keys-keys.result.cipher ≡ cipher_key settings.seed.now key =
+      known.keys-keys.ensures.cipher ∙ ap (cipher_key settings.seed.now) is_key in
+    let is_old : known.deref.result.now ≡ old.fields = grind with_elements in
+    let is_old_2 : known.deref-2.result.now ≡ old.fields = grind with_elements in
+    let is_dictionary : known.deref-3.result.now ≡ dictionary = grind with_elements in
+    let ended_fields : known.deref-else-minor-gt1.result.now ≡ fields = grind with_elements in
+    let set_fields : known.deref-4.result.now ≡ fields = grind with_elements in
+    let head_fields : known.deref-6.result.now ≡ fields = grind with_elements in
+    let is_packed : known.deref-5.result.now ≡ packed = grind with_elements in
+    let is_head : known.write_header-file.result ≡ head =
+      known.write_header-file.ensures.value
+      ∙ ap (λ it. (let written : Header = record { minor = old.minor; fields = it } in written_header written)) head_fields in
+    let hashed : known.deref-7.result.now ≡ known.write_header-file.result = grind with_elements in
+    let coded : known.deref-8.result.now ≡ known.write_header-file.result = grind with_elements in
+    let is_hash : known.sha256-hash.result ≡ sha256 head = known.sha256-hash.ensures.value ∙ ap sha256 (hashed ∙ is_head) in
+    let is_code : known.code-head_code.result ≡ code codes (2 ^ 64 - 1) head =
+      known.code-head_code.ensures.value ∙ (λ i. code (is_codes i) (2 ^ 64 - 1) ((coded ∙ is_head) i)) in
+    let sealed = known.write_blocks.result in
+    let one : known.borrow-extend_from_slice.new ≡ known.write_header-file.result ++ known.sha256-hash.result = grind with_lists in
+    let two : known.borrow-extend_from_slice-2.new ≡ known.borrow-extend_from_slice.new ++ known.code-head_code.result = grind with_lists in
+    let three : known.borrow-extend_from_slice-3.new ≡ known.borrow-extend_from_slice-2.new ++ sealed = grind (with_lists, with_elements) in
+    let same_file : known.borrow-extend_from_slice-3.new ≡ file = grind only found in
+    let parts : file ≡ head ++ sha256 head ++ code codes (2 ^ 64 - 1) head ++ sealed =
+      sym same_file
+      ∙ three
+      ∙ ap (λ it. it ++ sealed)
+          (two ∙ (λ i. (one ∙ λ j. is_head j ++ is_hash j) i ++ is_code i))
+      ∙ simp append_assoc in
+    let is_text : known.deref-9.result.now ≡ text = grind with_elements in
+    let sets = known.settings-settings.ensures.value settings known.in_ok-settings.is in
+    let fits : length content ≤ known.args.limits.now.content = grind in
+    (header,
+      (known.in_ok-only.field-0.now, dictionary,
+        subst (λ it. values_of 11 it ≡ [ known.in_ok-only.field-0.now ]) is_old
+          (known.only.ensures.value known.in_ok-only.field-0 known.in_ok-only.is),
+        known.with_salt-dictionary.ensures.value dictionary known.in_ok-dictionary.is,
+        refl,
+        known.renewed-fields.ensures.value fields known.in_ok-fields.is
+        ∙ λ i. map (renewed known.args.fresh.now (is_dictionary i)) (is_old_2 i)),
+      (settings, (composite, sealed, text, packed,
+        subst (λ it. Sets it settings) set_fields sets.0,
+        sets.1, sets.2,
+        subst IsEnded ended_fields (known.is_ended.ensures.value known.if-not-is_ended.is),
+        known.if-minor-gt1.is,
+        known.composite.ensures.value composite known.in_ok-composite.is,
+        (parts,
+          (λ (it : IsSealed known.keys-keys.result.codes 0 sealed known.deref-9.result.now).
+            subst (λ codes. IsSealed codes 0 sealed text) is_codes
+              (subst (IsSealed known.keys-keys.result.codes 0 sealed) is_text it)) known.write_blocks.ensures.value,
+          subst (λ key. IsCiphertext settings.cipher key packed text) is_cipher
+            (subst (λ it. IsCiphertext settings.cipher known.keys-keys.result.cipher it text) is_packed
+              known.encrypted-text.ensures.value)),
+        known.packed.ensures.value,
+        fits)))

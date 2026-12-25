@@ -1,5 +1,6 @@
 -- Each step of the reader, as a statement about the definitions alone.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.container.specs.Lemmas.Equal use same-is
 from Rattle.kdbx.specs use
     Each, Enters, HasParts, HoldsNoText, IsAside, IsAttachment, IsEntryOf, IsField, Nodes, Shows, aside, element, elements, empty, entry,
     flat, group, held, kind, leaf_of, leaves, name_texts, none_here, parent, same, text, text_of, within
@@ -78,12 +79,6 @@ grown-twice fields fields_first attachments attachments_first it =
     }
 
 -- ---- Names of elements
-
-pub same-is : (a b : List ℕ) → same a b ≡ true → a ≡ b
-same-is [] [] equal = refl
-same-is [] (b ∷ bs) equal = absurd (grind only equal)
-same-is (a ∷ rest) [] equal = absurd (grind only equal)
-same-is (a ∷ rest) (b ∷ bs) equal = grind (same-is rest bs, equal)
 
 -- The kinds that a group or an entry does not tell with itself.
 abbrev pub IsQuiet : Kind → Type 0

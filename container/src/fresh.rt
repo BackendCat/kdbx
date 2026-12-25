@@ -1,0 +1,43 @@
+//! What is drawn at random for each file that is written.
+
+use std::os::linux;
+
+/// The random bytes of one file. A second file with the same ones could give both away, so nobody can copy or choose them:
+/// `draw` makes them, and writing a file uses them up.
+#[derive(Drop)]
+pub struct Fresh {
+    pub(crate) seed: [u8; 32],
+    pub(crate) iv: [u8; 16],
+    pub(crate) salt: [u8; 32],
+    pub(crate) stream_key: [u8; 64],
+}
+
+/// The system gave no random bytes, so nothing can be written.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct NoRandomness;
+
+impl Fresh {
+    #[partial]
+    #[unconfined]
+    #[never_panics]
+    pub fn draw() -> Result<Fresh, NoRandomness> {
+        let mut bytes = [0; 144];
+        // Linux gives up to 256 bytes at once, without interruption.
+        if linux::getrandom(&mut bytes, 0) != 144 {
+            return Err(NoRandomness);
+        }
+        let mut fresh = Fresh { seed: [0; 32], iv: [0; 16], salt: [0; 32], stream_key: [0; 64] };
+        fresh.seed.copy_from_slice(&bytes[..32]);
+        fresh.iv.copy_from_slice(&bytes[32..48]);
+        fresh.salt.copy_from_slice(&bytes[48..80]);
+        fresh.stream_key.copy_from_slice(&bytes[80..]);
+        Ok(fresh)
+    }
+
+    /// The key for the protected values in the content.
+    pub fn stream_key(&self) -> &[u8; 64]
+        ensures { result.now ≡ self.now.stream_key }
+    {
+        &self.stream_key
+    }
+}

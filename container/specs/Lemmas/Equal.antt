@@ -1,0 +1,35 @@
+-- Texts that are compared.
+
+from Prim.Native.Nat use ℕ
+from Rattle.container.specs use same
+from native.Bool use eqb
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌, ◌↔◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub same-is : (a b : List ℕ) → same a b ≡ true → a ≡ b
+same-is [] [] equal = refl
+same-is [] (b ∷ bs) equal = absurd (grind only equal)
+same-is (a ∷ rest) [] equal = absurd (grind only equal)
+same-is (a ∷ rest) (b ∷ bs) equal = grind (same-is rest bs, equal)
+
+apart : (a b : List ℕ) → a ≢ b → false ≡ same a b
+apart [] [] not_equal = absurd (not_equal refl)
+apart [] (y ∷ b) not_equal = refl
+apart (x ∷ a) [] not_equal = refl
+apart (x ∷ a) (y ∷ b) not_equal = both (eqb x y) (same a b) refl refl
+  where
+    both : (first rest : Bool) → eqb x y ≡ first → same a b ≡ rest → false ≡ (eqb x y && same a b)
+    both false rest is_first is_rest = grind only is_first
+    both true false is_first is_rest = grind only (is_first, is_rest)
+    both true true is_first is_rest =
+      absurd (not_equal (λ i. (let head : x ≡ y = grind only is_first in head) i ∷ same-is a b is_rest i))
+
+pub same-itself : (a : List ℕ) → same a a ≡ true
+same-itself [] = refl
+same-itself (x ∷ a) = grind (same-itself a)
+
+pub equal_bytes : (a b : List ℕ) (equal : Bool) → ((equal ≡ true) ↔ (a ≡ b)) → equal ≡ same a b
+equal_bytes a b true is = sym (same-itself a) ∙ ap (same a) (is.0 refl)
+equal_bytes a b false is = apart a b (λ equal. absurd (grind only (is.1 equal)))
