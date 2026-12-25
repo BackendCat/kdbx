@@ -9,23 +9,21 @@ const DAMAGED: Error = Error::Damaged(Place::Document);
 const REFUSED: Error = Error::Unsupported(Feature::Namespace);
 
 /// An error if this element or one around it declares a namespace.
-pub fn refuse_around(pieces: &[Piece<'_>], elements: &[Element<'_>], index: usize) -> Result<(), Error> {
-    let mut above = Some(index);
+pub fn refuse_around(pieces: &[Piece<'_>], elements: &[Element<'_>], element: &Element<'_>) -> Result<(), Error> {
+    let mut next = Some(*element);
     // No element has more around it than there are.
     for _ in elements {
-        let Some(index) = above else { return Ok(()) };
-        let element = elements.get(index).ok_or(DAMAGED)?;
+        let Some(element) = next else { return Ok(()) };
         if pieces.get(element.start).and_then(tag_of).is_some_and(declares) {
             return Err(REFUSED);
         }
-        above = element.parent;
+        next = element.parent.and_then(|index| elements.get(index)).copied();
     }
     Ok(())
 }
 
 /// An error if this element or one inside of it declares a namespace or has a name of one.
-pub fn refuse_inside(pieces: &[Piece<'_>], elements: &[Element<'_>], index: usize) -> Result<(), Error> {
-    let element = elements.get(index).ok_or(DAMAGED)?;
+pub fn refuse_inside(pieces: &[Piece<'_>], element: &Element<'_>) -> Result<(), Error> {
     let own = pieces.get(element.start..=element.end).ok_or(DAMAGED)?;
     for tag in own.iter().filter_map(tag_of) {
         // The prefix `xml` means the same everywhere.

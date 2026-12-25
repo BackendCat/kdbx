@@ -1,178 +1,59 @@
--- Changes to a document.
+-- The view that an edit has to give, and edits as chains of steps.
 from RattleGenerated.Prelude use ThisTarget
 mod Edits ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌≤◌
-from Rattle.core.specs.Sequences.Slice use between
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
+from Rattle.container.specs.Lemmas.Equal use same-is
 from Rattle.kdbx.crate.proofs.Changes use changed_place
-from Rattle.kdbx.crate.proofs.Writing use written_join
+from Rattle.kdbx.crate.proofs.Steps use around_one
 from Rattle.kdbx.crate.needs use
-    changes-changed-loop-change-preserved-goal, changes-is_allowed-returns-goal,
-    changes-is_allowed-returns-then-is_element-goal, changes-path_to-loop-piece-preserved-goal,
-    edits-impl-Document-a-with_exchanged-returns-goal,
-    edits-swapped-returns-goal, expected-parted-returns-goal,
-    expected-set_group_name-returns-goal, expected-size_of-returns-goal, expected-split-returns-goal,
+    expected-parted-returns-goal, expected-set_group_name-returns-goal, expected-split-returns-goal,
     expected-version_count-loop-count-preserved-goal, expected-version_count-returns-in-None-goal,
     expected-with_group-returns-goal, expected-with_value-loop-field-preserved-goal
-from Rattle.kdbx.specs.Changes use AreAllowed, MayBecome, is_editable, is_of_versions, names_around, replaced
-from Rattle.kdbx.specs.Document use IsDocument
-from Rattle.kdbx.specs.Edits use AreVersions, IsAt, IsGroupAdded, IsMoveOf, StartsAnew, below_new, in_new
+from Rattle.kdbx.crate.needs use
+    edits-impl-Document-a-with_text-returns-then-start-end-goal,
+    edits-impl-Document-a-with_text-with_filled-2-requires-goal,
+    edits-impl-Document-a-with_text-returns-goal,
+    edits-impl-Document-a-with_new_field-returns-goal,
+    edits-impl-Document-a-with_value-returns-goal,
+    edits-impl-Document-a-with_value-returns-then-not-was_protected-goal,
+    edits-impl-Document-a-with_dropped_versions-loop-document-init-goal,
+    edits-impl-Document-a-with_dropped_versions-loop-document-preserved-goal,
+    edits-impl-Document-a-with_history-returns-goal,
+    edits-impl-Document-a-with_fields-loop-field-init-goal,
+    edits-impl-Document-a-with_fields-loop-field-preserved-goal,
+    edits-impl-Document-a-with_container-returns-goal,
+    edits-impl-Document-a-with_leaf-returns-goal,
+    edits-impl-Document-a-with_times-returns-goal,
+    edits-impl-Document-a-with_bin-returns-goal,
+    edits-impl-Document-a-bin_for-returns-goal,
+    edits-impl-Document-a-id_at-returns-goal,
+    edits-impl-Document-a-add_entry-with_added-edited-requires-goal,
+    edits-impl-Document-a-with_new_group-with_added-edited-requires-goal,
+    edits-impl-Document-a-with_new_group-returns-goal,
+    edits-impl-Document-a-move_entry-with_moved-moved-requires-goal,
+    edits-impl-Document-a-recycle-returns-goal,
+    expected-newest-returns-goal
+from Rattle.kdbx.crate.proofs.Chains use joined, one_step, widened
+from Rattle.kdbx.specs.Document use IsDocument, IsViewOf
+from Rattle.kdbx.specs.Edits use
+    AreVersions, IsAt, IsBin, IsGroupAdded, IsMoved, IsNewGroup, IsOneOf, IsTime, Holds, MayFill, MayKeep, MayOpen, MaySet, MaySetBin, MayTime, MayWrite, StartsAnew, below_new, in_new
+from Rattle.kdbx.specs.Elements use element, field_pieces, group_pieces, leaf, time_text, value_text
 from Rattle.kdbx.specs.Reading use renamed
-from Rattle.kdbx.specs.Steps use is_element
-from Rattle.kdbx.types use document-Document as Document, places-ENTRY as ENTRY, vault-Entry as Entry, vault-Group as Group
-from Rattle.xml.specs use open_after, written, written_all
+from Rattle.kdbx.specs.Steps use Action, Performs, Runs, nothing, place_behind, step
+from Rattle.kdbx.types use
+    document-Document as Document, places-ACCESSED as ACCESSED, places-BIN as BIN, places-BIN_CHANGED as BIN_CHANGED,
+    places-ID as ID, places-MODIFIED as MODIFIED, places-MOVED as MOVED, places-TIMES as TIMES, places-VALUE as VALUE, standing-Within as Within, vault-Entry as Entry, vault-Group as Group
+from Rattle.encoding.specs use to_base64
+from Rattle.xml.specs use Means, written_all
 from Rattle.xml.types use pieces-Piece as Piece
-from Rattle.core.crate.declarations use slice-RefSlice-Value
-from RattleGenerated.Prelude use Some
-from native.List use
-    drop, drop-drop, drop-take, get_elem?, get_or, length, length-map, map-take, set, take, take-append-drop
-from std.Bool use true
+from native.List use drop, get_elem?, length, length-drop, set, take, take-append-drop
+from std.Bool use Bool, false, true
 from std.List use List, [], append_assoc, map, ◌++◌, ◌∷◌
-from std.Logic use inl, inr
+from std.Logic use inl, inr, ◌⊎◌
 from std.Option use none, some
+from RattleGenerated.Prelude use Ok, Some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
-
-pub changes-changed-loop-change-preserved {𝓁} : changes-changed-loop-change-preserved-goal {𝓁}
-changes-changed-loop-change-preserved known =
-    let pieces = known.args.pieces.now in
-    let change = known.in-Some.field-0.now in
-    let left = known.borrow-next.new in
-    let at = known.loop-change.at in
-    let text = known.loop-change.text in
-    let (_, is_text, are_allowed) = known.loop-change.invariant in
-    let front : known.loop-change.change-iterator ≡ change ∷ left = grind with_lists in
-    let fits : change.to ≤ length pieces = grind only (known.if-to-len.is, known.len.ensures.value) in
-    let in_order : change.from ≤ change.to = known.if-from-to.is in
-    let behind : drop (change.to - at) (drop at pieces) ≡ drop change.to pieces =
-      drop-drop (change.to - at) at pieces ∙ ap (λ count. drop count pieces) omega in
-    let kept = written_all (take (change.from - at) (drop at pieces)) in
-    let is_cut : known.index.result.now ≡ take (change.from - at) (drop at pieces) =
-      known.index.ensures.value ∙ drop-take at change.from pieces in
-    let is_kept : known.deref.result.now ≡ kept = grind (with_elements, is_cut) in
-    let is_new : known.deref-2.result.now ≡ change.text = grind with_elements in
-    let longer : known.borrow-extend_from_slice-2.new ≡ text ++ (kept ++ change.text) =
-      grind (with_lists, is_kept, is_new, append_assoc) in
-    let step : replaced at (drop at pieces) (change ∷ left)
-          ≡ kept ++ (change.text ++ replaced change.to (drop (change.to - at) (drop at pieces)) left) =
-      append_assoc kept change.text _ in
-    (fits,
-      ap (λ it. it ++ replaced change.to (drop change.to pieces) left) longer
-        ∙ simp append_assoc
-        ∙ ap (λ it. text ++ (kept ++ (change.text ++ replaced change.to it left))) (sym behind)
-        ∙ ap (λ it. text ++ it) (sym step ∙ ap (replaced at (drop at pieces)) (sym front))
-        ∙ is_text,
-      λ later. are_allowed
-        (subst (AreAllowed known.args.may_drop pieces at) (sym front)
-          (known.if-at-from.is, in_order, fits, known.is_allowed.ensures.value known.if-not-is_allowed.is, later)))
-
--- A name in the text of a document.
-abbrev Name : Type 0
-Name = slice-RefSlice-Value ℕ
-
-abbrev names : List Name → List (List ℕ)
-names = map (λ it. it.now)
-
-names_and : (path : List Name) (last : Name) → names (path ++ [ last ]) ≡ names path ++ [ last.now ]
-names_and [] last = refl
-names_and (first ∷ path) last = ap (λ it. first.now ∷ it) (names_and path last)
-
-pub changes-path_to-loop-piece-preserved {𝓁} : changes-path_to-loop-piece-preserved-goal {𝓁}
-changes-path_to-loop-piece-preserved known =
-    let path = known.loop-piece.path in
-    let piece = known.in-Some.field-0.now in
-    let left = known.borrow-next.new in
-    let front : known.loop-piece.piece-iterator ≡ piece ∷ left = grind with_lists in
-    let step : names known.match-piece.path ≡ open_after (names path) piece =
-      elim known.match-piece.branch [
-        | inl way ↦
-            ap names (way.path-is ∙ way.push.ensures.value) ∙ names_and path way.in-Open.field-0.name
-            ∙ ap (open_after (names path)) (sym way.in-Open.is)
-        | inr (inl way) ↦
-            let shorter : way.borrow-pop.new ≡ take (length path - 1) path = grind with_lists in
-            ap names (way.path-is ∙ shorter) ∙ map-take (λ it. it.now) (length path - 1) path
-            ∙ ap (λ count. take (count - 1) (names path)) (sym (length-map path (λ it. it.now)))
-            ∙ ap (open_after (names path)) (sym way.in-Close.is)
-        | inr (inr way) ↦ ap names way.path-is ∙ grind way.in_default.is
-      ] in
-    ap (λ around. names_around around left) step ∙ ap (names_around (names path)) (sym front) ∙ known.loop-piece.invariant
-
-pub changes-is_allowed-returns-then-is_element {𝓁} : changes-is_allowed-returns-then-is_element-goal {𝓁}
-changes-is_allowed-returns-then-is_element known _ =
-    let change = known.args.change.now in
-    let pieces = known.args.pieces.now in
-    let is_front : known.index.result.now ≡ take change.from pieces = grind with_elements in
-    let is_path = known.path_to-path.ensures.value ∙ ap (names_around []) is_front in
-    let is_cut : known.index-then-is_of_versions.result.now ≡ take (change.to - change.from) (drop change.from pieces) =
-      known.index-then-is_of_versions.ensures.value ∙ drop-take change.from change.to pieces in
-    let no_text : change.text ≡ [] = grind with_elements in
-    let is_read : known.deref.result.now ≡ known.path_to-path.result = grind with_elements in
-    let in_history : is_of_versions (names_around [] (take change.from pieces)) ≡ true =
-      ap is_of_versions (sym (ap names is_read ∙ is_path)) ∙ sym known.is_of_versions.ensures.value ∙ known.if-is_of_versions.is in
-    inr (inr (known.if-may_drop.is, no_text, in_history,
-      ap (is_element ENTRY) (sym is_cut) ∙ sym known.is_element.ensures.value ∙ known.if-is_element.is))
-
-pub changes-is_allowed-returns {𝓁} : changes-is_allowed-returns-goal {𝓁}
-changes-is_allowed-returns known agreed =
-    let change = known.args.change.now in
-    let pieces = known.args.pieces.now in
-    let one : change.to ≡ suc change.from = omega (known.if-to-ne1.is, known.if-from-to-2.is) in
-    let is_front : known.index.result.now ≡ take change.from pieces = grind with_elements in
-    let around = names_around [] (take change.from pieces) in
-    let is_path : names known.path_to-path.result ≡ around =
-      known.path_to-path.ensures.value ∙ ap (names_around []) is_front in
-    elim known.match-pieces.branch [
-      | inl way ↦
-          let is_read : way.deref-in-Text.result.now ≡ known.path_to-path.result = grind with_elements in
-          let editable : is_editable around ≡ true =
-            ap is_editable (sym (ap names is_read ∙ is_path)) ∙ sym way.is_editable.ensures.value ∙ sym way.value-is ∙ agreed in
-          inr (inl (known.element-pieces.value, known.element-pieces.is, one,
-            subst (λ it. MayBecome around it change.text) (sym way.in-Text.is) editable))
-      | inr (inl way) ↦
-          let tag = way.in-Empty.field-0 in
-          let start = way.start_tag-start.result in
-          let is_longer : names way.borrow-push.new ≡ around ++ [ tag.name.now ] =
-            ap names way.push.ensures.value ∙ names_and known.path_to-path.result tag.name ∙ ap (λ it. it ++ [ tag.name.now ]) is_path in
-          let is_read : way.deref-in-Empty.result.now ≡ way.borrow-push.new = grind with_elements in
-          let editable : is_editable (around ++ [ tag.name.now ]) ≡ true =
-            ap is_editable (sym (ap names is_read ∙ is_longer)) ∙ sym way.is_editable-in-Empty.ensures.value ∙ grind in
-          let same_start : take (length start) change.text ≡ start = grind with_elements in
-          let is_new : change.text ≡ written (Piece.Open tag) ++ drop (length start) change.text =
-            sym (take-append-drop (length start) change.text)
-            ∙ ap (λ it. it ++ drop (length start) change.text) (same_start ∙ way.start_tag-start.ensures.value) in
-          inr (inl (known.element-pieces.value, known.element-pieces.is, one,
-            subst (λ it. MayBecome around it change.text) (sym way.in-Empty.is)
-              (drop (length start) change.text, editable, is_new)))
-      | inr (inr way) ↦ absurd (grind only (agreed, way.value-is))
-    ]
-
--- ---- The view that an edit has to give
-
-at_mapped : {A : Type 0} (f : A → List ℕ) (items : List A) (index : ℕ) (item : A)
-    → get_elem? items index ≡ some item
-    → get_or (map f items) index [] ≡ f item
-at_mapped f [] index item found = absurd (grind only found)
-at_mapped f (first ∷ rest) zero item found = ap f (grind only found)
-at_mapped f (first ∷ rest) (suc index) item found = at_mapped f rest index item found
-
-behind_mapped : {A : Type 0} (f : A → List ℕ) (items : List A) (index : ℕ)
-    → length items ≤ index
-    → get_or (map f items) index [] ≡ []
-behind_mapped f [] index behind = refl
-behind_mapped f (first ∷ rest) zero behind = absurd omega
-behind_mapped f (first ∷ rest) (suc index) behind = behind_mapped f rest index omega
-
-pub expected-size_of-returns {𝓁} : expected-size_of-returns-goal {𝓁}
-expected-size_of-returns known =
-    let binaries = known.args.binaries.now in
-    let index = known.args.index in
-    elim known.match-get.branch [
-      | inl way ↦
-          let there : get_elem? binaries index ≡ some way.in-Some.field-0.now = grind with_elements in
-          way.value-is ∙ way.len.ensures.value ∙ ap length (sym (at_mapped (λ it. it.now) binaries index _ there))
-      | inr way ↦
-          let behind : length binaries ≤ index = grind with_elements in
-          way.value-is ∙ ap length (sym (behind_mapped (λ it. it.now) binaries index behind))
-    ]
 
 pub expected-with_value-loop-field-preserved {𝓁} : expected-with_value-loop-field-preserved-goal {𝓁}
 expected-with_value-loop-field-preserved known =
@@ -311,61 +192,285 @@ expected-parted-returns known parts found =
       (whole, known.split_off-behind.ensures.keeps, grind,
         subst (AreVersions index) is_front all, subst StartsAnew is_rest anew)
 
--- ---- An entry that moves
+-- ---- Edits as chains of steps
 
-parts : {A : Type 0} (items : List A) (start middle end : ℕ) → start ≤ middle → middle ≤ end
-    → items ≡ take start items ++ (between items start middle ++ (between items middle end ++ drop end items))
-parts items start middle end low high =
-    let cut : (from to : ℕ) → from ≤ to → drop from items ≡ between items from to ++ drop to items =
-      λ from to fits.
-        let there : from + (to - from) ≡ to = omega in
-        sym (take-append-drop (to - from) (drop from items))
-        ∙ (λ i. sym (drop-take from to items) i ++ (drop-drop (to - from) from items ∙ ap (λ count. drop count items) there) i) in
-    sym (take-append-drop start items) ∙ ap (λ it. take start items ++ it) (cut start middle low ∙ ap (λ it. between items start middle ++ it) (cut middle end high))
+pub edits-impl-Document-a-with_text-returns-then-start-end {𝓁} : edits-impl-Document-a-with_text-returns-then-start-end-goal {𝓁}
+edits-impl-Document-a-with_text-returns-then-start-end known it found =
+    one_step (Action.filled known.args.within known.args.name.now known.args.protects known.args.text.now) (inr refl)
+      (known.with_filled.ensures.value it found)
 
-pub edits-swapped-returns {𝓁} : edits-swapped-returns-goal {𝓁}
-edits-swapped-returns known =
-    let pieces = known.args.pieces.now in
-    let front = take known.args.start pieces in
-    let one = between pieces known.args.start known.args.middle in
-    let other = between pieces known.args.middle known.args.end in
-    let last = drop known.args.end pieces in
-    let texts : known.borrow-extend_from_slice-3.new
-          ≡ written_all front ++ (written_all other ++ (written_all one ++ written_all last)) =
-      grind (with_elements, append_assoc) in
-    texts
-    ∙ ap (λ it. written_all front ++ (written_all other ++ it)) (sym (written_join one last))
-    ∙ ap (λ it. written_all front ++ it) (sym (written_join other (one ++ last)))
-    ∙ sym (written_join front (other ++ (one ++ last)))
+pub edits-impl-Document-a-with_text-with_filled-2-requires {𝓁} : edits-impl-Document-a-with_text-with_filled-2-requires-goal {𝓁}
+edits-impl-Document-a-with_text-with_filled-2-requires known =
+    let is_read : known.deref.result.now ≡ known.in_ok-pieces.field-0 = grind with_elements in
+    subst (IsDocument known.in_ok-opened.field-0.text) (sym is_read)
+      (known.pieces-pieces.ensures.value known.in_ok-pieces.field-0 known.in_ok-pieces.is)
 
-pub edits-impl-Document-a-with_exchanged-returns {𝓁} : edits-impl-Document-a-with_exchanged-returns-goal {𝓁}
-edits-impl-Document-a-with_exchanged-returns known moved found =
-    let document = known.args.self.now in
+pub edits-impl-Document-a-with_text-returns {𝓁} : edits-impl-Document-a-with_text-returns-goal {𝓁}
+edits-impl-Document-a-with_text-returns known it found =
+    joined (one_step Action.opened (inl refl) (known.with_opened-opened.ensures.value known.in_ok-opened.field-0 known.in_ok-opened.is))
+      (one_step (Action.filled known.args.within known.args.name.now known.args.protects known.args.text.now) (inr refl)
+        (known.with_filled-2.ensures.value it found))
+
+pub edits-impl-Document-a-with_new_field-returns {𝓁} : edits-impl-Document-a-with_new_field-returns-goal {𝓁}
+edits-impl-Document-a-with_new_field-returns known it found =
+    let field = known.args.field.now in
+    let is_new : known.deref.result.now ≡ written_all (field_pieces field) =
+      grind (with_elements, known.field.ensures.value known.in_ok-field.field-0 known.in_ok-field.is) in
+    one_step (Action.added (Within.Entry known.args.entry) (field_pieces field)) (field, (0, refl), inr (inr refl))
+      (known.with_added.ensures.value it (field_pieces field) found is_new)
+
+pub edits-impl-Document-a-with_value-returns-then-not-was_protected {𝓁} : edits-impl-Document-a-with_value-returns-then-not-was_protected-goal {𝓁}
+edits-impl-Document-a-with_value-returns-then-not-was_protected known it found =
+    let field = known.args.field.now in
+    let is_text : known.deref-then-not-was_protected.result.now ≡ value_text true field.value =
+      grind (with_elements, known.value.ensures.value known.in_ok-value.field-0 known.in_ok-value.is) in
+    widened (λ action may. (field, (0, refl), inr (inl (subst (λ text. MayFill (Within.Field known.args.entry) VALUE true text action) is_text may))))
+      (known.with_text.ensures.value it found)
+
+pub edits-impl-Document-a-with_value-returns {𝓁} : edits-impl-Document-a-with_value-returns-goal {𝓁}
+edits-impl-Document-a-with_value-returns known it found =
+    let field = known.args.field.now in
+    let kept = known.args.was_protected in
+    let is_text : known.deref-3.result.now ≡ value_text kept field.value =
+      grind (with_elements, known.value-2.ensures.value known.in_ok-value-2.field-0 known.in_ok-value-2.is) in
+    widened (λ action may. (field, (0, refl), inl (kept, subst (λ text. MayFill (Within.Field known.args.entry) VALUE false text action) is_text may)))
+      (known.with_text-2.ensures.value it found)
+
+same_document : {May : Action → Type 0} {before after : Document} → after ≡ before → Runs May before after
+same_document {May = May} {before = before} same = subst (Runs May before) (sym same) (nothing before)
+
+pub edits-impl-Document-a-with_dropped_versions-loop-document-init {𝓁} : edits-impl-Document-a-with_dropped_versions-loop-document-init-goal {𝓁}
+edits-impl-Document-a-with_dropped_versions-loop-document-init known =
+    same_document known.copy-document.ensures.value
+
+pub edits-impl-Document-a-with_dropped_versions-loop-document-preserved {𝓁} : edits-impl-Document-a-with_dropped_versions-loop-document-preserved-goal {𝓁}
+edits-impl-Document-a-with_dropped_versions-loop-document-preserved known =
+    joined known.loop-document.invariant
+      (one_step (Action.dropped known.args.entry) (inr (inr refl))
+        (known.without_oldest-document.ensures.value known.in_ok-document.field-0 known.in_ok-document.is))
+
+pub edits-impl-Document-a-with_history-returns {𝓁} : edits-impl-Document-a-with_history-returns-goal {𝓁}
+edits-impl-Document-a-with_history-returns known it found =
+    let opened = widened (λ action may. inl may) (known.with_container-ready.ensures.value known.in_ok-ready.field-0 known.in_ok-ready.is) in
+    let kept = one_step (Action.kept known.args.entry) (inr (inl refl))
+        (known.with_version-kept.ensures.value known.in_ok-kept.field-0 known.in_ok-kept.is) in
+    joined opened (joined kept (known.with_dropped_versions-2.ensures.value it found))
+
+-- One of a part of the items is one of all.
+one_of_more : {A : Type 0} (front : List A) (item : A) (back : List A) → IsOneOf item (front ++ item ∷ back)
+one_of_more [] item back = (0, refl)
+one_of_more (first ∷ front) item back = let (at, there) = one_of_more front item back in (suc at, there)
+
+only_one : {A : Type 0} {one item : A} → IsOneOf one [ item ] → one ≡ item
+only_one (zero, there) = grind only there
+only_one (suc at, there) = absurd (grind only there)
+
+pub edits-impl-Document-a-with_fields-loop-field-init {𝓁} : edits-impl-Document-a-with_fields-loop-field-init-goal {𝓁}
+edits-impl-Document-a-with_fields-loop-field-init known =
+    ([], grind with_lists, same_document known.copy-document.ensures.value)
+
+pub edits-impl-Document-a-with_fields-loop-field-preserved {𝓁} : edits-impl-Document-a-with_fields-loop-field-preserved-goal {𝓁}
+edits-impl-Document-a-with_fields-loop-field-preserved known =
+    let field = known.in-Some.field-0.now in
+    let left = known.borrow-next.new in
+    let front : known.loop-field.field-iterator ≡ field ∷ left = grind with_lists in
+    let (done, all, before) = known.loop-field.invariant in
+    let whole : done ++ field ∷ left ≡ known.args.fields.now = ap (λ it. done ++ it) (sym front) ∙ all in
+    let is_field : IsOneOf field known.args.fields.now = subst (IsOneOf field) whole (one_of_more done field left) in
+    let next = widened {Many = MayWrite known.args.entry known.args.fields.now}
+        (λ action (own, is_one, may). (field, is_field, subst (λ it. ((is_protected : Bool) × MayFill (Within.Field known.args.entry) VALUE false (value_text is_protected it.value) action) ⊎ (MayFill (Within.Field known.args.entry) VALUE true (value_text true it.value) action ⊎ (action ≡ Action.added (Within.Entry known.args.entry) (field_pieces it)))) (only_one is_one) may))
+        (known.with_field-document.ensures.value known.in_ok-document.field-0 known.in_ok-document.is) in
+    (done ++ [ field ], append_assoc done [ field ] left ∙ whole, joined before next)
+
+pub edits-impl-Document-a-with_container-returns {𝓁} : edits-impl-Document-a-with_container-returns-goal {𝓁}
+edits-impl-Document-a-with_container-returns known it found =
+    let name = known.args.name.now in
+    elim known.match-find.branch [
+      | inl way ↦ elim way.if-start-end.branch [
+          | inl own ↦ same_document (grind only (found, way.value-is, own.value-is, own.copy.ensures.value))
+          | inr own ↦ one_step Action.opened (inl refl) (own.with_opened.ensures.value it (sym own.value-is ∙ sym way.value-is ∙ found))
+        ]
+      | inr way ↦
+          let is_new : way.deref-in-None-4.result.now ≡ written_all (element name []) =
+            grind (with_elements, way.element.ensures.value []) in
+          one_step (Action.added known.args.within (element name [])) (inr refl)
+            (way.with_added.ensures.value it (element name []) (sym way.value-is ∙ found) is_new)
+    ]
+
+pub edits-impl-Document-a-with_leaf-returns {𝓁} : edits-impl-Document-a-with_leaf-returns-goal {𝓁}
+edits-impl-Document-a-with_leaf-returns known it found =
+    let name = known.args.name.now in
+    let text = known.args.text.now in
+    elim known.match-find_leaf.branch [
+      | inl way ↦ widened (λ action may. inl may) (way.with_text.ensures.value it (sym way.value-is ∙ found))
+      | inr way ↦
+          let is_new : way.deref-in-None-3.result.now ≡ written_all (leaf name text) =
+            grind (with_elements, way.leaf.ensures.value) in
+          one_step (Action.added known.args.within (leaf name text)) (inr refl)
+            (way.with_added.ensures.value it (leaf name text) (sym way.value-is ∙ found) is_new)
+    ]
+
+pub edits-impl-Document-a-with_times-returns {𝓁} : edits-impl-Document-a-with_times-returns-goal {𝓁}
+edits-impl-Document-a-with_times-returns known it found =
+    let entry = known.args.entry in
+    let now = known.args.now in
+    let ready = widened {Many = MayTime entry known.args.moves now} (λ action may. inl may)
+        (known.with_container-ready.ensures.value known.in_ok-ready.field-0 known.in_ok-ready.is) in
+    let is_text = known.time-text.ensures.value known.in_ok-text.field-0 known.in_ok-text.is in
+    let timed : (name : List ℕ) → IsTime known.args.moves name → (text : List ℕ) → text ≡ known.in_ok-text.field-0
+          → (action : Action) → MaySet (Within.Times entry) name text action → MayTime entry known.args.moves now action =
+      λ name own text same action may.
+        inr (name, own, subst (λ text. MaySet (Within.Times entry) name text action) (same ∙ is_text) may) in
+    let changed = widened {Many = MayTime entry known.args.moves now} (timed MODIFIED (inl refl) known.deref.result.now (grind with_elements))
+        (known.with_leaf-changed.ensures.value known.in_ok-changed.field-0 known.in_ok-changed.is) in
+    let seen = widened {Many = MayTime entry known.args.moves now} (timed ACCESSED (inr (inl refl)) known.deref-2.result.now (grind with_elements))
+        (known.with_leaf-seen.ensures.value known.in_ok-seen.field-0 known.in_ok-seen.is) in
+    let both = joined ready (joined changed seen) in
+    elim known.if-moves.branch [
+      | inl way ↦
+          joined both (widened {Many = MayTime entry known.args.moves now} (timed MOVED (inr (inr (way.if-moves.is, refl))) way.deref-then-moves.result.now (grind with_elements))
+            (way.with_leaf.ensures.value it (sym way.value-is ∙ found)))
+      | inr way ↦ subst (Runs (MayTime entry known.args.moves now) known.args.self.now) (grind only (found, way.value-is)) both
+    ]
+pub edits-impl-Document-a-with_bin-returns {𝓁} : edits-impl-Document-a-with_bin-returns-goal {𝓁}
+edits-impl-Document-a-with_bin-returns known it found =
+    let id = known.args.id.now in
+    let now = known.args.now in
+    let before = known.in_ok-before.field-0 in
+    let (is_it, is_view) = known.checked.ensures.value it found in
+    let one : known.deref.result.now ≡ to_base64 id = grind (with_elements, known.to_base64.ensures.value) in
+    let two : known.deref-2.result.now ≡ time_text now =
+      grind (with_elements, known.time.ensures.value known.in_ok-time.field-0 known.in_ok-time.is) in
+    let named = widened {Many = MaySetBin id now} (λ action may. inl (subst (λ text. MaySet Within.Meta BIN text action) one may))
+        (known.with_leaf-named.ensures.value known.in_ok-named.field-0 known.in_ok-named.is) in
+    let timed = widened {Many = MaySetBin id now} (λ action may. inr (subst (λ text. MaySet Within.Meta BIN_CHANGED text action) two may))
+        (known.with_leaf-timed.ensures.value known.in_ok-timed.field-0 known.in_ok-timed.is) in
+    (subst (Runs (MaySetBin id now) known.args.self.now) (sym is_it) (joined named timed),
+      (before, before, known.view-before.ensures.value before known.in_ok-before.is, subst (λ it. IsViewOf it before) (sym is_it) is_view, refl))
+
+pub edits-impl-Document-a-bin_for-returns {𝓁} : edits-impl-Document-a-bin_for-returns-goal {𝓁}
+edits-impl-Document-a-bin_for-returns known bin found =
+    let id = known.in-Some-id_at.field-0 in
+    let own = known.in-Some-group_with.field-0 in
+    let there = known.id_at.ensures.value id (known.in_ok-id_at.is ∙ ap Ok known.in-Some-id_at.is) in
+    let own_id = known.in_ok-own_id.field-0 in
+    let is_own : known.id_at-2.result ≡ Ok (Some own_id) =
+      grind only (known.ok_or-own_id.ensures.value, known.in_ok-own_id.is, known.in_ok-id_at-2.is) in
+    let own_there = known.id_at-2.ensures.value own_id is_own in
+    elim known.if-same.branch [
+      | inl way ↦
+          let equal : own_id ≡ id =
+            let is_one : known.deref-3.result.now ≡ own_id = grind with_elements in
+            let is_other : known.deref-4.result.now ≡ id = grind with_elements in
+            sym is_one ∙ same-is _ _ (sym known.same.ensures.value ∙ way.if-same.is) ∙ is_other in
+          let is_bin : own ≡ bin = grind only (found, way.value-is) in
+          (id, there, subst (λ group. Holds (Within.Group group) ID (to_base64 id) known.args.self.now) is_bin
+            (subst (λ it. Holds (Within.Group own) ID (to_base64 it) known.args.self.now) equal own_there))
+      | inr way ↦ absurd (grind only (found, way.value-is))
+    ]
+
+pub edits-impl-Document-a-id_at-returns {𝓁} : edits-impl-Document-a-id_at-returns-goal {𝓁}
+edits-impl-Document-a-id_at-returns known id found =
     let pieces = known.in_ok-pieces.field-0 in
-    let start = known.args.start in
-    let end = known.args.end in
-    let place = known.args.place in
-    let is_read : known.read.result ≡ Some pieces = grind only (known.ok_or-pieces.ensures.value, known.in_ok-pieces.is) in
-    let is_text : known.deref.result.now ≡ document.text = grind with_elements in
-    let is_document : IsDocument document.text pieces =
-      (sym (known.read.ensures.all pieces is_read ∙ is_text), known.read.ensures.formed pieces is_read, known.read.ensures.nested pieces is_read) in
-    let is_entry : is_element ENTRY (between pieces start end) ≡ true =
-      grind (with_elements, known.is_element.ensures.value, known.if-not-is_element.is) in
-    let in_order : start ≤ end = known.if-start-end.is in
-    let new : Document = record { fields = known.clone.result; mark = document.mark; text = known.if-place-start.text } in
-    let same_fields : new.fields ≡ document.fields = grind with_lists in
-    let split = λ (a b c : ℕ) (low : a ≤ b) (high : b ≤ c).
-      subst (IsDocument document.text) (parts pieces a b c low high) is_document in
-    subst (IsMoveOf document) (grind only found)
-      (elim known.if-place-start.branch [
-        | inl way ↦
-            let low = way.if-place-start.is in
-            (same_fields, refl, (take place pieces, between pieces place start, between pieces start end, drop end pieces,
-              inr is_entry, split place start end low in_order,
-              way.text-is ∙ way.swapped-text.ensures.value ∙ grind with_elements))
-        | inr way ↦
-            let high : end ≤ place = grind only (known.not-then-start-place.branch, way.if-place-start.is) in
-            (same_fields, refl, (take start pieces, between pieces start end, between pieces end place, drop place pieces,
-              inl is_entry, split start end place in_order high,
-              way.text-is ∙ way.swapped-text-else-place-start.ensures.value ∙ grind with_elements))
-      ])
+    let at = known.in-Some.field-0.start in
+    let tag = known.in-Open.field-0 in
+    let text = known.in_ok-text.field-0.0.now in
+    let behind = known.in_ok-text.field-0.1.now in
+    let is_same : known.in_ok-id.field-0 ≡ id = grind only found in
+    let is_read : known.deref-tag.result.now ≡ pieces = grind with_elements in
+    let there : get_elem? pieces at ≡ some (Piece.Open tag) =
+      ap (λ it. get_elem? it at) (sym is_read) ∙ known.element-value.is ∙ ap some known.in-Open.is in
+    let is_front : known.index.result.now ≡ take at pieces = grind with_elements in
+    let is_behind : known.index-2.result.now ≡ drop (suc at) pieces = grind with_elements in
+    let is_place = ap place_behind (sym is_front) ∙ known.stands_in.ensures.value known.if-not-stands_in.is in
+    let is_name = same-is tag.name.now known.args.name.now (sym known.same.ensures.value ∙ known.if-not-same.is) in
+    let (only, parts, is_only) = known.only_text.ensures.some known.in_ok-text.field-0
+        (grind only (known.ok_or-text.ensures.value, known.in_ok-text.is)) in
+    let means = known.meaning.ensures.value known.in_ok-ok_or.field-0 (grind only (known.ok_or.ensures.value, known.in_ok-ok_or.is)) in
+    let is_base64 : to_base64 known.in_ok-id.field-0 ≡ known.in_ok-ok_or.field-0 =
+      known.from_base64.ensures.read known.in_ok-id.field-0 (grind only (known.ok_or-id.ensures.value, known.in_ok-id.is)) ∙ grind with_elements in
+    let whole : pieces ≡ take at pieces ++ Piece.Open tag ∷ (only ++ behind) =
+      around_one pieces at (Piece.Open tag) there ∙ ap (λ it. take at pieces ++ Piece.Open tag ∷ it) (sym is_behind ∙ parts) in
+    (pieces, take at pieces, only, behind, (tag, (text,
+      known.pieces-pieces.ensures.value pieces known.in_ok-pieces.is, whole, is_place, is_name, is_only,
+      subst (Means text) (sym is_base64 ∙ ap to_base64 is_same) means)))
+
+pub edits-impl-Document-a-add_entry-with_added-edited-requires {𝓁} : edits-impl-Document-a-add_entry-with_added-edited-requires-goal {𝓁}
+edits-impl-Document-a-add_entry-with_added-edited-requires known =
+    let is_read : known.deref-7.result.now ≡ known.in_ok-pieces.field-0 = grind with_elements in
+    subst (IsDocument known.args.self.now.text) (sym is_read)
+      (known.pieces-pieces.ensures.value known.in_ok-pieces.field-0 known.in_ok-pieces.is)
+
+pub edits-impl-Document-a-with_new_group-with_added-edited-requires {𝓁} : edits-impl-Document-a-with_new_group-with_added-edited-requires-goal {𝓁}
+edits-impl-Document-a-with_new_group-with_added-edited-requires known =
+    let is_read : known.deref-5.result.now ≡ known.in_ok-pieces.field-0 = grind with_elements in
+    subst (IsDocument known.args.self.now.text) (sym is_read)
+      (known.pieces-pieces.ensures.value known.in_ok-pieces.field-0 known.in_ok-pieces.is)
+
+pub edits-impl-Document-a-with_new_group-returns {𝓁} : edits-impl-Document-a-with_new_group-returns-goal {𝓁}
+edits-impl-Document-a-with_new_group-returns known it found =
+    let id = known.args.id.now in
+    let now = known.args.now in
+    let new = group_pieces known.args.name.now known.args.icon.now id now in
+    let before = known.in_ok-before.field-0 in
+    let after = known.in_ok-expected.field-0 in
+    let (is_it, is_view) = known.checked.ensures.value it found in
+    let is_new : known.deref-6.result.now ≡ written_all new =
+      grind (with_elements, known.group-new.ensures.value known.in_ok-new.field-0 known.in_ok-new.is) in
+    let performed = known.with_added-edited.ensures.value known.in_ok-edited.field-0 new known.in_ok-edited.is is_new in
+    let is_name : known.to_vec.result ≡ known.args.name.now = grind with_elements in
+    let grown = subst (λ name. IsGroupAdded known.args.parent name before after) is_name
+        (known.with_group.ensures.value after (grind only (known.ok_or-expected.ensures.value, known.in_ok-expected.is))) in
+    (subst (Performs (Action.added (Within.Group known.args.parent) new) known.args.self.now) (sym is_it) performed,
+      (before, after, known.view-before.ensures.value before known.in_ok-before.is, subst (λ it. IsViewOf it after) (sym is_it) is_view, grown))
+
+pub edits-impl-Document-a-move_entry-with_moved-moved-requires {𝓁} : edits-impl-Document-a-move_entry-with_moved-moved-requires-goal {𝓁}
+edits-impl-Document-a-move_entry-with_moved-moved-requires known =
+    let is_read : known.deref-7.result.now ≡ known.in_ok-pieces.field-0 = grind with_elements in
+    subst (IsDocument known.in_ok-timed.field-0.text) (sym is_read)
+      (known.pieces-pieces.ensures.value known.in_ok-pieces.field-0 known.in_ok-pieces.is)
+
+pub edits-impl-Document-a-recycle-returns {𝓁} : edits-impl-Document-a-recycle-returns-goal {𝓁}
+edits-impl-Document-a-recycle-returns known it found =
+    let before = known.args.self.now in
+    elim known.match-bin_for.branch [
+      | inl way ↦
+          let bin = way.in-Some.field-0 in
+          (before, (bin, inl refl, known.bin_for.ensures.value bin (known.in_ok-bin_for.is ∙ ap Ok way.in-Some.is),
+            way.move_entry.ensures.value it (sym way.value-is ∙ found)))
+      | inr way ↦
+          let ready = way.in_ok-ready.field-0 in
+          let bin = way.in_ok-bin.field-0 in
+          let grown = way.in_ok-grown.field-0 in
+          let is_bin : way.bin_for-in-None.result ≡ Ok (Some bin) =
+            grind only (way.ok_or-bin.ensures.value, way.in_ok-bin.is, way.in_ok-bin_for-2.is) in
+          let (runs, same) = way.with_bin-ready.ensures.value ready way.in_ok-ready.is in
+          (ready, (bin,
+            inr (grown, way.with_new_group-grown.ensures.value grown way.in_ok-grown.is, runs, same),
+            way.bin_for-in-None.ensures.value bin is_bin,
+            way.move_entry-in-None.ensures.value it (sym way.value-is ∙ found)))
+    ]
+
+pub expected-newest-returns {𝓁} : expected-newest-returns-goal {𝓁}
+expected-newest-returns known left found =
+    let versions = known.args.versions in
+    let limits = known.args.limits.now in
+    let count = known.args.count in
+    let gone = known.gone.result in
+    let front = take gone versions in
+    let is_left : left ≡ drop gone versions = sym (grind only found) ∙ known.split_off.ensures.rest in
+    let fits : count ≤ length versions = grind with_lists in
+    let is_gone : gone + count ≡ length versions = grind (with_lists, known.gone.is) in
+    let is_long : length left ≡ count = ap length is_left ∙ length-drop gone versions ∙ omega (is_gone) in
+    let whole : versions ≡ front ++ left = sym (take-append-drop gone versions) ∙ ap (λ it. front ++ it) (sym is_left) in
+    let no_more : (most : ℕ) → limits.items ≡ some most → length left ≤ most =
+      λ most is_limit. grind (is_long, is_limit, known.is_some_and.ensures.value, known.if-is_some_and.is) in
+    let no_less : limits.size ≡ none → (left ≡ versions) ⊎ ((most : ℕ) × (limits.items ≡ some most) × (length left ≡ most)) =
+      λ no_size. elim known.not-then-is_none.branch [
+        | inl way ↦ absurd (grind (no_size, known.is_none.ensures.value, way.if-is_none.is))
+        | inr (inl way) ↦
+            let none_gone : gone ≡ 0 = omega (is_gone, way.len-then-is_none.ensures.value, way.if-count-len-then-is_none.is) in
+            inl (is_left ∙ ap (λ count. drop count versions) none_gone)
+        | inr (inr way) ↦ inr (count, grind (with_elements, known.eq-is_most.ensures.value, way.if-not-is_most.is), is_long)
+      ] in
+    (((front, whole), no_more, no_less), is_long)

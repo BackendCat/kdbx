@@ -1,9 +1,9 @@
 //! What the view has to be after an edit, made out of the view before it. So an edit can be compared with it.
 
 
-ghost { from Rattle.kdbx.specs.Edits use AreVersions, IsAdded, IsAt, IsFiled, IsGroupAdded, IsRenamed, AreFieldsSet, StartsAnew, all_moved, attachments_size, behind_new, below_new, fields_size, filed, fits, in_new, is_within, kept, less, total_size, with_value, with_values };
+ghost { from Rattle.kdbx.specs.Edits use AreFieldsSet, AreLeft, AreVersions, IsAdded, IsAt, IsFiled, IsGroupAdded, IsRenamed, StartsAnew, all_moved, behind_new, below_new, filed, in_new, with_value, with_values };
 ghost { from Rattle.kdbx.specs.Reading use change, renamed };
-ghost { from native.List use drop, get_or, take };
+ghost { from native.List use drop, length, take };
 ghost { from std.List use map };
 
 use super::places::same;
@@ -24,10 +24,16 @@ pub fn is_same(a: &Vault<'_>, b: &Vault<'_>) -> bool
     a == b
 }
 
-/// The view after new values are set, and how many earlier versions the entry has in it. `None` if there is no such entry, if
-/// it is an earlier version, or if its versions have earlier versions themselves.
-pub fn with_set<'a>(before: Vault<'a>, index: usize, new: Vec<EntryField>, limits: &HistoryLimits) -> Option<(Vault<'a>, usize)>
-    ensures { (it : _) → result ≡ Some it → AreFieldsSet index new limits.now before it.0 }
+/// The view after new values are set, with this many earlier versions left. `None` if there is no such entry, if it is an
+/// earlier version, if its versions have earlier versions themselves, or if the limits want another number.
+pub fn with_set<'a>(
+    before: Vault<'a>,
+    index: usize,
+    new: Vec<EntryField>,
+    limits: &HistoryLimits,
+    left_count: usize,
+) -> Option<Vault<'a>>
+    ensures { (after : _) → result ≡ Some after → AreFieldsSet index new limits.now before after }
 {
     let Vault { groups, entries, binaries } = before;
     let (mut entries, it, versions, rest) = parted(entries, index)?;
@@ -36,15 +42,33 @@ pub fn with_set<'a>(before: Vault<'a>, index: usize, new: Vec<EntryField>, limit
     let mut old = copied(&it);
     old.version_of = Some(index);
     versions.push(old);
-    let mut left = kept(limits, &binaries, versions);
-    let left_count = left.len();
+    let mut left = newest(limits, versions, left_count)?;
     let mut rest = all_moved(count, left_count, rest)?;
     let mut it = it;
     it.fields = with_values(it.fields, new);
     entries.push(it);
     entries.append(&mut left);
     entries.append(&mut rest);
-    Some((Vault { groups, entries, binaries }, left_count))
+    Some(Vault { groups, entries, binaries })
+}
+
+/// The last ones of these versions. `None` if the limits want another number.
+fn newest(limits: &HistoryLimits, versions: Vec<Entry>, count: usize) -> Option<Vec<Entry>>
+    ensures { (left : _) → result ≡ Some left → AreLeft limits.now versions left × (length left ≡ count) }
+{
+    let mut versions = versions;
+    if count > versions.len() {
+        return None;
+    }
+    let is_most = limits.items == Some(count);
+    if limits.items.is_some_and(|most| count > most) {
+        return None;
+    }
+    if limits.size.is_none() && count < versions.len() && !is_most {
+        return None;
+    }
+    let gone = versions.len() - count;
+    Some(versions.split_off(gone))
 }
 
 /// The view with a new entry, which has `at` entries before it.
@@ -257,6 +281,7 @@ fn with_value(fields: Vec<EntryField>, new: EntryField) -> Vec<EntryField>
         if let Some(it) = new {
             if same(&field.name, &it.name) {
                 field.value = it.value;
+                field.is_protected = field.is_protected || it.is_protected;
                 new = None;
             } else {
                 new = Some(it);
@@ -283,65 +308,4 @@ pub fn all_moved(before: usize, now: usize, entries: Vec<Entry>) -> Option<Vec<E
         moved.push(entry);
     }
     Some(moved)
-}
-
-/// The versions without the oldest ones, so that the rest fits.
-pub fn kept(limits: &HistoryLimits, binaries: &[&[u8]], versions: Vec<Entry>) -> Vec<Entry>
-    ensures { result ≡ kept limits.now (map (λ it. it.now) binaries.now) versions }
-{
-    let mut versions = versions;
-    while !versions.is_empty() && !fits(limits, binaries, &versions) {
-        versions.remove(0);
-    }
-    versions
-}
-
-fn fits(limits: &HistoryLimits, binaries: &[&[u8]], versions: &[Entry]) -> bool
-    ensures { result ≡ fits limits.now (map (λ it. it.now) binaries.now) versions.now }
-{
-    if let Some(items) = limits.items {
-        if versions.len() > items {
-            return false;
-        }
-    }
-    let Some(size) = limits.size else { return true };
-    are_within(size, binaries, versions)
-}
-
-/// Whether the versions together are of this size or smaller.
-fn are_within(size: u64, binaries: &[&[u8]], versions: &[Entry]) -> bool
-    ensures { result ≡ is_within (total_size (map (λ it. it.now) binaries.now) versions.now) (Some size) }
-{
-    let mut left = size;
-    for version in versions {
-        match without_entry(left, binaries, version) {
-            Some(rest) => left = rest,
-            None => return false,
-        }
-    }
-    true
-}
-
-/// What is left of a size without this entry, if it fits.
-fn without_entry(size: u64, binaries: &[&[u8]], entry: &Entry) -> Option<u64>
-    ensures { result ≡ less size (fields_size entry.now.fields + attachments_size (map (λ it. it.now) binaries.now) entry.now.attachments) }
-{
-    let mut left = size;
-    for field in &entry.fields {
-        left = left.checked_sub(field.name.len() as u64)?.checked_sub(field.value.len() as u64)?;
-    }
-    for attachment in &entry.attachments {
-        let count = size_of(binaries, attachment.binary);
-        left = left.checked_sub(attachment.name.len() as u64)?.checked_sub(count as u64)?;
-    }
-    Some(left)
-}
-
-fn size_of(binaries: &[&[u8]], index: usize) -> usize
-    ensures { result ≡ length (get_or (map (λ it. it.now) binaries.now) index []) }
-{
-    match binaries.get(index) {
-        Some(binary) => binary.len(),
-        None => 0,
-    }
 }

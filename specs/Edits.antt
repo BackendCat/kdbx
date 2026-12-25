@@ -1,19 +1,23 @@
 -- What a view is after an edit, told by the view before it. A reader has to trust this file too.
 
-from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌
-from Rattle.kdbx.specs use same
-from Rattle.kdbx.specs.Changes use IsChangeOf
-from Rattle.kdbx.specs.Steps use is_element
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.encoding.specs use to_base64
+from Rattle.kdbx.specs use IsOnlyText, same
 from Rattle.kdbx.specs.Document use IsDocument, IsViewOf
+from Rattle.kdbx.specs.Elements use element, entry_pieces, escaped, field_pieces, group_pieces, leaf, time_text, value_text
 from Rattle.kdbx.specs.Reading use change, renamed
+from Rattle.kdbx.specs.Steps use Action, Performs, Runs, place_behind
 from Rattle.kdbx.types use
-    document-Document as Document, expected-HistoryLimits as HistoryLimits, places-ENTRY as ENTRY, vault-Attachment as Attachment,
-    vault-Entry as Entry, vault-EntryField as EntryField, vault-Group as Group, vault-Vault as Vault
-from Rattle.xml.specs use written_all
-from Rattle.xml.types use pieces-Piece as Piece
-from native.Bool use leb, ltb
-from native.List use get_or, length
-from std.Bool use Bool, cond, false, true, ◌&&◌
+    document-Document as Document, expected-HistoryLimits as HistoryLimits, places-ACCESSED as ACCESSED, places-BIN as BIN,
+    places-BIN_CHANGED as BIN_CHANGED, places-BIN_ICON as BIN_ICON, places-HISTORY as HISTORY, places-ID as ID,
+    places-MODIFIED as MODIFIED, places-MOVED as MOVED, places-NAME as NAME, places-ORIGIN as ORIGIN, places-TIMES as TIMES,
+    places-VALUE as VALUE, standing-Within as Within, vault-Entry as Entry, vault-EntryField as EntryField,
+    vault-Group as Group, vault-Vault as Vault
+from Rattle.xml.specs use Means
+from Rattle.xml.types use pieces-Piece as Piece, pieces-Tag as Tag
+from native.Bool use ltb
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, true, ◌||◌
 from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
@@ -21,11 +25,14 @@ from std.Path use ◌≡◌
 
 -- ---- Fields
 
--- The first field with this name gets the new value and stays as protected as it was. If there is none, the new one is added.
+-- The first field with this name gets the new value. It is protected if it was, or if the new one is. If there is none, the
+-- new one is added.
 abbrev pub with_value : EntryField → List EntryField → List EntryField
 with_value new [] = [ new ]
 with_value new (it ∷ rest) =
-    cond (same it.name new.name) (record it { value = new.value } ∷ rest) (it ∷ with_value new rest)
+    cond (same it.name new.name)
+      (record it { value = new.value; is_protected = it.is_protected || new.is_protected } ∷ rest)
+      (it ∷ with_value new rest)
 
 abbrev pub with_values : List EntryField → List EntryField → List EntryField
 with_values [] fields = fields
@@ -61,36 +68,6 @@ abbrev pub StartsAnew : List Entry → Type 0
 StartsAnew [] = Unit {0}
 StartsAnew (it ∷ _) = it.version_of ≡ none
 
-abbrev pub fields_size : List EntryField → ℕ
-fields_size [] = 0
-fields_size (it ∷ rest) = length it.name + length it.value + fields_size rest
-
-abbrev pub attachments_size : (binaries : List (List ℕ)) → List Attachment → ℕ
-attachments_size binaries [] = 0
-attachments_size binaries (it ∷ rest) = length it.name + length (get_or binaries it.binary []) + attachments_size binaries rest
-
-abbrev pub total_size : (binaries : List (List ℕ)) → List Entry → ℕ
-total_size binaries [] = 0
-total_size binaries (it ∷ rest) = fields_size it.fields + attachments_size binaries it.attachments + total_size binaries rest
-
--- What is left of a size, if so much fits into it.
-abbrev pub less : (size count : ℕ) → Option ℕ
-less size count = cond (leb count size) (some (size - count)) none
-
-abbrev pub is_within : (count : ℕ) → (limit : Option ℕ) → Bool
-is_within count none = true
-is_within count (some limit) = leb count limit
-
-abbrev pub fits : HistoryLimits → (binaries : List (List ℕ)) → List Entry → Bool
-fits limits binaries versions =
-    is_within (length versions) limits.items && is_within (total_size binaries versions) limits.size
-
--- The oldest versions, which come first, are dropped until the rest fits.
-abbrev pub kept : HistoryLimits → (binaries : List (List ℕ)) → List Entry → List Entry
-kept limits binaries [] = []
-kept limits binaries (oldest ∷ later) =
-    cond (fits limits binaries (oldest ∷ later)) (oldest ∷ later) (kept limits binaries later)
-
 -- ---- The view before an edit, and the view after it
 
 abbrev pub AreOthersSame : Vault → Vault → Type 0
@@ -105,14 +82,21 @@ IsAt index entries front it versions rest =
     × AreVersions index versions
     × StartsAnew rest
 
--- The entry has the new values. As it was before, it is the last of its earlier versions, of which only those are left that
--- the limits allow.
+-- Of these versions the last ones are left, no more than the first limit allows. If the second one is none, no more go than
+-- that. How much the versions weigh against the second limit is not told here.
+abbrev pub AreLeft : HistoryLimits → (all left : List Entry) → Type 0
+AreLeft limits all left =
+    ((gone : List Entry) × (all ≡ gone ++ left))
+    × ((most : ℕ) → limits.items ≡ some most → length left ≤ most)
+    × (limits.size ≡ none → (left ≡ all) ⊎ ((most : ℕ) × (limits.items ≡ some most) × (length left ≡ most)))
+
+-- The entry has the new values. As it was before, it is the last of its earlier versions, of which the limits may leave less.
 abbrev pub AreFieldsSet : (index : ℕ) → (new : List EntryField) → HistoryLimits → (before after : Vault) → Type 0
 AreFieldsSet index new limits before after =
     AreOthersSame before after
     × ((front versions rest left : List Entry) × ((it : Entry)
         × IsAt index before.entries front it versions rest
-        × (left ≡ kept limits (map (λ binary. binary.now) before.binaries) (versions ++ [ version_of index it ]))
+        × AreLeft limits (versions ++ [ version_of index it ]) left
         × (after.entries
           ≡ front ++ record it { fields = with_values new it.fields }
               ∷ (left ++ all_moved (length versions) (length left) rest))))
@@ -175,37 +159,116 @@ IsGroupAdded parent name before after =
 
 -- ---- The document before an edit, and the document after it
 
--- The views are as `Is` says, and the document is the one before with some stretches replaced.
-abbrev pub IsEdit : (may_drop : Bool) (Is : Vault → Vault → Type 0) → (before after : Document) → Type 0
-IsEdit may_drop Is document edited =
-    IsChangeOf may_drop document edited
-    × ((before after : Vault) × IsViewOf document before × IsViewOf edited after × Is before after)
+abbrev pub Views : (Is : Vault → Vault → Type 0) → (before after : Document) → Type 0
+Views Is document edited = (before after : Vault) × IsViewOf document before × IsViewOf edited after × Is before after
 
--- Two neighbouring stretches have changed places, and one of them is a whole entry. So all pieces are the same.
-abbrev pub IsMoveOf : (before after : Document) → Type 0
-IsMoveOf before after =
-    (after.fields ≡ before.fields)
-    × (after.mark.now ≡ before.mark.now)
-    × ((first one other last : List Piece)
-        × ((is_element ENTRY one ≡ true) ⊎ (is_element ENTRY other ≡ true))
-        × IsDocument before.text (first ++ (one ++ (other ++ last)))
-        × (after.text ≡ written_all (first ++ (other ++ (one ++ last)))))
+abbrev pub IsOneOf : {A : Type 0} → A → List A → Type 0
+IsOneOf item items = (i : ℕ) × (get_elem? items i ≡ some item)
 
--- A time in the entry may change before it moves.
-abbrev pub IsMoved : (index group : ℕ) → (before after : Document) → Type 0
-IsMoved index group document moved_document =
-    (timed : Document)
-    × IsChangeOf false document timed
-    × IsMoveOf timed moved_document
-    × ((before after : Vault) × IsViewOf document before × IsViewOf moved_document after × IsFiled index group before after)
+-- Which steps an edit may take. Opening an empty element is always one of them, since `<a/>` and `<a></a>` are the same.
+abbrev pub MayFill : Within → (name : List ℕ) (protects : Bool) (text : List ℕ) → Action → Type 0
+MayFill within name protects text action = (action ≡ Action.opened) ⊎ (action ≡ Action.filled within name protects text)
+
+abbrev pub MayOpen : Within → (name : List ℕ) → Action → Type 0
+MayOpen within name action = (action ≡ Action.opened) ⊎ (action ≡ Action.added within (element name []))
+
+-- An element that holds a text gets this one, or is new.
+abbrev pub MaySet : Within → (name text : List ℕ) → Action → Type 0
+MaySet within name text action = MayFill within name false text action ⊎ (action ≡ Action.added within (leaf name text))
+
+abbrev pub MayKeep : (entry : ℕ) → Action → Type 0
+MayKeep entry action =
+    MayOpen (Within.Entry entry) HISTORY action ⊎ ((action ≡ Action.kept entry) ⊎ (action ≡ Action.dropped entry))
+
+abbrev pub MayWrite : (entry : ℕ) → List EntryField → Action → Type 0
+MayWrite entry fields action =
+    (field : EntryField) × IsOneOf field fields
+    × (((is_protected : Bool) × MayFill (Within.Field entry) VALUE false (value_text is_protected field.value) action)
+      ⊎ (MayFill (Within.Field entry) VALUE true (value_text true field.value) action
+        ⊎ (action ≡ Action.added (Within.Entry entry) (field_pieces field))))
+
+abbrev pub IsTime : (moves : Bool) (name : List ℕ) → Type 0
+IsTime moves name = (name ≡ MODIFIED) ⊎ ((name ≡ ACCESSED) ⊎ ((moves ≡ true) × (name ≡ MOVED)))
+
+abbrev pub MayTime : (entry : ℕ) (moves : Bool) (now : ℕ) → Action → Type 0
+MayTime entry moves now action =
+    MayOpen (Within.Entry entry) TIMES action
+    ⊎ ((name : List ℕ) × IsTime moves name × MaySet (Within.Times entry) name (time_text now) action)
+
+abbrev pub MaySetBin : (id : List ℕ) (now : ℕ) → Action → Type 0
+MaySetBin id now action =
+    MaySet Within.Meta BIN (to_base64 id) action ⊎ MaySet Within.Meta BIN_CHANGED (time_text now) action
+
+-- First the entry as it is goes into its history and the oldest versions go from there, then the fields get their values, and
+-- then the times change.
+abbrev pub HasNewFields : (entry : ℕ) → List EntryField → HistoryLimits → (now : ℕ) → (before after : Document) → Type 0
+HasNewFields entry fields limits now before after =
+    ((kept written : Document)
+      × Runs (MayKeep entry) before kept
+      × Runs (MayWrite entry fields) kept written
+      × Runs (MayTime entry false now) written after)
+    × Views (AreFieldsSet entry fields limits) before after
+
+abbrev pub IsNewEntry : (group : ℕ) → List EntryField → (id : List ℕ) (now : ℕ) → (before after : Document) → Type 0
+IsNewEntry group fields id now before after =
+    Performs (Action.added (Within.Group group) (entry_pieces fields id now)) before after
+    × Views (IsAdded group fields) before after
+
+abbrev pub IsNewGroup : (parent : ℕ) (name icon id : List ℕ) (now : ℕ) → (before after : Document) → Type 0
+IsNewGroup parent name icon id now before after =
+    Performs (Action.added (Within.Group parent) (group_pieces name icon id now)) before after
+    × Views (IsGroupAdded parent name) before after
+
+abbrev pub HasNewName : (group : ℕ) (name : List ℕ) → (before after : Document) → Type 0
+HasNewName group name before after =
+    Runs (MaySet (Within.Group group) NAME (escaped name)) before after × Views (IsRenamed group name) before after
+
+-- An element of this name that stands directly in `within` holds a text that means this one.
+abbrev pub Holds : Within → (name meant : List ℕ) → Document → Type 0
+Holds within name meant document =
+    (pieces front only back : List Piece) × ((tag : Tag) × ((text : List ℕ)
+      × IsDocument document.text pieces
+      × (pieces ≡ front ++ Piece.Open tag ∷ (only ++ back))
+      × (place_behind front ≡ within)
+      × (tag.name.now ≡ name)
+      × IsOnlyText only text
+      × Means text meant))
+
+-- The entry is in the group `home` before, and from version 4.1 on it says so afterwards. A file of version 4.0 has no place
+-- for that.
+abbrev pub SaysOrigin : (entry minor : ℕ) → (before after : Document) → Type 0
+SaysOrigin entry minor before after =
+    ((minor ≡ 0) × (after ≡ before))
+    ⊎ ((home : ℕ) × ((id : List ℕ)
+        × Views (λ view _. (it : Entry) × (get_elem? view.entries entry ≡ some it) × (it.group ≡ home)) before before
+        × Holds (Within.Group home) ID (to_base64 id) before
+        × Runs (MaySet (Within.Entry entry) ORIGIN (to_base64 id)) before after))
+
+-- The times change, and then all pieces of the entry go to their new place.
+abbrev pub IsMoved : (entry group minor now : ℕ) → (before after : Document) → Type 0
+IsMoved entry group minor now before after =
+    ((said timed : Document)
+      × SaysOrigin entry minor before said
+      × Runs (MayTime entry true now) said timed
+      × Performs (Action.moved entry group) timed after)
+    × Views (IsFiled entry group) before after
+
+-- The settings name this group as the recycle bin, by its id.
+abbrev pub IsBin : (group : ℕ) → Document → Type 0
+IsBin group document =
+    (id : List ℕ) × Holds Within.Meta BIN (to_base64 id) document × Holds (Within.Group group) ID (to_base64 id) document
 
 abbrev pub IsSameView : (before after : Vault) → Type 0
 IsSameView before after = after ≡ before
 
--- The entry moves into a group of the document. If there was no recycle bin, the document got one first, which is that group.
-abbrev pub IsRecycled : (index : ℕ) (name : List ℕ) → (before after : Document) → Type 0
-IsRecycled index name document recycled =
+-- The entry moves into the recycle bin. If there was none, the document got one first, with this name and id.
+abbrev pub IsRecycled : (entry : ℕ) (name id : List ℕ) (minor now : ℕ) → (before after : Document) → Type 0
+IsRecycled entry name id minor now before after =
     (ready : Document) × ((bin : ℕ)
-      × ((ready ≡ document)
-        ⊎ ((grown : Document) × IsEdit false (IsGroupAdded 0 name) document grown × IsEdit false IsSameView grown ready))
-      × IsMoved index bin ready recycled)
+      × ((ready ≡ before)
+        ⊎ ((grown : Document)
+          × IsNewGroup 0 name BIN_ICON id now before grown
+          × Runs (MaySetBin id now) grown ready
+          × Views IsSameView grown ready))
+      × IsBin bin ready
+      × IsMoved entry bin minor now ready after)

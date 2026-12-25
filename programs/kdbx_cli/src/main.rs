@@ -112,23 +112,23 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
                 Some(path) => the_group(&vault, path)?,
                 None => 0,
             };
-            let mut fields = new_fields(Some(title), values)?;
+            let mut fields = new_fields(&document, &[], Some(title), values)?;
             // KeePass writes these five in each entry.
             for name in [b"Title".as_slice(), b"UserName", b"Password", b"URL", b"Notes"] {
                 if fields.iter().all(|field| field.name != name) {
-                    fields.push(field(name, &[]));
+                    fields.push(EntryField { name: name.to_vec(), value: Vec::new(), is_protected: document.protects(name)? });
                 }
             }
             (document.add_entry(group, fields, &new()?, now()?)?, "the entry was added")
         }
         Task::Edit { entry, title, values } => {
             let row = the_row(&vault, rows, entry)?;
-            let fields = new_fields(title.as_ref(), values)?;
+            let fields = new_fields(&document, &vault.entries[row.index].fields, title.as_ref(), values)?;
             (document.set_fields(row.index, fields, &document.history_limits()?, now()?)?, "the entry was changed")
         }
         Task::Remove(entry) => {
             let row = the_row(&vault, rows, entry)?;
-            (document.recycle(row.index, b"Recycle Bin", &new()?, now()?)?, "the entry was moved to the recycle bin")
+            (document.recycle(row.index, b"Recycle Bin", &new()?, opened.header.minor, now()?)?, "the entry was moved to the recycle bin")
         }
         _ => return Ok(()),
     };
@@ -148,11 +148,13 @@ fn check(written: &[u8], expected: &Document, secret: &Secret) -> Result<(), Str
     if document.is_same_as(expected) { Ok(()) } else { Err("the new file is another document, so it was not used".to_string()) }
 }
 
-fn new_fields(title: Option<&Vec<u8>>, values: &Values) -> Result<Vec<EntryField>, Failure> {
+/// A field that the entry `has` stays as protected as it is, and for a new one the file says it.
+fn new_fields(document: &Document, has: &[EntryField], title: Option<&Vec<u8>>, values: &Values) -> Result<Vec<EntryField>, Failure> {
     let mut fields = Vec::new();
     for (name, value) in [(b"Title".as_slice(), title), (b"UserName", values.user_name.as_ref()), (b"URL", values.url.as_ref())] {
         if let Some(value) = value {
-            fields.push(field(name, value));
+            let is_protected = has.iter().all(|field| field.name != name) && document.protects(name)?;
+            fields.push(EntryField { name: name.to_vec(), value: value.to_vec(), is_protected });
         }
     }
     let password = match values.password {
@@ -160,12 +162,8 @@ fn new_fields(title: Option<&Vec<u8>>, values: &Values) -> Result<Vec<EntryField
         NewPassword::FromInput => new_password()?,
         NewPassword::Generated { length } => generated(length)?,
     };
-    fields.push(field(b"Password", &password));
+    fields.push(EntryField { name: b"Password".to_vec(), value: password.to_vec(), is_protected: true });
     Ok(fields)
-}
-
-fn field(name: &[u8], value: &[u8]) -> EntryField {
-    EntryField { name: name.to_vec(), value: value.to_vec(), is_protected: name == b"Password" }
 }
 
 fn new() -> Result<[u8; 16], Failure> {

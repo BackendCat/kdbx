@@ -96,7 +96,7 @@ fn place_behind(pieces: &[Piece<'_>]) -> Option<Within>
     Some(standing.innermost())
 }
 
-fn inside(around: Within, name: &[u8], groups: usize, entries: usize) -> Within
+pub fn inside(around: Within, name: &[u8], groups: usize, entries: usize) -> Within
     ensures { result ≡ inside around name.now groups entries }
 {
     match around {

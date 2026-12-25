@@ -7,12 +7,13 @@ Usage: edits.py
 import base64
 import copy
 import random
+import re
 import shutil
 
 from checking import BUILT, WORK, check, dump, exported, opened, report, run, skip
 from lxml import etree
 from sealing import ARGON2D, CHACHA20, Stream, argon2_items, content, seal
-from trees import complete, document, everything, identity, string
+from trees import complete, document, everything, identity, string, times
 
 NOW = 1_800_000_000
 NEW_ID = bytes(range(16))
@@ -56,6 +57,8 @@ class Model:
 
     def __init__(self, path):
         vault = opened(path)
+        # The version 4.0 or 4.1 stands behind the signature.
+        self.minor = path.read_bytes()[8]
         self.attached = [bytes(binary.data) for binary in vault.kdbx.body.payload.inner_header.get("binary", [])]
         self.tree = vault.tree
         self.meta = self.tree.find("Meta")
@@ -74,11 +77,24 @@ class Model:
         return float("inf") if number < 0 else number
 
     def size(self, version):
-        size = 0
+        """As KeePassXC 2.7 counts it."""
+        def length(text):
+            return len((text or "").encode())
+        usual = ["Title", "UserName", "Password", "URL", "Notes"]
+        size = sum(map(length, usual))
         for field in version.findall("String"):
-            size += len(field.findtext("Key").encode()) + len((field.findtext("Value") or "").encode())
-        for file in version.findall("Binary"):
-            size += len(file.findtext("Key").encode()) + len(self.attached[int(file.find("Value").get("Ref"))])
+            name = field.findtext("Key")
+            size += length(field.findtext("Value")) + (0 if name in usual else length(name))
+        files = {file.findtext("Key"): int(file.find("Value").get("Ref")) for file in version.findall("Binary")}
+        size += sum(length(name) + len(self.attached[number]) for name, number in files.items())
+        for tags in version.findall("Tags"):
+            size += sum(map(length, {tag.strip() for tag in re.split("[;,\t]", tags.text or "")}))
+        for association in version.findall("AutoType/Association"):
+            size += length(association.findtext("Window")) + length(association.findtext("KeystrokeSequence"))
+        items = {item.findtext("Key"): item.findtext("Value") for item in version.findall("CustomData/Item")}
+        items.pop("_LAST_MODIFIED", None)
+        if items:
+            size += 42 + sum(length(key) + length(value) for key, value in items.items())
         return size
 
     def set(self, index, fields):
@@ -87,13 +103,6 @@ class Model:
         version.tail = None
         for history in version.findall("History"):
             version.remove(history)
-        for name, value, is_protected in fields:
-            own = [field for field in entry.findall("String") if field.findtext("Key") == name]
-            if own:
-                own[0].find("Value").text = value
-            else:
-                add_field(entry, name, value, is_protected)
-        self.touch(entry, "LastModificationTime")
         history = entry.find("History")
         versions = ([] if history is None else history.findall("Entry")) + [version]
         most, size = self.limit("HistoryMaxItems", 10), self.limit("HistoryMaxSize", 6291456)
@@ -105,11 +114,32 @@ class Model:
                 history.remove(old)
         if kept:
             (add(entry, "History") if history is None else history).append(version)
+        for name, value, is_protected in fields:
+            own = [field for field in entry.findall("String") if field.findtext("Key") == name]
+            if own:
+                own[0].find("Value").text = value
+                if is_protected:
+                    own[0].find("Value").set("Protected", "True")
+            else:
+                add_field(entry, name, value, is_protected)
+        self.touch(entry, "LastModificationTime", "LastAccessTime")
 
-    def touch(self, entry, name):
-        moment = entry.find(f"Times/{name}")
-        if moment is not None:
-            moment.text = time(NOW)
+    def put_leaf(self, parent, name, text):
+        """A new one stands before the history if there is one."""
+        leaf = parent.find(name)
+        if leaf is None:
+            leaf = add(parent, name)
+            if parent.find("History") is not None:
+                parent.find("History").addprevious(leaf)
+        leaf.text = text
+        return leaf
+
+    def touch(self, entry, *names):
+        times = entry.find("Times")
+        if times is None:
+            times = self.put_leaf(entry, "Times", None)
+        for name in names:
+            self.put_leaf(times, name, time(NOW))
 
     def put(self, entry, group):
         others, inner = group.findall("Entry"), group.findall("Group")
@@ -133,7 +163,9 @@ class Model:
 
     def move(self, index, group):
         entry, group = self.entry(index), self.group(group)
-        self.touch(entry, "LocationChanged")
+        if self.minor:
+            self.put_leaf(entry, "PreviousParentGroup", entry.getparent().findtext("UUID"))
+        self.touch(entry, "LastModificationTime", "LastAccessTime", "LocationChanged")
         entry.getparent().remove(entry)
         self.put(entry, group)
 
@@ -204,9 +236,9 @@ def edit(path, *edits):
     return run(BUILT / "driver", "save", path, b"pass".hex(), "-")
 
 
-def edited(name, payload, *edits, by_keepassxc=True):
+def edited(name, payload, *edits, by_keepassxc=True, minor=1):
     path = WORK / "edited.kdbx"
-    path.write_bytes(seal(payload, cipher=CHACHA20, items=argon2_items(ARGON2D)))
+    path.write_bytes(seal(payload, cipher=CHACHA20, items=argon2_items(ARGON2D), minor=minor))
     if not check_done(name, edit(path, *edits)):
         return None
     new_path = path.with_name(path.name + ".new")
@@ -260,7 +292,7 @@ def every_edit():
     edited("three times", made_up(), *[("set", 0, [("Password", str(n), True)]) for n in range(3)])
     for most in (0, 1, 2, 3, -1):
         edited(f"{most} versions", made_up(max_items=most), ("set", 0, new_values), ("set", 0, new_values[:1]))
-    for size in (0, 60, 90, 130, 200, 400, -1):
+    for size in (0, 60, 90, 130, 200, 400, 600, 800, 1000, -1):
         edited(f"versions of {size} bytes", made_up(max_size=size), ("set", 0, new_values))
     for group in range(4):
         edited(f"an entry in group {group}", made_up(), ("add", group, new_values))
@@ -268,6 +300,9 @@ def every_edit():
             edited(f"entry {entry} to group {group}", made_up(), ("move", entry, group))
         edited(f"group {group} renamed", made_up(), ("rename", group, "Имя & <x>"))
         edited(f"a group in group {group}", made_up(), ("group", group, "Имя & <x>"))
+    for entry in (0, 5):
+        edited(f"entry {entry} moved in a file of version 4.0", made_up(), ("move", entry, 2), minor=0)
+        edited(f"entry {entry} recycled in a file of version 4.0", made_up(has_bin=False), ("recycle", entry), minor=0)
     for entry in (0, 3, 4, 5):
         edited(f"entry {entry} recycled", made_up(), ("recycle", entry))
         edited(f"entry {entry} into a new bin", made_up(has_bin=False), ("recycle", entry))
@@ -367,7 +402,9 @@ def bare_elements():
     one("a field where there is none", ("set", 0, [("Title", "t", False)]))
     one("empty values", ("set", 1, [("Title", "t", False), ("P", "p", False)]))
     one("a name", ("rename", 0, "n"))
-    one("a bin", ("recycle", 1))
+    edited("bare: a bin", content(document(bare), []), ("recycle", 1), by_keepassxc=False, minor=0)
+    # The entry can't say where it was, as its group has no id.
+    refused("bare: from a group with no id", content(document(bare), []), "damaged-document", ("recycle", 1))
 
 
 def known_names_elsewhere():
@@ -376,7 +413,67 @@ def known_names_elsewhere():
     entry = f"<Entry>{odd}{string('Title', 't')}<Times><LastModificationTime/></Times><History>{odd}<Entry>{string('Title', 'old')}</Entry></History></Entry>"
     payload = content(document(f"<Group>{odd}<Name>g</Name>{entry}</Group>{odd}"), [])
     for name, one in [("set", ("set", 0, [("Title", "new", False)])), ("rename", ("rename", 0, "h")), ("move", ("move", 0, 0))]:
-        edited(f"known names elsewhere: {name}", payload, one, by_keepassxc=False)
+        edited(f"known names elsewhere: {name}", payload, one, by_keepassxc=False, minor=0)
+
+
+def limits_of_keepassxc():
+    """KeePassXC edits the same file, and has to keep the same earlier versions."""
+    if not shutil.which("keepassxc-cli"):
+        return
+    more = ("<Tags>b; a,b,,\tc </Tags>", "<Tags/>",
+            "<AutoType><Association><Window>w*</Window><KeystrokeSequence>{USERNAME}Ё</KeystrokeSequence></Association></AutoType>",
+            "<CustomData><Item><Key>k</Key><Value>я</Value></Item><Item><Key>_LAST_MODIFIED</Key><Value>Sat Jan 1 00:00:00 2028 GMT</Value></Item></CustomData>",
+            string("Own", "x" * 40), string("Notes", "é"), "<OverrideURL>https://example.org</OverrideURL><Tags>t</Tags>")
+    def entry(title, inside, versions=""):
+        return f"<Entry><UUID>{identity(1)}</UUID>{times(1)}{string('Title', title)}{inside}{versions}</Entry>"
+    def kept(path):
+        return [it.findtext("String[Key='Title']/Value") for it in Model(path).entry(0).findall("History/Entry")]
+    for number, one in enumerate(more):
+        versions = "".join(entry(f"v{n}", it) for n, it in enumerate([one, *more[:2]]))
+        inside = entry("now", one, f"<History>{versions}</History>")
+        def payload(most, size):
+            limits = f"<HistoryMaxItems>{most}</HistoryMaxItems><HistoryMaxSize>{size}</HistoryMaxSize>"
+            whole = document(f"<Group><UUID>{identity(10)}</UUID><Name>Root</Name>{inside}</Group>")
+            return content(whole.replace(b"</Meta>", limits.encode() + b"</Meta>"), [b"attached"])
+        model = Model(sealed_at(payload(-1, -1)))
+        own = model.entry(0)
+        sizes = [model.size(it) for it in [*own.findall("History/Entry"), own]]
+        cases = {(-1, sum(sizes[n:]) - less) for n in range(4) for less in (0, 1)} | {(most, -1) for most in range(5)} | {(2, sizes[3]), (-1, -1)}
+        for most, size in sorted(cases):
+            path = edited(f"limits of kind {number}: {most} and {size}", payload(most, size), ("set", 0, [("Title", "new", False)]), by_keepassxc=False)
+            other = WORK / "by-keepassxc.kdbx"
+            other.write_bytes(path.with_name("edited.kdbx").read_bytes())
+            check(f"limits of kind {number}: {most} and {size}: KeePassXC edits",
+                  run("keepassxc-cli", "edit", "-t", "new", other, "now", typed=b"pass\n")[0], 0)
+            check(f"limits of kind {number}: {most} and {size}: as KeePassXC", kept(path), kept(other))
+
+
+def settings():
+    """What a file says about itself is read as text and in one way only."""
+    whole = complete(Stream(b"i" * 64))
+    def with_setting(name, new):
+        start, end = whole.index(f"<{name}>".encode()), whole.index(f"</{name}>".encode()) + len(name) + 3
+        return content(whole[:start] + new.encode() + whole[end:], [b"attached"])
+    change, removal = ("set", 0, [("Title", "x", False)]), ("recycle", 0)
+    for name, one in [("HistoryMaxItems", change), ("HistoryMaxSize", change)]:
+        for text in "", "+1", " 1", "1.0", "0x1", "-", "9223372036854775808", "one", "<x/>":
+            refused(f"{name} of {text!r}", with_setting(name, f"<{name}>{text}</{name}>"), "damaged-document", one)
+        refused(f"two of {name}", with_setting(name, f"<{name}>1</{name}>" * 2), "damaged-document", one)
+        edited(f"{name} as a reference", with_setting(name, f"<{name}>&#x31;</{name}>"), one, by_keepassxc=False)
+        edited(f"any negative {name}", with_setting(name, f"<{name}>-7</{name}>"), one, by_keepassxc=False)
+        edited(f"no {name}", with_setting(name, ""), one, by_keepassxc=False)
+    for text in "true", "1", "", "TRUE", "yes":
+        refused(f"RecycleBinEnabled of {text!r}", with_setting("RecycleBinEnabled", f"<RecycleBinEnabled>{text}</RecycleBinEnabled>"), "damaged-document", removal)
+    refused("two of RecycleBinEnabled", with_setting("RecycleBinEnabled", "<RecycleBinEnabled>True</RecycleBinEnabled>" * 2), "damaged-document", removal)
+    edited("RecycleBinEnabled as a reference", with_setting("RecycleBinEnabled", "<RecycleBinEnabled>Tru&#101;</RecycleBinEnabled>"), removal, by_keepassxc=False)
+    refused("no bin by a reference", with_setting("RecycleBinEnabled", "<RecycleBinEnabled>F&#97;lse</RecycleBinEnabled>"), "unsupported-deletion", removal)
+    bin_id = identity(30)
+    as_reference = f"&#{ord(bin_id[0])};{bin_id[1:]}"
+    edited("the bin by a reference", with_setting("RecycleBinUUID", f"<RecycleBinUUID>{as_reference}</RecycleBinUUID>"), removal, by_keepassxc=False)
+    refused("two of RecycleBinUUID", with_setting("RecycleBinUUID", f"<RecycleBinUUID>{bin_id}</RecycleBinUUID>" * 2), "damaged-document", removal)
+    refused("a RecycleBinUUID that is no Base64", with_setting("RecycleBinUUID", "<RecycleBinUUID>?</RecycleBinUUID>"), "damaged-document", removal)
+    twice = whole.replace(f"<UUID>{identity(21)}</UUID>".encode(), f"<UUID>{bin_id}</UUID>".encode())
+    refused("two groups with the bin's id", content(twice, [b"attached"]), "damaged-document", removal)
 
 
 def random_edits():
@@ -414,5 +511,7 @@ namespaces()
 two_fields_of_one_name()
 bare_elements()
 known_names_elsewhere()
+limits_of_keepassxc()
+settings()
 random_edits()
 report("edits")

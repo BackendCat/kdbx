@@ -10,7 +10,6 @@
 #![targets("x86_64-linux")]
 #![total]
 
-mod changes;
 mod content;
 mod declaration;
 mod document;
@@ -21,6 +20,8 @@ mod namespaces;
 mod outline;
 mod places;
 mod standing;
+mod settings;
+mod sizes;
 mod steps;
 mod vault;
 mod writing;

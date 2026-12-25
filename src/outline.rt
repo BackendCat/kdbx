@@ -1,8 +1,9 @@
 //! Where each element of a document is among its pieces. Whoever changes a document by this has to look at the result.
 
-use super::places::{Kind, Place, kind, same};
+use super::places::same;
+use super::standing::{Standing, Within, inside};
 use container::{Error, Place as Damage};
-use xml::Piece;
+use xml::{Piece, meaning};
 
 const DAMAGED: Error = Error::Damaged(Damage::Document);
 
@@ -15,54 +16,34 @@ pub struct Element<'a> {
     pub end: usize,
     /// The index of the element that it stands in.
     pub parent: Option<usize>,
-    pub kind: Kind,
-    /// The place in it, if this crate knows what stands there.
-    pub place: Option<Place>,
+    /// Where a piece directly in it would stand.
+    pub place: Within,
 }
 
-/// All elements in the order in which they start. Groups and entries have the same indices as in the view.
+/// All elements in the order in which they start.
 pub fn outline<'a>(pieces: &[Piece<'a>]) -> Result<Vec<Element<'a>>, Error> {
     let mut elements = Vec::new();
     let mut open = Vec::new();
-    let mut groups = 0_usize;
-    let mut entries = 0_usize;
+    let mut standing = Standing::new();
     for index in 0..pieces.len() {
         let (name, is_empty) = match &pieces[index] {
             Piece::Open(tag) => (tag.name, false),
             Piece::Empty(tag) => (tag.name, true),
-            Piece::Close(_, _) => {
-                close(&mut elements, open.pop(), index);
+            piece => {
+                if let Piece::Close(_, _) = piece {
+                    close(&mut elements, open.pop(), index);
+                }
+                standing.pass(piece).ok_or(DAMAGED)?;
                 continue;
             }
-            _ => continue,
         };
+        let place = inside(standing.innermost(), name, standing.groups, standing.entries);
         let parent = open.last().copied();
-        let around = match parent {
-            None => Some(Place::Top),
-            Some(parent) => place_in(&elements, parent),
-        };
-        let own = match around {
-            Some(place) => kind(place, name),
-            None => Kind::Other,
-        };
-        let place = match (own, around) {
-            (Kind::File, _) => Some(Place::File),
-            (Kind::Root, _) => Some(Place::Root),
-            (Kind::Group, _) => {
-                groups = groups.checked_add(1).ok_or(DAMAGED)?;
-                Some(Place::Group(groups - 1))
-            }
-            (Kind::Entry, Some(Place::Group(group) | Place::History { group, .. })) => {
-                entries = entries.checked_add(1).ok_or(DAMAGED)?;
-                Some(Place::Entry { index: entries - 1, group })
-            }
-            (Kind::History, Some(Place::Entry { index, group })) => Some(Place::History { entry: index, group }),
-            _ => None,
-        };
         if !is_empty {
             open.push(elements.len());
         }
-        elements.push(Element { name, start: index, end: index, parent, kind: own, place });
+        elements.push(Element { name, start: index, end: index, parent, place });
+        standing.pass(&pieces[index]).ok_or(DAMAGED)?;
     }
     Ok(elements)
 }
@@ -74,60 +55,59 @@ fn close(elements: &mut Vec<Element<'_>>, element: Option<usize>, end: usize) {
     }
 }
 
-fn place_in(elements: &[Element<'_>], index: usize) -> Option<Place> {
-    elements.get(index)?.place
-}
-
-/// The index of the element of a group.
-pub fn group(elements: &[Element<'_>], index: usize) -> Result<usize, Error> {
-    for i in 0..elements.len() {
-        if let Some(Place::Group(own)) = elements[i].place {
-            if own == index {
-                return Ok(i);
+/// The element of this kind, such as an entry by its index. An error if there are two, as nobody can say which one counts.
+pub fn find<'a>(elements: &[Element<'a>], place: Within) -> Result<Option<Element<'a>>, Error> {
+    let mut found = None;
+    for element in elements {
+        if element.place == place {
+            if found.is_some() {
+                return Err(DAMAGED);
             }
+            found = Some(*element);
         }
     }
-    Err(Error::NotThere)
+    Ok(found)
 }
 
-/// The index of the element of an entry.
-pub fn entry(elements: &[Element<'_>], index: usize) -> Result<usize, Error> {
-    for i in 0..elements.len() {
-        if let Some(Place::Entry { index: own, .. }) = elements[i].place {
-            if own == index {
-                return Ok(i);
+/// The element of this name that stands directly in another one. An error if there are two.
+pub fn find_leaf<'a>(elements: &[Element<'a>], within: Within, name: &[u8]) -> Result<Option<Element<'a>>, Error> {
+    let mut found = None;
+    for element in elements {
+        let around = element.parent.and_then(|index| elements.get(index)).map(|parent| parent.place);
+        if around == Some(within) && same(element.name, name) {
+            if found.is_some() {
+                return Err(DAMAGED);
             }
+            found = Some(*element);
         }
     }
-    Err(Error::NotThere)
+    Ok(found)
 }
 
-/// The elements with this name that stand directly in another.
-pub fn children(elements: &[Element<'_>], parent: usize, name: &[u8]) -> Vec<usize> {
+/// The elements with this name that stand directly in the one at this index.
+pub fn children<'a>(elements: &[Element<'a>], parent: usize, name: &[u8]) -> Vec<Element<'a>> {
     let mut found = Vec::new();
-    for i in 0..elements.len() {
-        if elements[i].parent == Some(parent) && same(elements[i].name, name) {
-            found.push(i);
+    for element in elements {
+        if element.parent == Some(parent) && same(element.name, name) {
+            found.push(*element);
         }
     }
     found
 }
 
-/// The first of them.
-pub fn child(elements: &[Element<'_>], parent: usize, name: &[u8]) -> Option<usize> {
-    children(elements, parent, name).first().copied()
+/// The index of an element among all.
+pub fn index_of(elements: &[Element<'_>], wanted: &Element<'_>) -> Option<usize> {
+    elements.iter().position(|element| element.start == wanted.start)
 }
 
-/// The element at the end of this path, from the outermost element on.
-pub fn at_path(elements: &[Element<'_>], path: &[&[u8]]) -> Option<usize> {
-    let (first, below) = path.split_first()?;
-    let outermost = elements.first()?;
-    if !same(outermost.name, first) {
-        return None;
+/// What the text of an element means. An error if it holds anything else.
+pub fn text_in(pieces: &[Piece<'_>], element: &Element<'_>) -> Result<Vec<u8>, Error> {
+    let from = element.start.saturating_add(1);
+    if from >= element.end {
+        return Ok(Vec::new());
     }
-    let mut found = 0;
-    for name in below {
-        found = child(elements, found, name)?;
+    match pieces.get(from..element.end) {
+        Some([Piece::Text(text)]) => meaning(text).ok_or(DAMAGED),
+        _ => Err(DAMAGED),
     }
-    Some(found)
 }

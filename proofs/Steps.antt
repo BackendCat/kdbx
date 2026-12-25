@@ -24,7 +24,7 @@ from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- A list around the element at one index, and around a stretch.
-around_one : {A : Type 0} (items : List A) (at : ℕ) (item : A)
+pub around_one : {A : Type 0} (items : List A) (at : ℕ) (item : A)
     → get_elem? items at ≡ some item → items ≡ take at items ++ item ∷ drop (suc at) items
 around_one [] at item there = absurd (grind only there)
 around_one (first ∷ rest) zero item there = ap (λ it. it ∷ rest) (grind only there)

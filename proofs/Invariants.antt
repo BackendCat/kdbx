@@ -2,20 +2,20 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.kdbx.crate.given use
-    changes-changed-given, changes-inside_groups-given, changes-path_to-given, edits-add-given, expected-all_filed-given, expected-all_moved-given, expected-are_within-given, expected-kept-given,
+    edits-impl-Document-a-with_dropped_versions-given, edits-impl-Document-a-with_fields-given,
+    expected-all_filed-given, expected-all_moved-given,
     expected-below_new-given, expected-copied-given, expected-in_new-given, expected-version_count-given,
-    expected-with_value-given, expected-with_values-given, expected-without_entry-given,
+    expected-with_value-given, expected-with_values-given,
     document-are_alike-given, document-with_key-given, document-with_values-given,
     events-attribute-given, events-is_blank-given, events-read_events-given, vault-binaries-given, vault-pair-given,
     standing-place_behind-given, steps-is_whole-given, steps-marked-given, vault-read_document-given, vault-skip-given, writing-entry-given, writing-escaped-given
 from Rattle.kdbx.specs use Each, IsBinary, IsBlank, Nodes, Reads, Selects, binary_values, elements, flat, held, leaves
-from Rattle.kdbx.specs.Changes use AreAllowed, inside_groups, names_around, replaced
 from Rattle.kdbx.specs.Elements use escaped, fields_pieces, leaf, times_pieces
 from Rattle.kdbx.specs.Document use IsInProtected, is_text, rekeyed
 from Rattle.kdbx.specs.Edits use
-    AreVersions, all_moved, attachments_size, below_new, fields_size, filed, in_new, is_within, kept, less, total_size, with_value, with_values
+    AreVersions, MayKeep, MayWrite, all_moved, below_new, filed, in_new, with_value, with_values
 from Rattle.kdbx.specs.Reading use Closes, Completes, IsSound
-from Rattle.kdbx.specs.Steps use is_whole, standing_behind, without_mark
+from Rattle.kdbx.specs.Steps use Runs, is_whole, standing_behind, without_mark
 from Rattle.kdbx.types use
     events-Event as Event, events-Leaf as Leaf, places-KEY as KEY, places-Place as Place, places-VALUE as VALUE,
     vault-Entry as Entry, vault-EntryField as EntryField, vault-Group as Group
@@ -117,15 +117,6 @@ document-with_key = record {
       now.rekeyed ++ map (rekeyed now.key.now) now.field-iterator ≡ map (rekeyed now.key.now) now.fields.now;
 }
 
-abbrev pub changes-changed {𝓁} : changes-changed-given {𝓁, _}
-changes-changed = record {
-  loop-change = λ now.
-      (now.at ≤ length now.pieces.now)
-      × (now.text ++ replaced now.at (drop now.at now.pieces.now) now.change-iterator ≡ replaced 0 now.pieces.now now.changes.now)
-      × (AreAllowed now.may_drop now.pieces.now now.at now.change-iterator
-          → AreAllowed now.may_drop now.pieces.now 0 now.changes.now);
-}
-
 abbrev pub expected-with_values {𝓁} : expected-with_values-given {𝓁, _}
 expected-with_values = record {
   loop-field = λ now. with_values now.field-iterator now.fields ≡ with_values now.args.new now.args.fields;
@@ -145,33 +136,6 @@ abbrev pub expected-all_moved {𝓁} : expected-all_moved-given {𝓁, _}
 expected-all_moved = record {
   loop-entry = λ now.
       now.moved ++ all_moved now.before now.now now.entry-iterator ≡ all_moved now.before now.now now.args.entries;
-}
-
-abbrev pub expected-kept {𝓁} : expected-kept-given {𝓁, _}
-expected-kept = record {
-  loop-versions = λ now.
-      kept now.limits.now (map (λ it. it.now) now.binaries.now) now.versions
-      ≡ kept now.limits.now (map (λ it. it.now) now.binaries.now) now.versions-initial;
-  loop-versions-measure = λ now. length now.versions;
-}
-
-abbrev pub expected-are_within {𝓁} : expected-are_within-given {𝓁, _}
-expected-are_within = record {
-  loop-version = λ now.
-      is_within (total_size (map (λ it. it.now) now.binaries.now) now.version-iterator) (some now.left)
-      ≡ is_within (total_size (map (λ it. it.now) now.binaries.now) now.versions.now) (some now.size);
-}
-
-abbrev pub expected-without_entry {𝓁} : expected-without_entry-given {𝓁, _}
-expected-without_entry = record {
-  loop-field = λ now.
-      (attached : ℕ)
-      → less now.left (fields_size now.field-iterator + attached) ≡ less now.size (fields_size now.entry.now.fields + attached);
-  loop-attachment = λ now.
-      less now.left (attachments_size (map (λ it. it.now) now.binaries.now) now.attachment-iterator)
-      ≡ less now.size
-          (fields_size now.entry.now.fields
-            + attachments_size (map (λ it. it.now) now.binaries.now) now.entry.now.attachments);
 }
 
 abbrev pub expected-below_new {𝓁} : expected-below_new-given {𝓁, _}
@@ -202,23 +166,6 @@ expected-version_count = record {
   loop-count-measure = λ now. length now.entries - now.count;
 }
 
-abbrev pub edits-add {𝓁} : edits-add-given {𝓁, _}
-edits-add = record {
-  loop-place = λ now. now.place ≤ length now.changes.old;
-  loop-place-measure = λ now. now.place;
-}
-
-abbrev pub changes-inside_groups {𝓁} : changes-inside_groups-given {𝓁, _}
-changes-inside_groups = record {
-  loop-rest = λ now. inside_groups (map (λ it. it.now) now.rest.now) ≡ inside_groups (map (λ it. it.now) now.path.now);
-  loop-rest-measure = λ now. length now.rest;
-}
-
-abbrev pub changes-path_to {𝓁} : changes-path_to-given {𝓁, _}
-changes-path_to = record {
-  loop-piece = λ now. names_around (map (λ it. it.now) now.path) now.piece-iterator ≡ names_around [] now.pieces.now;
-}
-
 abbrev pub writing-escaped {𝓁} : writing-escaped-given {𝓁, _}
 writing-escaped = record { loop-byte = λ now. now.written ++ escaped now.byte-iterator ≡ escaped now.text.now; }
 
@@ -246,4 +193,17 @@ steps-is_whole = record {
       (is_whole (suc now.depth) now.rest.now ≡ is_whole 1 now.pieces.now)
       × (now.depth + length now.rest.now ≤ length now.pieces.now);
   loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub edits-impl-Document-a-with_dropped_versions {𝓁} : edits-impl-Document-a-with_dropped_versions-given {𝓁, _}
+edits-impl-Document-a-with_dropped_versions = record {
+  loop-document = λ now. Runs (MayKeep now.entry) now.self.now now.document;
+}
+
+abbrev pub edits-impl-Document-a-with_fields {𝓁} : edits-impl-Document-a-with_fields-given {𝓁, _}
+edits-impl-Document-a-with_fields = record {
+  loop-field = λ now.
+      (done : List EntryField)
+      × (done ++ now.field-iterator ≡ now.fields.now)
+      × Runs (MayWrite now.entry now.fields.now) now.self.now now.document;
 }

@@ -1,64 +1,39 @@
 //! What a user changes in a document.
 //!
-//! Each edit replaces stretches of the text, and leaves all others as they are. Then it reads the new document and compares the
-//! view with the one that the edit has to give. If they differ, it is an error and there is no new document.
+//! Each edit is a chain of the steps in `steps.rt`, which leave all other pieces as they are. Then it reads the new document
+//! and compares the view with the one that the edit has to give. If they differ, it is an error and there is no new document.
 
-ghost { from Rattle.kdbx.specs.Changes use IsChangeOf };
-ghost { from Rattle.kdbx.specs.Document use IsViewOf };
-ghost { from Rattle.kdbx.specs.Edits use AreFieldsSet, IsAdded, IsEdit, IsGroupAdded, IsMoveOf, IsMoved, IsRecycled, IsRenamed, IsSameView };
-ghost { from Rattle.core.specs.Sequences.Slice use between };
-ghost { from Rattle.xml.specs use written_all };
-ghost { from native.List use drop, take };
+ghost { from Rattle.encoding.specs use to_base64 };
+ghost { from Rattle.kdbx.specs.Document use IsDocument, IsViewOf };
+ghost { from Rattle.kdbx.specs.Edits use HasNewFields, HasNewName, Holds, IsBin, IsMoved, IsNewEntry, IsNewGroup, IsRecycled, IsSameView, MayFill, MayKeep, MayOpen, MaySet, MaySetBin, MayTime, MayWrite, SaysOrigin, Views };
+ghost { from Rattle.kdbx.specs.Steps use Action, Performs, Runs };
 
-use super::changes::{Change, changed};
-use super::steps::is_element;
 use super::declaration::takes_any_text;
 use super::document::Document;
+use super::events::{is_protected, only_text};
 use super::expected::{HistoryLimits, is_same, with_added, with_filed, with_group, with_renamed, with_set};
 use super::namespaces::{refuse_around, refuse_inside};
-use super::outline::{self, Element, at_path, child, children, outline};
+use super::outline::{Element, children, find, find_leaf, index_of, outline, text_in};
 use super::places::{
-    BIN, BIN_CHANGED, BIN_ENABLED, ENTRY, FIELD, FILE, GROUP, HISTORY, HISTORY_ITEMS, HISTORY_SIZE, ID, META, MODIFIED, MOVED,
-    NAME, Place, TIMES, VALUE, same,
+    ACCESSED, BIN, BIN_CHANGED, BIN_ENABLED, BIN_ICON, ENTRY, FIELD, GROUP, HISTORY, ID, KEY, MODIFIED, MOVED, NAME, ORIGIN,
+    TIMES, VALUE, same,
 };
+use super::settings::truth;
+use super::sizes::size_of;
+use super::standing::{Within, stands_in};
 use super::vault::{EntryField, Vault};
 use super::writing;
 use container::{Error, Feature, Place as Damage};
 use encoding::{from_base64, to_base64};
-use xml::{Piece, start_tag, write};
+use xml::{Piece, meaning};
 
 const DAMAGED: Error = Error::Damaged(Damage::Document);
-
-/// What KeePass takes if a file does not say it.
-const USUAL_ITEMS: usize = 10;
-const USUAL_SIZE: u64 = 6 * 1024 * 1024;
-
 const FOLDER_ICON: &[u8] = b"48";
-const BIN_ICON: &[u8] = b"43";
 
 impl<'a> Document<'a> {
-    /// How many earlier versions of an entry the file wants to keep.
-    pub fn history_limits(&self) -> Result<HistoryLimits, Error> {
-        let pieces = xml::read(&self.text).ok_or(DAMAGED)?;
-        let elements = outline(&pieces)?;
-        let setting = |name: &[u8], usual: u64| match at_path(&elements, &[&FILE, &META, name]) {
-            Some(index) => limit(text_in(&pieces, &elements, index)),
-            None => Ok(Some(usual)),
-        };
-        let items = setting(&HISTORY_ITEMS, USUAL_ITEMS as u64)?;
-        let size = setting(&HISTORY_SIZE, USUAL_SIZE)?;
-        Ok(HistoryLimits { items: items.map(|count| count as usize), size })
-    }
-
-    /// The pieces, if new texts can be written among them.
-    fn editable(&self) -> Result<Vec<Piece<'_>>, Error> {
-        let pieces = xml::read(&self.text).ok_or(DAMAGED)?;
-        if takes_any_text(&pieces)? { Ok(pieces) } else { Err(Error::Unsupported(Feature::Encoding)) }
-    }
-
-    /// Gives the fields of an entry new values. A field that the entry has keeps its place and stays as protected as it was,
-    /// and one that it does not have is added. The entry as it was becomes its last earlier version, and the oldest ones go,
-    /// until the limits are kept. `now` is in seconds since 1970, here and below.
+    /// Gives the fields of an entry new values. A field that the entry has keeps its place, and one that it does not have is
+    /// added. It is protected if it was, or if the new one is. The entry as it was becomes its last earlier version, and the
+    /// oldest ones go, until the limits are kept. `now` is in seconds since 1970, here and below.
     pub fn set_fields(
         &self,
         entry: usize,
@@ -66,112 +41,96 @@ impl<'a> Document<'a> {
         limits: &HistoryLimits,
         now: u64,
     ) -> Result<Document<'a>, Error>
-        ensures {
-            (edited : _) → result ≡ Ok edited
-                → IsEdit true (AreFieldsSet entry fields limits.now) self.now edited
-        }
+        ensures { (edited : _) → result ≡ Ok edited → HasNewFields entry fields limits.now now self.now edited }
     {
         let before = self.view()?;
-        let pieces = self.editable()?;
-        let elements = outline(&pieces)?;
-        let own = outline::entry(&elements, entry)?;
-        refuse_around(&pieces, &elements, own)?;
-        refuse_inside(&pieces, &elements, own)?;
-        let mut changes = Vec::new();
-        set_values(&mut changes, &pieces, &elements, own, &before, entry, &fields)?;
-        set_time(&mut changes, &pieces, &elements, own, &MODIFIED, now)?;
-        let (expected, left) = with_set(before, entry, fields, limits).ok_or(Error::NotThere)?;
-        keep_version(&mut changes, &pieces, &elements, own, left)?;
-        checked(self.with_changes(&changes, true)?, &expected)
+        let left = self.versions_left(&before, entry, limits)?;
+        let kept = self.with_history(entry, left)?;
+        let written = kept.with_fields(entry, &fields)?;
+        let timed = written.with_times(entry, false, now)?;
+        let expected = with_set(before, entry, fields, limits, left).ok_or(Error::NotThere)?;
+        checked(timed, &expected)
     }
 
     /// Adds an entry with these fields to a group, behind its other entries. `id` has to be a new one, from `new_id`.
     pub fn add_entry(&self, group: usize, fields: Vec<EntryField>, id: &[u8; 16], now: u64) -> Result<Document<'a>, Error>
-        ensures {
-            (edited : _) → result ≡ Ok edited → IsEdit false (IsAdded group fields) self.now edited
-        }
+        ensures { (edited : _) → result ≡ Ok edited → IsNewEntry group fields id.now now self.now edited }
     {
         let before = self.view()?;
-        let pieces = self.editable()?;
+        let pieces = self.pieces()?;
         let elements = outline(&pieces)?;
-        let own = outline::group(&elements, group)?;
-        refuse_around(&pieces, &elements, own)?;
-        let place = end_of_entries(&elements, own)?;
-        let mut changes = Vec::new();
-        changes.push(Change { from: place, to: place, text: writing::entry(&fields, id, now)? });
+        let own = found(&elements, Within::Group(group))?;
+        self.refuse_unknown(&pieces, &elements, &own)?;
+        let place = end_of_entries(&elements, &own)?;
+        let new = writing::entry(&fields, id, now)?;
+        let edited = self.with_added(&pieces, place, Within::Group(group), &new)?;
         let expected = with_added(before, entries_before(&elements, place, None), group, fields).ok_or(Error::Unwritable)?;
-        checked(self.with_changes(&changes, false)?, &expected)
+        checked(edited, &expected)
     }
 
-    /// Moves an entry with its earlier versions behind the other entries of a group.
-    pub fn move_entry(&self, entry: usize, group: usize, now: u64) -> Result<Document<'a>, Error>
-        ensures { (moved : _) → result ≡ Ok moved → IsMoved entry group self.now moved }
+    /// Moves an entry with its earlier versions behind the other entries of a group. `minor` is that of the file's version:
+    /// from 4.1 on, an entry says in which group it was before.
+    pub fn move_entry(&self, entry: usize, group: usize, minor: u16, now: u64) -> Result<Document<'a>, Error>
+        ensures { (moved : _) → result ≡ Ok moved → IsMoved entry group minor now self.now moved }
     {
         let before = self.view()?;
         if before.entries.get(entry).is_none_or(|it| it.version_of.is_some()) {
             return Err(Error::NotThere);
         }
-        let pieces = self.editable()?;
-        let elements = outline(&pieces)?;
-        let own = outline::entry(&elements, entry)?;
-        refuse_around(&pieces, &elements, own)?;
-        refuse_around(&pieces, &elements, outline::group(&elements, group)?)?;
-        refuse_inside(&pieces, &elements, own)?;
-        let mut changes = Vec::new();
-        set_time(&mut changes, &pieces, &elements, own, &MOVED, now)?;
-        let timed = self.with_changes(&changes, false)?;
+        self.refuse_unknown_at(Within::Group(group))?;
+        self.refuse_unknown_inside(entry)?;
+        let said = self.with_origin(entry, minor)?;
+        let timed = said.with_times(entry, true, now)?;
 
-        let pieces = xml::read(&timed.text).ok_or(DAMAGED)?;
+        let pieces = timed.pieces()?;
         let elements = outline(&pieces)?;
-        let own = *elements.get(outline::entry(&elements, entry)?).ok_or(DAMAGED)?;
-        let place = end_of_entries(&elements, outline::group(&elements, group)?)?;
+        let own = found(&elements, Within::Entry(entry))?;
+        let place = end_of_entries(&elements, &found(&elements, Within::Group(group))?)?;
         let at = entries_before(&elements, place, Some(own));
+        let moved = timed.with_moved(&pieces, own.start, own.end.saturating_add(1), place, entry, group)?;
         let expected = with_filed(before, entry, group, at).ok_or(Error::NotThere)?;
-        checked(timed.with_exchanged(own.start, own.end.saturating_add(1), place)?, &expected)
+        checked(moved, &expected)
     }
 
     /// Moves an entry into the recycle bin. The document gets one called `name` with the id `bin_id`, if it wants one and has
     /// none. An error if it wants none, or if the entry is in it already.
-    pub fn recycle(&self, entry: usize, name: &[u8], bin_id: &[u8; 16], now: u64) -> Result<Document<'a>, Error>
-        ensures { (recycled : _) → result ≡ Ok recycled → IsRecycled entry name.now self.now recycled }
+    pub fn recycle(
+        &self,
+        entry: usize,
+        name: &[u8],
+        bin_id: &[u8; 16],
+        minor: u16,
+        now: u64,
+    ) -> Result<Document<'a>, Error>
+        ensures {
+            (recycled : _) → result ≡ Ok recycled → IsRecycled entry name.now bin_id.now minor now self.now recycled
+        }
     {
         match self.bin_for(entry)? {
-            Some(bin) => self.move_entry(entry, bin, now),
+            Some(bin) => self.move_entry(entry, bin, minor, now),
             None => {
-                let grown = self.with_new_group(0, name, BIN_ICON, bin_id, now)?;
+                let grown = self.with_new_group(0, name, &BIN_ICON, bin_id, now)?;
                 let ready = grown.with_bin(bin_id, now)?;
                 let bin = ready.bin_for(entry)?.ok_or(Error::Unwritable)?;
-                ready.move_entry(entry, bin, now)
+                ready.move_entry(entry, bin, minor, now)
             }
         }
     }
 
     pub fn rename_group(&self, group: usize, name: &[u8]) -> Result<Document<'a>, Error>
-        ensures {
-            (edited : _) → result ≡ Ok edited → IsEdit false (IsRenamed group name.now) self.now edited
-        }
+        ensures { (edited : _) → result ≡ Ok edited → HasNewName group name.now self.now edited }
     {
         let before = self.view()?;
-        let pieces = self.editable()?;
-        let elements = outline(&pieces)?;
-        let own = outline::group(&elements, group)?;
-        refuse_around(&pieces, &elements, own)?;
-        let mut changes = Vec::new();
-        match child(&elements, own, &NAME) {
-            Some(index) => add(&mut changes, filled(&pieces, &elements, index, &writing::escaped(name)?)?),
-            None => {
-                let text = writing::leaf(&NAME, &writing::escaped(name)?);
-                add(&mut changes, at_end(&pieces, &elements, own, &text)?);
-            }
-        }
+        self.refuse_unknown_at(Within::Group(group))?;
+        let edited = self.with_leaf(Within::Group(group), &NAME, &writing::escaped(name)?)?;
         let expected = with_renamed(before, group, name.to_vec()).ok_or(Error::NotThere)?;
-        checked(self.with_changes(&changes, false)?, &expected)
+        checked(edited, &expected)
     }
 
     /// Adds a group to another one, behind all that is in it.
     pub fn add_group(&self, parent: usize, name: &[u8], id: &[u8; 16], now: u64) -> Result<Document<'a>, Error>
         ensures {
-            (edited : _) → result ≡ Ok edited → IsEdit false (IsGroupAdded parent name.now) self.now edited
+            (edited : _) → result ≡ Ok edited → IsNewGroup parent name.now [ 52, 56 ] id.now now self.now edited
         }
     {
         self.with_new_group(parent, name, FOLDER_ICON, id, now)
@@ -179,106 +138,350 @@ impl<'a> Document<'a> {
 
     fn with_new_group(&self, parent: usize, name: &[u8], icon: &[u8], id: &[u8; 16], now: u64) -> Result<Document<'a>, Error>
         ensures {
-            (edited : _) → result ≡ Ok edited → IsEdit false (IsGroupAdded parent name.now) self.now edited
+            (edited : _) → result ≡ Ok edited → IsNewGroup parent name.now icon.now id.now now self.now edited
         }
     {
         let before = self.view()?;
-        let pieces = self.editable()?;
+        let pieces = self.pieces()?;
         let elements = outline(&pieces)?;
-        let own = outline::group(&elements, parent)?;
-        refuse_around(&pieces, &elements, own)?;
-        let place = elements.get(own).ok_or(DAMAGED)?.end;
-        let mut changes = Vec::new();
-        changes.push(Change { from: place, to: place, text: writing::group(name, icon, id, now)? });
-        let expected = with_group(before, groups_before(&elements, place), parent, name.to_vec()).ok_or(Error::Unwritable)?;
-        checked(self.with_changes(&changes, false)?, &expected)
+        let own = found(&elements, Within::Group(parent))?;
+        self.refuse_unknown(&pieces, &elements, &own)?;
+        let new = writing::group(name, icon, id, now)?;
+        let edited = self.with_added(&pieces, own.end, Within::Group(parent), &new)?;
+        let expected = with_group(before, groups_before(&elements, own.end), parent, name.to_vec()).ok_or(Error::Unwritable)?;
+        checked(edited, &expected)
     }
 
-    /// The group that is the recycle bin. `None` if there is none and the file wants one.
-    fn bin_for(&self, entry: usize) -> Result<Option<usize>, Error> {
-        let pieces = self.editable()?;
+    // ---- Parts of edits
+
+    /// The entry as it is becomes the last of its earlier versions, if any are left, and `left` of them remain.
+    fn with_history(&self, entry: usize, left: usize) -> Result<Document<'a>, Error>
+        ensures { (it : _) → result ≡ Ok it → Runs (MayKeep entry) self.now it }
+    {
+        let count = self.version_count(entry)?;
+        if left == 0 {
+            return self.with_dropped_versions(entry, count);
+        }
+        let ready = self.with_container(Within::Entry(entry), &HISTORY, Within::History(entry))?;
+        let kept = ready.with_version(entry)?;
+        kept.with_dropped_versions(entry, count.saturating_add(1).saturating_sub(left))
+    }
+
+    fn with_version(&self, entry: usize) -> Result<Document<'a>, Error>
+        ensures { (it : _) → result ≡ Ok it → Performs (Action.kept entry) self.now it }
+    {
+        let pieces = self.pieces()?;
         let elements = outline(&pieces)?;
-        if let Some(index) = at_path(&elements, &[&FILE, &META, &BIN_ENABLED]) {
-            if text_in(&pieces, &elements, index).eq_ignore_ascii_case(b"False") {
-                return Err(Error::Unsupported(Feature::Deletion));
-            }
+        let own = found(&elements, Within::Entry(entry))?;
+        let history = found(&elements, Within::History(entry))?;
+        self.with_kept(&pieces, own.start, history.start, history.end, own.end.saturating_add(1), entry)
+    }
+
+    /// The oldest versions go, this many.
+    fn with_dropped_versions(&self, entry: usize, count: usize) -> Result<Document<'a>, Error>
+        ensures { (it : _) → result ≡ Ok it → Runs (MayKeep entry) self.now it }
+    {
+        let mut document = self.copy();
+        for _ in 0..count {
+            document = document.without_oldest(entry)?;
         }
-        let Some(setting) = at_path(&elements, &[&FILE, &META, &BIN]) else { return Ok(None) };
-        let id = text_in(&pieces, &elements, setting);
-        if id.is_empty() || id == to_base64(&[0; 16]).as_slice() {
-            return Ok(None);
+        Ok(document)
+    }
+
+    fn without_oldest(&self, entry: usize) -> Result<Document<'a>, Error>
+        ensures { (it : _) → result ≡ Ok it → Performs (Action.dropped entry) self.now it }
+    {
+        let pieces = self.pieces()?;
+        let elements = outline(&pieces)?;
+        let oldest = *versions(&elements, entry)?.first().ok_or(DAMAGED)?;
+        self.with_dropped(&pieces, oldest.start, oldest.end.saturating_add(1), entry)
+    }
+
+    fn with_fields(&self, entry: usize, fields: &[EntryField]) -> Result<Document<'a>, Error>
+        ensures { (it : _) → result ≡ Ok it → Runs (MayWrite entry fields.now) self.now it }
+    {
+        let mut document = self.copy();
+        for field in fields {
+            document = document.with_field(entry, field)?;
         }
-        for index in 0..elements.len() {
-            let Some(Place::Group(group)) = elements[index].place else { continue };
-            let Some(own_id) = child(&elements, index, &ID) else { continue };
-            if text_in(&pieces, &elements, own_id) == id {
-                let own = elements.get(outline::entry(&elements, entry)?).ok_or(DAMAGED)?;
-                if elements[index].start < own.start && own.end < elements[index].end {
-                    return Err(Error::Unsupported(Feature::Deletion));
-                }
-                return Ok(Some(group));
-            }
+        Ok(document)
+    }
+
+    fn with_field(&self, entry: usize, field: &EntryField) -> Result<Document<'a>, Error>
+        ensures { (it : _) → result ≡ Ok it → Runs (MayWrite entry [ field.now ]) self.now it }
+    {
+        let pieces = self.pieces()?;
+        let elements = outline(&pieces)?;
+        let own = found(&elements, Within::Entry(entry))?;
+        let Some(value) = value_of(&pieces, &elements, &own, &field.name)? else {
+            let place = end_of_fields(&elements, &own)?;
+            return self.with_new_field(&pieces, place, entry, field);
+        };
+        let was_protected = match pieces.get(value.start) {
+            Some(Piece::Open(tag) | Piece::Empty(tag)) => is_protected(tag)?,
+            _ => return Err(DAMAGED),
+        };
+        self.with_value(&pieces, &value, entry, field, was_protected)
+    }
+
+    fn with_new_field(&self, pieces: &[Piece<'_>], place: usize, entry: usize, field: &EntryField) -> Result<Document<'a>, Error>
+        requires { IsDocument self.now.text pieces.now }
+        ensures { (it : _) → result ≡ Ok it → Runs (MayWrite entry [ field.now ]) self.now it }
+    {
+        self.with_added(pieces, place, Within::Entry(entry), &writing::field(field)?)
+    }
+
+    fn with_value(
+        &self,
+        pieces: &[Piece<'_>],
+        value: &Element<'_>,
+        entry: usize,
+        field: &EntryField,
+        was_protected: bool,
+    ) -> Result<Document<'a>, Error>
+        requires { IsDocument self.now.text pieces.now }
+        ensures { (it : _) → result ≡ Ok it → Runs (MayWrite entry [ field.now ]) self.now it }
+    {
+        let within = Within::Field(entry);
+        if field.is_protected && !was_protected {
+            return self.with_text(pieces, value, within, &VALUE, true, &writing::value(&field.value, true)?);
         }
-        Ok(None)
+        self.with_text(pieces, value, within, &VALUE, false, &writing::value(&field.value, was_protected)?)
+    }
+
+    /// The entry was changed now, and looked at. If it `moves`, then its place was changed too.
+    fn with_times(&self, entry: usize, moves: bool, now: u64) -> Result<Document<'a>, Error>
+        ensures { (it : _) → result ≡ Ok it → Runs (MayTime entry moves now) self.now it }
+    {
+        self.refuse_text_times(entry)?;
+        let text = writing::time(now)?;
+        let times = Within::Times(entry);
+        let ready = self.with_container(Within::Entry(entry), &TIMES, times)?;
+        let changed = ready.with_leaf(times, &MODIFIED, &text)?;
+        let seen = changed.with_leaf(times, &ACCESSED, &text)?;
+        if moves { seen.with_leaf(times, &MOVED, &text) } else { Ok(seen) }
+    }
+
+    /// The entry says in which group it is, before it leaves that.
+    fn with_origin(&self, entry: usize, minor: u16) -> Result<Document<'a>, Error>
+        ensures { (it : _) → result ≡ Ok it → SaysOrigin entry minor self.now it }
+    {
+        if minor == 0 {
+            return Ok(self.copy());
+        }
+        let view = self.view()?;
+        let home = view.entries.get(entry).ok_or(Error::NotThere)?.group;
+        let id = self.id_at(Within::Group(home), &ID)?.ok_or(DAMAGED)?;
+        self.with_leaf(Within::Entry(entry), &ORIGIN, &to_base64(&id))
     }
 
     /// Says in the document which group is the recycle bin.
     fn with_bin(&self, id: &[u8; 16], now: u64) -> Result<Document<'a>, Error>
-        ensures { (edited : _) → result ≡ Ok edited → IsEdit false IsSameView self.now edited }
+        ensures {
+            (it : _) → result ≡ Ok it
+                → Runs (MaySetBin id.now now) self.now it × Views IsSameView self.now it
+        }
     {
         let before = self.view()?;
-        let pieces = self.editable()?;
-        let elements = outline(&pieces)?;
-        let meta = at_path(&elements, &[&FILE, &META]).ok_or(DAMAGED)?;
-        refuse_around(&pieces, &elements, meta)?;
-        let mut changes = Vec::new();
-        for (name, text) in [(&BIN as &[u8], to_base64(id)), (&BIN_CHANGED, writing::time(now)?)] {
-            match child(&elements, meta, name) {
-                Some(index) => add(&mut changes, filled(&pieces, &elements, index, &text)?),
-                None => add(&mut changes, at_end(&pieces, &elements, meta, &writing::element(name, &text))?),
+        self.refuse_unknown_at(Within::Meta)?;
+        let named = self.with_leaf(Within::Meta, &BIN, &to_base64(id))?;
+        let timed = named.with_leaf(Within::Meta, &BIN_CHANGED, &writing::time(now)?)?;
+        checked(timed, &before)
+    }
+
+    /// The group that is the recycle bin. `None` if there is none and the file wants one.
+    fn bin_for(&self, entry: usize) -> Result<Option<usize>, Error>
+        ensures { (bin : _) → result ≡ Ok (Some bin) → IsBin bin self.now }
+    {
+        if let Some(text) = self.setting(&BIN_ENABLED)? {
+            if !truth(&text)? {
+                return Err(Error::Unsupported(Feature::Deletion));
             }
         }
-        checked(self.with_changes(&changes, false)?, &before)
+        let Some(id) = self.id_at(Within::Meta, &BIN)? else { return Ok(None) };
+        let Some(bin) = self.group_with(&id, entry)? else { return Ok(None) };
+        let own_id = self.id_at(Within::Group(bin), &ID)?.ok_or(DAMAGED)?;
+        if same(&own_id, &id) { Ok(Some(bin)) } else { Err(DAMAGED) }
     }
 
-    fn with_changes(&self, changes: &[Change], may_drop: bool) -> Result<Document<'a>, Error>
-        ensures { (edited : _) → result ≡ Ok edited → IsChangeOf may_drop self.now edited }
-    {
-        let pieces = xml::read(&self.text).ok_or(DAMAGED)?;
-        let text = changed(&pieces, changes, may_drop)?;
-        Ok(Document { fields: self.fields.clone(), mark: self.mark, text })
-    }
-
-    /// The document with the entry between two pieces standing in front of another piece.
-    fn with_exchanged(&self, start: usize, end: usize, place: usize) -> Result<Document<'a>, Error>
-        ensures { (moved : _) → result ≡ Ok moved → IsMoveOf self.now moved }
-    {
-        let pieces = xml::read(&self.text).ok_or(DAMAGED)?;
-        if start > end || end > pieces.len() || place > pieces.len() || !is_element(&pieces[start..end], &ENTRY) {
-            return Err(Error::Unwritable);
+    /// The group with this id. An error if two have it, or if the entry is in it already.
+    fn group_with(&self, id: &[u8], entry: usize) -> Result<Option<usize>, Error> {
+        if id.iter().all(|byte| *byte == 0) {
+            return Ok(None);
         }
-        if start < place && place < end {
-            return Err(Error::Unwritable);
+        let pieces = self.pieces()?;
+        let elements = outline(&pieces)?;
+        let own = found(&elements, Within::Entry(entry))?;
+        let mut bin = None;
+        for element in &elements {
+            let Some(Within::Group(group)) = element.parent.and_then(|index| elements.get(index)).map(|it| it.place) else {
+                continue;
+            };
+            if !same(element.name, &ID) || from_base64(&text_in(&pieces, element)?).is_none_or(|it| !same(&it, id)) {
+                continue;
+            }
+            if bin.is_some() {
+                return Err(DAMAGED);
+            }
+            bin = Some(group);
         }
-        let text = if place <= start { swapped(&pieces, place, start, end) } else { swapped(&pieces, start, end, place) };
-        Ok(Document { fields: self.fields.clone(), mark: self.mark, text })
+        let Some(group) = bin else { return Ok(None) };
+        let around = found(&elements, Within::Group(group))?;
+        if around.start < own.start && own.end < around.end {
+            return Err(Error::Unsupported(Feature::Deletion));
+        }
+        Ok(Some(group))
     }
-}
 
-/// The pieces as text, where the stretch from `start` to `middle` and the one from there to `end` have changed places.
-fn swapped(pieces: &[Piece<'_>], start: usize, middle: usize, end: usize) -> Vec<u8>
-    requires { (start ≤ middle) × (middle ≤ end) × (end ≤ length pieces.now) }
-    ensures {
-        result
-        ≡ written_all (take start pieces.now
-            ++ (between pieces.now middle end ++ (between pieces.now start middle ++ drop end pieces.now)))
+    /// The bytes that an element holds in Base64. `None` if it is not there or empty.
+    fn id_at(&self, within: Within, name: &[u8]) -> Result<Option<Vec<u8>>, Error>
+        ensures { (id : _) → result ≡ Ok (Some id) → Holds within name.now (to_base64 id) self.now }
+    {
+        let pieces = self.pieces()?;
+        let elements = outline(&pieces)?;
+        find(&elements, within)?;
+        let Some(element) = find_leaf(&elements, within, name)? else { return Ok(None) };
+        let at = element.start;
+        if at >= pieces.len() {
+            return Err(DAMAGED);
+        }
+        let Piece::Open(tag) = &pieces[at] else { return Ok(None) };
+        if !same(tag.name, name) || !stands_in(&pieces[..at], within) {
+            return Err(DAMAGED);
+        }
+        let (text, _) = only_text(&pieces[at + 1..]).ok_or(DAMAGED)?;
+        if text.is_empty() {
+            return Ok(None);
+        }
+        let id = from_base64(&meaning(text).ok_or(DAMAGED)?).ok_or(DAMAGED)?;
+        Ok(Some(id))
     }
-{
-    let mut text = write(&pieces[..start]);
-    text.extend_from_slice(&write(&pieces[middle..end]));
-    text.extend_from_slice(&write(&pieces[start..middle]));
-    text.extend_from_slice(&write(&pieces[end..]));
-    text
+
+    /// An element for others is there and has two tags.
+    fn with_container(&self, within: Within, name: &[u8], own: Within) -> Result<Document<'a>, Error>
+        ensures { (it : _) → result ≡ Ok it → Runs (MayOpen within name.now) self.now it }
+    {
+        let pieces = self.pieces()?;
+        let elements = outline(&pieces)?;
+        match find(&elements, own)? {
+            Some(element) => {
+                if element.start != element.end { Ok(self.copy()) } else { self.with_opened(&pieces, element.start) }
+            }
+            None => {
+                let place = end_of(&elements, &found(&elements, within)?)?;
+                self.with_added(&pieces, place, within, &writing::element(name, &[]))
+            }
+        }
+    }
+
+    /// The only element of this name directly in another one holds this text. If there is none, it is new.
+    fn with_leaf(&self, within: Within, name: &[u8], text: &[u8]) -> Result<Document<'a>, Error>
+        ensures { (it : _) → result ≡ Ok it → Runs (MaySet within name.now text.now) self.now it }
+    {
+        let pieces = self.pieces()?;
+        let elements = outline(&pieces)?;
+        let around = found(&elements, within)?;
+        match find_leaf(&elements, within, name)? {
+            Some(element) => self.with_text(&pieces, &element, within, name, false, text),
+            None => self.with_added(&pieces, end_of(&elements, &around)?, within, &writing::leaf(name, text)),
+        }
+    }
+
+    fn with_text(
+        &self,
+        pieces: &[Piece<'_>],
+        element: &Element<'_>,
+        within: Within,
+        name: &[u8],
+        protects: bool,
+        text: &[u8],
+    ) -> Result<Document<'a>, Error>
+        requires { IsDocument self.now.text pieces.now }
+        ensures { (it : _) → result ≡ Ok it → Runs (MayFill within name.now protects text.now) self.now it }
+    {
+        let start = element.start;
+        if start != element.end {
+            return self.with_filled(pieces, start, element.end, within, name, protects, text);
+        }
+        let opened = self.with_opened(pieces, start)?;
+        let pieces = opened.pieces()?;
+        opened.with_filled(&pieces, start, start.saturating_add(1), within, name, protects, text)
+    }
+
+    fn copy(&self) -> Document<'a>
+        ensures { result ≡ self.now }
+    {
+        Document { fields: self.fields.clone(), mark: self.mark, text: self.text.clone() }
+    }
+
+    // ---- What an edit looks at. Whether it is right is seen from the result, so nothing from here on has to be trusted.
+
+    /// An error if a new text next to this element could mean something else than it says.
+    fn refuse_unknown(&self, pieces: &[Piece<'_>], elements: &[Element<'_>], element: &Element<'_>) -> Result<(), Error> {
+        if !takes_any_text(pieces)? {
+            return Err(Error::Unsupported(Feature::Encoding));
+        }
+        refuse_around(pieces, elements, element)
+    }
+
+    fn refuse_unknown_at(&self, place: Within) -> Result<(), Error> {
+        let pieces = self.pieces()?;
+        let elements = outline(&pieces)?;
+        self.refuse_unknown(&pieces, &elements, &found(&elements, place)?)
+    }
+
+    /// The same for an entry that is to be copied or moved as a whole.
+    fn refuse_unknown_inside(&self, entry: usize) -> Result<(), Error> {
+        let pieces = self.pieces()?;
+        let elements = outline(&pieces)?;
+        let own = found(&elements, Within::Entry(entry))?;
+        self.refuse_unknown(&pieces, &elements, &own)?;
+        refuse_inside(&pieces, &own)
+    }
+
+    fn refuse_text_times(&self, entry: usize) -> Result<(), Error> {
+        let pieces = self.pieces()?;
+        let elements = outline(&pieces)?;
+        for name in [&MODIFIED as &[u8], &ACCESSED, &MOVED] {
+            let Some(element) = find_leaf(&elements, Within::Times(entry), name)? else { continue };
+            let text = text_in(&pieces, &element)?;
+            if !text.is_empty() && from_base64(&text).is_none_or(|bytes| bytes.len() != 8) {
+                return Err(Error::Unsupported(Feature::TextTime));
+            }
+        }
+        Ok(())
+    }
+
+    fn version_count(&self, entry: usize) -> Result<usize, Error> {
+        let pieces = self.pieces()?;
+        Ok(versions(&outline(&pieces)?, entry)?.len())
+    }
+
+    /// How many earlier versions the entry has after an edit, itself as it is now among them.
+    fn versions_left(&self, view: &Vault<'_>, entry: usize, limits: &HistoryLimits) -> Result<usize, Error> {
+        self.refuse_unknown_inside(entry)?;
+        let pieces = self.pieces()?;
+        let elements = outline(&pieces)?;
+        let mut sizes = Vec::new();
+        for (index, it) in view.entries.iter().enumerate() {
+            if it.version_of == Some(entry) {
+                sizes.push(size_of(&pieces, &elements, view, index)?);
+            }
+        }
+        sizes.push(size_of(&pieces, &elements, view, entry)?);
+
+        let most = limits.items.unwrap_or(usize::MAX).min(sizes.len());
+        let mut left = 0_usize;
+        let mut total = 0_u64;
+        for size in sizes.iter().rev().take(most) {
+            total = total.saturating_add(*size);
+            if limits.size.is_some_and(|limit| total > limit) {
+                break;
+            }
+            left = left.saturating_add(1);
+        }
+        Ok(left)
+    }
 }
 
 /// The document, if it shows what it has to.
@@ -290,190 +493,74 @@ fn checked<'a>(document: Document<'a>, expected: &Vault<'_>) -> Result<Document<
     if is_same(&document.view()?, expected) { Ok(document) } else { Err(Error::Unwritable) }
 }
 
-// ---- What to change. Whether it is right is seen from the result, so nothing here has to be trusted.
-
-/// `None` stands for no limit, which the file says as a negative number.
-fn limit(text: &[u8]) -> Result<Option<u64>, Error> {
-    if text.starts_with(b"-") {
-        return Ok(None);
-    }
-    match str::from_utf8(text).map(|digits| digits.parse()) {
-        Ok(Ok(number)) => Ok(Some(number)),
-        _ => Err(DAMAGED),
-    }
+fn found<'a>(elements: &[Element<'a>], place: Within) -> Result<Element<'a>, Error> {
+    find(elements, place)?.ok_or(Error::NotThere)
 }
 
-/// The text of an element that holds nothing else.
-fn text_in<'p>(pieces: &[Piece<'p>], elements: &[Element<'_>], index: usize) -> &'p [u8] {
-    let Some(element) = elements.get(index) else { return &[] };
-    match pieces.get(element.start.saturating_add(1)) {
-        Some(Piece::Text(text)) if element.start != element.end => text,
-        _ => &[],
-    }
+/// The earlier versions of an entry, the oldest first.
+fn versions<'a>(elements: &[Element<'a>], entry: usize) -> Result<Vec<Element<'a>>, Error> {
+    let Some(history) = find(elements, Within::History(entry))? else { return Ok(Vec::new()) };
+    Ok(children(elements, index_of(elements, &history).ok_or(DAMAGED)?, &ENTRY))
 }
 
-/// Puts a change in its place, behind those that start where it does.
-fn add(changes: &mut Vec<Change>, change: Change) {
-    let mut place = changes.len();
-    while place > 0 && changes[place - 1].from > change.from {
-        place -= 1;
-    }
-    changes.insert(place, change);
-}
-
-/// Another text in an element.
-fn filled(pieces: &[Piece<'_>], elements: &[Element<'_>], index: usize, text: &[u8]) -> Result<Change, Error> {
-    let element = elements.get(index).ok_or(DAMAGED)?;
-    let from = if element.start == element.end { element.end } else { element.start.saturating_add(1) };
-    around(pieces, element, from, text)
-}
-
-/// More in an element, behind all that is in it.
-fn at_end(pieces: &[Piece<'_>], elements: &[Element<'_>], index: usize, text: &[u8]) -> Result<Change, Error> {
-    let element = elements.get(index).ok_or(DAMAGED)?;
-    around(pieces, element, element.end, text)
-}
-
-/// A text in the place of what an element has from this piece on. An element without an end tag gets one.
-fn around(pieces: &[Piece<'_>], element: &Element<'_>, from: usize, text: &[u8]) -> Result<Change, Error> {
-    let Some(Piece::Empty(tag)) = pieces.get(element.start) else {
-        return Ok(Change { from, to: element.end, text: text.to_vec() });
-    };
-    let mut whole = start_tag(tag);
-    whole.extend_from_slice(text);
-    whole.extend_from_slice(b"</");
-    whole.extend_from_slice(tag.name);
-    whole.push(b'>');
-    Ok(Change { from: element.start, to: element.start.saturating_add(1), text: whole })
-}
-
-fn set_values(
-    changes: &mut Vec<Change>,
+/// The element with the value of a field. An error if two fields have this name.
+fn value_of<'a>(
     pieces: &[Piece<'_>],
-    elements: &[Element<'_>],
-    own: usize,
-    before: &Vault<'_>,
-    entry: usize,
-    fields: &[EntryField],
-) -> Result<(), Error> {
-    let old = &before.entries.get(entry).ok_or(Error::NotThere)?.fields;
-    let strings = children(elements, own, &FIELD);
-    // A new field goes behind the others.
-    let end = match (strings.last(), child(elements, own, &HISTORY)) {
-        (Some(last), _) => elements.get(*last).ok_or(DAMAGED)?.end.saturating_add(1),
-        (None, Some(history)) => elements.get(history).ok_or(DAMAGED)?.start,
-        (None, None) => elements.get(own).ok_or(DAMAGED)?.end,
-    };
-    for field in fields {
-        let mut place = None;
-        for index in 0..old.len() {
-            if same(&old[index].name, &field.name) {
-                if place.is_some() {
-                    return Err(Error::Unsupported(Feature::TwoFields));
-                }
-                place = Some(index);
-            }
-        }
-        let Some(place) = place else {
-            add(changes, Change { from: end, to: end, text: writing::field(field)? });
-            continue;
-        };
-        let string = *strings.get(place).ok_or(DAMAGED)?;
-        let value = child(elements, string, &VALUE).ok_or(DAMAGED)?;
-        let is_protected = old.get(place).ok_or(DAMAGED)?.is_protected;
-        add(changes, filled(pieces, elements, value, &writing::value(&field.value, is_protected)?)?);
-    }
-    Ok(())
-}
-
-/// Sets a time of an entry, if it has it.
-fn set_time(
-    changes: &mut Vec<Change>,
-    pieces: &[Piece<'_>],
-    elements: &[Element<'_>],
-    own: usize,
+    elements: &[Element<'a>],
+    entry: &Element<'_>,
     name: &[u8],
-    now: u64,
-) -> Result<(), Error> {
-    let Some(times) = child(elements, own, &TIMES) else { return Ok(()) };
-    let Some(index) = child(elements, times, name) else { return Ok(()) };
-    let old = text_in(pieces, elements, index);
-    if !old.is_empty() && from_base64(old).is_none_or(|bytes| bytes.len() != 8) {
-        return Err(Error::Unsupported(Feature::TextTime));
+) -> Result<Option<Element<'a>>, Error> {
+    let mut found = None;
+    for string in children(elements, index_of(elements, entry).ok_or(DAMAGED)?, &FIELD) {
+        let own = index_of(elements, &string).ok_or(DAMAGED)?;
+        let [key] = children(elements, own, &KEY)[..] else { return Err(DAMAGED) };
+        if !same(&text_in(pieces, &key)?, name) {
+            continue;
+        }
+        if found.is_some() {
+            return Err(Error::Unsupported(Feature::TwoFields));
+        }
+        let [value] = children(elements, own, &VALUE)[..] else { return Err(DAMAGED) };
+        found = Some(value);
     }
-    add(changes, filled(pieces, elements, index, &writing::time(now)?)?);
-    Ok(())
+    Ok(found)
 }
 
-/// Puts the entry as it is behind its earlier versions, and takes out the oldest ones, so that `left` of all these remain.
-fn keep_version(
-    changes: &mut Vec<Change>,
-    pieces: &[Piece<'_>],
-    elements: &[Element<'_>],
-    own: usize,
-    left: usize,
-) -> Result<(), Error> {
-    let entry = elements.get(own).ok_or(DAMAGED)?;
-    let history = child(elements, own, &HISTORY);
-    let versions = match history {
-        Some(index) => children(elements, index, &ENTRY),
-        None => Vec::new(),
-    };
-    let dropped = versions.len().saturating_add(1).saturating_sub(left);
-    for index in versions.iter().take(dropped) {
-        let version = elements.get(*index).ok_or(DAMAGED)?;
-        add(changes, Change { from: version.start, to: version.end.saturating_add(1), text: Vec::new() });
+/// The piece in front of which something new goes: the end of the element, or the history if there is one.
+fn end_of(elements: &[Element<'_>], element: &Element<'_>) -> Result<usize, Error> {
+    match children(elements, index_of(elements, element).ok_or(DAMAGED)?, &HISTORY).first() {
+        Some(history) if matches!(element.place, Within::Entry(_)) => Ok(history.start),
+        _ => Ok(element.end),
     }
-    if left == 0 {
-        return Ok(());
-    }
-
-    let between = |from: usize, to: usize| pieces.get(from..to).map(|part| write(part)).ok_or(DAMAGED);
-    let behind = entry.end.saturating_add(1);
-    match history {
-        Some(index) => {
-            let history = elements.get(index).ok_or(DAMAGED)?;
-            let mut copy = between(entry.start, history.start)?;
-            copy.extend_from_slice(&between(history.end.saturating_add(1), behind)?);
-            add(changes, at_end(pieces, elements, index, &copy)?);
-        }
-        None => {
-            let copy = between(entry.start, behind)?;
-            add(changes, at_end(pieces, elements, own, &writing::element(&HISTORY, &copy))?);
-        }
-    }
-    Ok(())
 }
 
-/// The piece in front of which a new entry of a group goes: behind its entries, and else before its first group.
-fn end_of_entries(elements: &[Element<'_>], group: usize) -> Result<usize, Error> {
-    if let Some(last) = children(elements, group, &ENTRY).last() {
-        return Ok(elements.get(*last).ok_or(DAMAGED)?.end.saturating_add(1));
+/// A new field goes behind the others.
+fn end_of_fields(elements: &[Element<'_>], entry: &Element<'_>) -> Result<usize, Error> {
+    match children(elements, index_of(elements, entry).ok_or(DAMAGED)?, &FIELD).last() {
+        Some(last) => Ok(last.end.saturating_add(1)),
+        None => end_of(elements, entry),
     }
-    match child(elements, group, &GROUP) {
-        Some(first) => Ok(elements.get(first).ok_or(DAMAGED)?.start),
-        None => Ok(elements.get(group).ok_or(DAMAGED)?.end),
+}
+
+/// A new entry goes behind the others of the group, and else before its first group.
+fn end_of_entries(elements: &[Element<'_>], group: &Element<'_>) -> Result<usize, Error> {
+    let own = index_of(elements, group).ok_or(DAMAGED)?;
+    if let Some(last) = children(elements, own, &ENTRY).last() {
+        return Ok(last.end.saturating_add(1));
+    }
+    match children(elements, own, &GROUP).first() {
+        Some(first) => Ok(first.start),
+        None => Ok(group.end),
     }
 }
 
 /// How many entries start before a piece, without those in this element.
 fn entries_before(elements: &[Element<'_>], place: usize, but: Option<Element<'_>>) -> usize {
-    let mut count = 0_usize;
-    for element in elements {
-        let is_out = but.is_some_and(|but| but.start <= element.start && element.start <= but.end);
-        if element.start < place && !is_out && matches!(element.place, Some(Place::Entry { .. })) {
-            count = count.saturating_add(1);
-        }
-    }
-    count
+    let is_out = |start: usize| but.is_some_and(|but| but.start <= start && start <= but.end);
+    let is_counted = |it: &&Element<'_>| it.start < place && !is_out(it.start) && matches!(it.place, Within::Entry(_));
+    elements.iter().filter(is_counted).count()
 }
 
 fn groups_before(elements: &[Element<'_>], place: usize) -> usize {
-    let mut count = 0_usize;
-    for element in elements {
-        if element.start < place && matches!(element.place, Some(Place::Group(_))) {
-            count = count.saturating_add(1);
-        }
-    }
-    count
+    elements.iter().filter(|it| it.start < place && matches!(it.place, Within::Group(_))).count()
 }

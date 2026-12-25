@@ -1,0 +1,86 @@
+//! What a file wants for its edits. A setting that is there twice, or that is no such value as KeePass writes, is an error.
+
+use super::document::Document;
+use super::expected::HistoryLimits;
+use super::outline::{find, find_leaf, outline, text_in};
+use super::places::{HISTORY_ITEMS, HISTORY_SIZE, PROTECTION, same};
+use super::standing::Within;
+use container::{Error, Place as Damage};
+
+const DAMAGED: Error = Error::Damaged(Damage::Document);
+
+/// What KeePass takes if a file does not say it.
+const USUAL_ITEMS: i64 = 10;
+const USUAL_SIZE: i64 = 6 * 1024 * 1024;
+
+impl<'a> Document<'a> {
+    /// How many earlier versions of an entry the file wants to keep.
+    pub fn history_limits(&self) -> Result<HistoryLimits, Error> {
+        let items = self.number(&HISTORY_ITEMS, USUAL_ITEMS)?;
+        let size = self.number(&HISTORY_SIZE, USUAL_SIZE)?;
+        Ok(HistoryLimits { items: items.map(|count| count as usize), size })
+    }
+
+    /// Whether the file wants a new field of this name to be protected. A password always is, and beside that the file only
+    /// says it for the usual fields.
+    pub fn protects(&self, name: &[u8]) -> Result<bool, Error> {
+        let setting: &[u8] = match name {
+            b"Password" => return Ok(true),
+            b"Title" => b"ProtectTitle",
+            b"UserName" => b"ProtectUserName",
+            b"URL" => b"ProtectURL",
+            b"Notes" => b"ProtectNotes",
+            _ => return Ok(false),
+        };
+        let pieces = self.pieces()?;
+        let elements = outline(&pieces)?;
+        let mut found = None;
+        for element in &elements {
+            let Some(parent) = element.parent.and_then(|index| elements.get(index)) else { continue };
+            let around = parent.parent.and_then(|index| elements.get(index)).map(|it| it.place);
+            if around == Some(Within::Meta) && same(parent.name, &PROTECTION) && same(element.name, setting) {
+                if found.is_some() {
+                    return Err(DAMAGED);
+                }
+                found = Some(truth(&text_in(&pieces, element)?)?);
+            }
+        }
+        Ok(found.unwrap_or(false))
+    }
+
+    /// `None` stands for no limit, which the file says as a negative number.
+    fn number(&self, name: &[u8], usual: i64) -> Result<Option<u64>, Error> {
+        let number = match self.setting(name)? {
+            Some(text) => whole(&text)?,
+            None => usual,
+        };
+        Ok(u64::try_from(number).ok())
+    }
+
+    pub(crate) fn setting(&self, name: &[u8]) -> Result<Option<Vec<u8>>, Error> {
+        let pieces = self.pieces()?;
+        let elements = outline(&pieces)?;
+        // Two elements of settings would leave open which one counts.
+        find(&elements, Within::Meta)?;
+        match find_leaf(&elements, Within::Meta, name)? {
+            Some(element) => Ok(Some(text_in(&pieces, &element)?)),
+            None => Ok(None),
+        }
+    }
+}
+
+pub fn truth(text: &[u8]) -> Result<bool, Error> {
+    match text {
+        b"True" => Ok(true),
+        b"False" => Ok(false),
+        _ => Err(DAMAGED),
+    }
+}
+
+fn whole(text: &[u8]) -> Result<i64, Error> {
+    let digits = text.strip_prefix(b"-").unwrap_or(text);
+    if digits.is_empty() || !digits.iter().all(|byte| byte.is_ascii_digit()) {
+        return Err(DAMAGED);
+    }
+    str::from_utf8(text).ok().and_then(|digits| digits.parse().ok()).ok_or(DAMAGED)
+}

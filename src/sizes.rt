@@ -1,0 +1,129 @@
+//! How much an earlier version weighs against the limit of a file, counted as KeePassXC 2.7 does. That is not written down
+//! anywhere, so it was found out by edits with `keepassxc-cli`, and `tests/edits.py` compares both.
+
+use super::outline::{Element, children, find, index_of, text_in};
+use super::places::{ASSOCIATION, AUTO_TYPE, CUSTOM_DATA, ITEM, KEY, KEYS, TAGS, VALUE, WINDOW, same};
+use super::standing::Within;
+use super::vault::{Entry, Vault};
+use container::{Error, Place as Damage};
+use xml::Piece;
+
+const DAMAGED: Error = Error::Damaged(Damage::Document);
+
+/// They count whether an entry has them or not.
+const USUAL_FIELDS: [&[u8]; 5] = [b"Title", b"UserName", b"Password", b"URL", b"Notes"];
+
+/// KeePassXC writes the time of the last change to custom data as an item of its own, always in 28 characters.
+const LAST_CHANGE: &[u8] = b"_LAST_MODIFIED";
+const LAST_CHANGE_SIZE: u64 = 14 + 28;
+
+/// Of one version in the view.
+pub fn size_of(pieces: &[Piece<'_>], elements: &[Element<'_>], vault: &Vault<'_>, index: usize) -> Result<u64, Error> {
+    let entry = vault.entries.get(index).ok_or(Error::NotThere)?;
+    let own = find(elements, Within::Entry(index))?.ok_or(Error::NotThere)?;
+    let own = index_of(elements, &own).ok_or(DAMAGED)?;
+    let parts = [
+        size_of_fields(entry),
+        size_of_attachments(entry, vault),
+        size_of_tags(pieces, elements, own)?,
+        size_of_auto_type(pieces, elements, own)?,
+        size_of_custom_data(pieces, elements, own)?,
+    ];
+    let mut size = 0_u64;
+    for part in parts {
+        size = size.saturating_add(part);
+    }
+    Ok(size)
+}
+
+fn size_of_fields(entry: &Entry) -> u64 {
+    let mut size = 0_u64;
+    for name in USUAL_FIELDS {
+        size = size.saturating_add(name.len() as u64);
+    }
+    for field in &entry.fields {
+        size = size.saturating_add(field.value.len() as u64);
+        if !USUAL_FIELDS.iter().any(|name| same(name, &field.name)) {
+            size = size.saturating_add(field.name.len() as u64);
+        }
+    }
+    size
+}
+
+/// Of two attachments with one name the last one counts.
+fn size_of_attachments(entry: &Entry, vault: &Vault<'_>) -> u64 {
+    let mut size = 0_u64;
+    for (index, attachment) in entry.attachments.iter().enumerate() {
+        let later = entry.attachments.get(index.saturating_add(1)..).unwrap_or_default();
+        if later.iter().any(|it| same(&it.name, &attachment.name)) {
+            continue;
+        }
+        let data = vault.binaries.get(attachment.binary).map(|binary| binary.len()).unwrap_or_default();
+        size = size.saturating_add(attachment.name.len() as u64).saturating_add(data as u64);
+    }
+    size
+}
+
+/// Each tag counts once, without the space around it.
+fn size_of_tags(pieces: &[Piece<'_>], elements: &[Element<'_>], entry: usize) -> Result<u64, Error> {
+    let mut size = 0_u64;
+    for element in children(elements, entry, &TAGS) {
+        let text = text_in(pieces, &element)?;
+        let mut seen: Vec<&[u8]> = Vec::new();
+        for part in text.split(|byte| matches!(*byte, b';' | b',' | b'\t')) {
+            let tag = part.trim_ascii();
+            if !seen.contains(&tag) {
+                size = size.saturating_add(tag.len() as u64);
+                seen.push(tag);
+            }
+        }
+    }
+    Ok(size)
+}
+
+fn size_of_auto_type(pieces: &[Piece<'_>], elements: &[Element<'_>], entry: usize) -> Result<u64, Error> {
+    let mut size = 0_u64;
+    for auto_type in children(elements, entry, &AUTO_TYPE) {
+        let own = index_of(elements, &auto_type).ok_or(DAMAGED)?;
+        for association in children(elements, own, &ASSOCIATION) {
+            let own = index_of(elements, &association).ok_or(DAMAGED)?;
+            for name in [&WINDOW as &[u8], &KEYS] {
+                size = size.saturating_add(text_of_child(pieces, elements, own, name)?.len() as u64);
+            }
+        }
+    }
+    Ok(size)
+}
+
+/// Of two items with one key the last one counts.
+fn size_of_custom_data(pieces: &[Piece<'_>], elements: &[Element<'_>], entry: usize) -> Result<u64, Error> {
+    let mut items: Vec<(Vec<u8>, usize)> = Vec::new();
+    for custom_data in children(elements, entry, &CUSTOM_DATA) {
+        let own = index_of(elements, &custom_data).ok_or(DAMAGED)?;
+        for item in children(elements, own, &ITEM) {
+            let own = index_of(elements, &item).ok_or(DAMAGED)?;
+            let key = text_of_child(pieces, elements, own, &KEY)?;
+            let count = text_of_child(pieces, elements, own, &VALUE)?.len();
+            if same(&key, LAST_CHANGE) {
+                continue;
+            }
+            items.retain(|item| !same(&item.0, &key));
+            items.push((key, count));
+        }
+    }
+    if items.is_empty() {
+        return Ok(0);
+    }
+    let mut size = LAST_CHANGE_SIZE;
+    for (key, count) in &items {
+        size = size.saturating_add(key.len() as u64).saturating_add(*count as u64);
+    }
+    Ok(size)
+}
+
+fn text_of_child(pieces: &[Piece<'_>], elements: &[Element<'_>], parent: usize, name: &[u8]) -> Result<Vec<u8>, Error> {
+    match children(elements, parent, name).last() {
+        Some(element) => text_in(pieces, element),
+        None => Ok(Vec::new()),
+    }
+}
