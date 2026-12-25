@@ -1,10 +1,11 @@
-from Prim.Native.Nat use ℕ
-from Rattle.container.specs use IsEnded, NoneIsLast, Selects, sized, values_of, written_fields, written_items
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌
+from Rattle.container.specs use
+    IsEnded, IsSealed, NoneIsLast, Selects, StartsWithText, block, block_code, last, sized, values_of, written_fields, written_items
 from Rattle.container.types use dictionary-Item as Item, fields-Field as Field
-from native.List use drop, take, take-append-drop
+from native.List use drop, length, length-append, take, take-append-drop
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌≢◌
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- Two parts that a slice was cut into are the slice.
 pub whole : (n : ℕ) (text front behind : List ℕ) → front ≡ take n text → behind ≡ drop n text → text ≡ front ++ behind
@@ -65,3 +66,45 @@ items-next items item text rest after more later so_far one two three =
     so_far
     ∙ ap (λ it. written_items items ++ it) (one ∙ ap (λ it. item.kind ∷ it) (two ∙ ap (λ it. sized item.name.now ++ it) three))
     ∙ sym joined
+
+pub take-front : (front behind : List ℕ) → take (length front) (front ++ behind) ≡ front
+take-front [] behind = refl
+take-front (first ∷ front) behind = ap (λ it. first ∷ it) (take-front front behind)
+
+pub front_is : (text front behind : List ℕ)
+    → text ≡ front ++ behind
+    → take (length text - length behind) text ≡ front
+front_is text front behind parts =
+    let count : length text - length behind ≡ length front = omega (ap length parts, length-append front behind) in
+    (λ i. take (count i) (parts i)) ∙ take-front front behind
+
+pub drop-next {ℓ} : {A : Type ℓ} (n : ℕ) (items : List A) → drop 1 (drop n items) ≡ drop (suc n) items
+drop-next zero items = refl
+drop-next (suc n) [] = refl
+drop-next (suc n) (_ ∷ items) = drop-next n items
+
+pub last_block : (codes : List ℕ) (number : ℕ) (sealed found content behind : List ℕ)
+    → sealed ≡ found ++ (sized content ++ behind)
+    → found ≡ block_code codes number content
+    → content ≡ []
+    → behind ≡ []
+    → IsSealed codes number sealed []
+last_block codes number sealed found content behind parts is_code none no_more =
+    let same : sealed ≡ block_code codes number [] ++ sized [] =
+      parts
+      ∙ (λ i. (is_code ∙ ap (block_code codes number) none) i ++ (sized (none i) ++ no_more i))
+      ∙ ap (λ it. block_code codes number [] ++ it) (append-nil (sized [])) in
+    subst (λ it. IsSealed codes number it []) (sym same) (last number)
+
+pub next_block : (codes : List ℕ) (number : ℕ) (sealed found content behind later : List ℕ)
+    → sealed ≡ found ++ (sized content ++ behind)
+    → found ≡ block_code codes number content
+    → content ≢ []
+    → length content < 2 ^ 32
+    → IsSealed codes (number + 1) behind later
+    → IsSealed codes number sealed (content ++ later)
+next_block codes number sealed found content behind later parts is_code some_left small rest =
+    let same : sealed ≡ block_code codes number content ++ sized content ++ behind =
+      parts ∙ ap (λ it. it ++ (sized content ++ behind)) is_code
+      ∙ sym (append_assoc (block_code codes number content) (sized content) behind) in
+    subst (λ it. IsSealed codes number it (content ++ later)) (sym same) (block number content behind later some_left small rest)

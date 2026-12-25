@@ -6,9 +6,82 @@
 #![targets("x86_64-linux")]
 #![total]
 
+mod blocks;
 mod dictionary;
 mod errors;
 mod fields;
+mod header;
+mod key_file;
+mod keys;
+mod settings;
 
 pub use errors::{Error, Excess, Feature, Place};
-pub use fields::{Field, read_fields};
+pub use fields::{Field, only, read_fields};
+pub use header::Header;
+pub use keys::Secret;
+pub use settings::Limits;
+
+use aes::aes256_cbc_decrypt;
+use blocks::read_blocks;
+use chacha20::chacha20;
+use gzip::GzipError;
+use header::read_header;
+use keys::{code, composite, keys, transformed};
+use settings::{Cipher, settings};
+use sha256::sha256;
+
+/// A file whose codes were all right for the key that was given.
+#[derive(Drop)]
+pub struct Opened<'a> {
+    pub header: Header<'a>,
+    /// What the file protects, decrypted and unpacked: fields and a document.
+    pub content: Vec<u8>,
+}
+
+/// Opens the file. Nothing is decrypted before its authentication code is found right.
+pub fn open_container<'a>(file: &'a [u8], secret: &Secret, limits: &Limits) -> Result<Opened<'a>, Error>
+    ensures { (it : _) → result ≡ Ok it → specs.Holds file.now secret.now it.header it.content }
+{
+    let damaged = Error::Damaged(Place::Header);
+    let (header, head, after) = read_header(file)?;
+    let (hash, after) = after.split_first_chunk::<32>().ok_or(damaged)?;
+    let (head_code, sealed) = after.split_first_chunk::<32>().ok_or(damaged)?;
+    if &sha256(head) != hash {
+        return Err(damaged);
+    }
+
+    let settings = settings(&header.fields, limits)?;
+    let transformed = transformed(&settings.derivation, &composite(secret)?);
+    let keys = keys(settings.seed, &transformed);
+    if &code(&keys.codes, u64::MAX, head) != head_code {
+        return Err(Error::WrongKey);
+    }
+
+    let text = read_blocks(sealed, &keys.codes)?;
+    let packed = decrypted(settings.cipher, &keys.cipher, &text)?;
+    let content = unpacked(settings.is_packed, packed, limits.content)?;
+    Ok(Opened { header, content })
+}
+
+fn decrypted(cipher: Cipher, key: &[u8; 32], text: &[u8]) -> Result<Vec<u8>, Error>
+    ensures { (plain : _) → result ≡ Ok plain → specs.IsCiphertext cipher key.now plain text.now }
+{
+    match cipher {
+        Cipher::Aes256(iv) => aes256_cbc_decrypt(key, iv, text).ok_or(Error::Damaged(Place::Packing)),
+        Cipher::ChaCha20(nonce) => Ok(chacha20(key, nonce, text)),
+    }
+}
+
+fn unpacked(is_packed: bool, packed: Vec<u8>, most: usize) -> Result<Vec<u8>, Error>
+    ensures { (content : _) → result ≡ Ok content → specs.IsPacked is_packed packed content × (length content ≤ most) }
+{
+    if !is_packed {
+        return if packed.len() <= most { Ok(packed) } else { Err(Error::TooCostly(Excess::Content)) };
+    }
+    match gzip::unpack(&packed, most) {
+        Ok(content) => Ok(content),
+        Err(GzipError::Damaged) => Err(Error::Damaged(Place::Packing)),
+        Err(GzipError::Unsupported) => Err(Error::Unsupported(Feature::Gzip)),
+        Err(GzipError::TooLarge) => Err(Error::TooCostly(Excess::Content)),
+    }
+}

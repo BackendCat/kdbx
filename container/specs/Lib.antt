@@ -1,12 +1,29 @@
 -- What a KDBX 4 file is, from the outside in, after keepass.info/help/kb/kdbx.html. A reader has to trust this file.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.container.types use dictionary-Item as Item, fields-Field as Field
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.aes.specs.Chaining use cbc, padding
+from Rattle.aes.specs.Repeated use repeated
+from Rattle.argon2.specs use argon2
+from Rattle.argon2.types use Cost, Kind
+from Rattle.chacha20.specs use chacha20
+from Rattle.container.types use
+    dictionary-Item as Item, fields-Field as Field, header-Header as Header, key_file-BYTE_ORDER_MARK as BYTE_ORDER_MARK,
+    keys-Secret as Secret, settings-AES256 as AES256, settings-AES_KDF as AES_KDF, settings-ARGON2D as ARGON2D,
+    settings-ARGON2ID as ARGON2ID, settings-CHACHA20 as CHACHA20, settings-Cipher as Cipher,
+    settings-Derivation as Derivation, settings-Limits as Limits, settings-Settings as Settings
 from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.core.specs.Text.Char use to_ascii_lowercase
+from Rattle.encoding.specs use to_base64, to_hex
+from Rattle.gzip.specs use IsMember
+from Rattle.kdf.specs.Hmac use hmac
+from Rattle.sha256.specs use sha256
+from Rattle.sha512.specs use sha512
+from Rattle.xml.specs use is_space, written_all
+from Rattle.xml.types use pieces-Attribute as Attribute, pieces-Piece as Piece, pieces-Tag as Tag
 from native.Bool use eqb
-from native.List use length
-from std.Bool use cond
-from std.List use List, [], ◌++◌, ◌∷◌
+from native.List use drop, get_elem?, length, take
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
@@ -63,3 +80,197 @@ pub data Selects (name : List ℕ) : (items : List Item) (values : List (List �
 abbrev pub held : {A : Type 0} (bytes_of : A → List ℕ) → Option A → List (List ℕ)
 held _ none = []
 held bytes_of (some value) = [ bytes_of value ]
+
+-- ---- The header
+
+-- The two signatures and the version, which is 4.0 or 4.1.
+abbrev pub written_header : Header → List ℕ
+written_header header =
+    [ 0x03, 0xd9, 0xa2, 0x9a, 0x67, 0xfb, 0x4b, 0xb5 ] ++ little_endian 2 header.minor ++ [ 4, 0 ]
+    ++ written_fields header.fields
+
+-- The ids are in `src/settings.rt`.
+abbrev pub IsCipher : (id iv : List ℕ) → Cipher → Type 0
+IsCipher id iv (Cipher.Aes256 it) = (id ≡ AES256) × (iv ≡ it.now)
+IsCipher id iv (Cipher.ChaCha20 it) = (id ≡ CHACHA20) × (iv ≡ it.now)
+
+abbrev pub packing : Bool → List ℕ
+packing false = [ 0, 0, 0, 0 ]
+packing true = [ 1, 0, 0, 0 ]
+
+-- "$UUID", and the other names are one letter each: S 83, R 82, V 86, K 75, A 65, M 77, I 73, P 80.
+abbrev pub UUID : List ℕ
+UUID = [ 36, 85, 85, 73, 68 ]
+
+abbrev pub argon2_id : Kind → List ℕ → Type 0
+argon2_id Kind.D id = id ≡ ARGON2D
+argon2_id Kind.I id = ⊥
+argon2_id Kind.Id id = id ≡ ARGON2ID
+
+-- KDBX counts Argon2's memory in bytes, and Argon2 in KiB.
+abbrev pub IsCost : (memory passes lanes : ℕ) → Cost → Type 0
+IsCost memory passes lanes cost = (cost.memory ≡ memory / 1024) × (cost.passes ≡ passes) × (cost.lanes ≡ lanes)
+
+abbrev pub Derives : (items : List Item) → Derivation → Type 0
+Derives items (Derivation.Aes seed rounds) =
+    Selects UUID items [ AES_KDF ]
+    × Selects [ 83 ] items [ seed.now ]
+    × Selects [ 82 ] items [ little_endian 8 rounds ]
+Derives items (Derivation.Argon2 kind salt cost) =
+    ((id : List ℕ) × Selects UUID items [ id ] × argon2_id kind id)
+    × Selects [ 86 ] items [ [ 0x13, 0, 0, 0 ] ]
+    × Selects [ 75 ] items []
+    × Selects [ 65 ] items []
+    × Selects [ 83 ] items [ salt.now ]
+    × ((memory passes lanes : ℕ)
+        × Selects [ 77 ] items [ little_endian 8 memory ]
+        × Selects [ 73 ] items [ little_endian 8 passes ]
+        × Selects [ 80 ] items [ little_endian 4 lanes ]
+        × IsCost memory passes lanes cost)
+
+abbrev pub Sets : List Field → Settings → Type 0
+Sets fields it =
+    ((id iv : List ℕ) × (values_of 2 fields ≡ [ id ]) × (values_of 7 fields ≡ [ iv ]) × IsCipher id iv it.cipher)
+    × (values_of 3 fields ≡ [ packing it.is_packed ])
+    × (values_of 4 fields ≡ [ it.seed.now ])
+    × ((items : List Item) × (values_of 11 fields ≡ [ written_dictionary items ]) × Derives items it.derivation)
+
+-- ---- What a file may ask for
+
+abbrev pub IsCheap : Limits → Cost → Type 0
+IsCheap limits cost = (cost.memory * 1024 ≤ limits.memory) × (cost.memory * 1024 * cost.passes ≤ limits.mixing)
+
+abbrev pub IsWithin : Limits → Derivation → Type 0
+IsWithin limits (Derivation.Aes seed rounds) = rounds ≤ limits.rounds
+IsWithin limits (Derivation.Argon2 kind salt cost) = IsCheap limits cost
+
+-- What Argon2 is defined for, RFC 9106, section 3.1.
+abbrev pub IsPossibleCost : Cost → Type 0
+IsPossibleCost cost = (1 ≤ cost.passes) × (1 ≤ cost.lanes) × (cost.lanes < 2 ^ 24) × (8 * cost.lanes ≤ cost.memory)
+
+abbrev pub IsPossible : Derivation → Type 0
+IsPossible (Derivation.Aes seed rounds) = Unit {0}
+IsPossible (Derivation.Argon2 kind salt cost) = (length salt.now < 2 ^ 32) × IsPossibleCost cost
+
+-- ---- Key files
+
+abbrev pub lowered : List ℕ → List ℕ
+lowered = map to_ascii_lowercase
+
+-- Two digits for each byte, in upper or lower case.
+abbrev pub HasDigits : (text key : List ℕ) → Type 0
+HasDigits text key = to_hex key ≡ lowered text
+
+abbrev pub without_spaces : List ℕ → List ℕ
+without_spaces [] = []
+without_spaces (byte ∷ rest) = cond (is_space byte) [] [ byte ] ++ without_spaces rest
+
+abbrev pub StartsWithText : List Piece → (text : List ℕ) → Type 0
+StartsWithText (Piece.Text it ∷ Piece.Close _ _ ∷ _) text = it.now ≡ text
+StartsWithText _ _ = ⊥
+
+-- A start tag of this name, the text, and an end tag stand next to each other.
+abbrev pub HasElement : (pieces : List Piece) (name : List ℕ) (tag : Tag) (text : List ℕ) → Type 0
+HasElement pieces name tag text =
+    (tag.name.now ≡ name)
+    × ((i : ℕ) × (get_elem? pieces i ≡ some (Piece.Open tag))
+        × StartsWithText (drop (suc i) pieces) text)
+
+abbrev pub HasAttribute : (tag : Tag) (name value : List ℕ) → Type 0
+HasAttribute tag name value =
+    (i : ℕ) × ((it : Attribute) × (get_elem? tag.attributes i ≡ some it) × (it.name.now ≡ name) × (it.value.now ≡ value))
+
+-- Version 1 has the key in Base64. Version 2 has it in hexadecimal digits, and the first four bytes of its SHA-256 beside it.
+abbrev pub IsXmlKey : (pieces : List Piece) (key : List ℕ) → Type 0
+IsXmlKey pieces key =
+    (version_tag tag : Tag) × ((version digits : List ℕ)
+      × HasElement pieces [ 86, 101, 114, 115, 105, 111, 110 ] version_tag version
+      × HasElement pieces [ 68, 97, 116, 97 ] tag digits
+      × (((rest : List ℕ) × (version ≡ [ 49, 46 ] ++ rest) × (to_base64 key ≡ without_spaces digits))
+          ⊎ ((rest hash : List ℕ)
+              × (version ≡ [ 50, 46 ] ++ rest)
+              × HasDigits (without_spaces digits) key
+              × HasAttribute tag [ 72, 97, 115, 104 ] hash
+              × HasDigits hash (take 4 (sha256 key)))))
+
+-- Which of these it is, is not stated: a file can be more than one of them.
+abbrev pub IsKeyOf : (file key : List ℕ) → Type 0
+IsKeyOf file key =
+    ((pieces : List Piece)
+        × ((file ≡ written_all pieces) ⊎ (file ≡ BYTE_ORDER_MARK ++ written_all pieces))
+        × IsXmlKey pieces key)
+    ⊎ (key ≡ file)
+    ⊎ HasDigits file key
+    ⊎ (key ≡ sha256 file)
+
+-- ---- Keys
+
+abbrev pub password_part : {A : Type 0} (bytes_of : A → List ℕ) → Option A → List ℕ
+password_part _ none = []
+password_part bytes_of (some it) = sha256 (bytes_of it)
+
+abbrev pub IsFilePart : {A : Type 0} (bytes_of : A → List ℕ) → Option A → (key : List ℕ) → Type 0
+IsFilePart _ none key = key ≡ []
+IsFilePart bytes_of (some file) key = IsKeyOf (bytes_of file) key
+
+abbrev pub IsComposite : Secret → (key : List ℕ) → Type 0
+IsComposite secret key =
+    (from_file : List ℕ)
+    × IsFilePart (λ it. it.now) secret.key_file from_file
+    × (key ≡ sha256 (password_part (λ it. it.now) secret.password ++ from_file))
+
+abbrev pub transformed : Derivation → (composite : List ℕ) → List ℕ
+transformed (Derivation.Aes seed rounds) composite =
+    sha256 (repeated seed.now rounds (take 16 composite) ++ repeated seed.now rounds (drop 16 composite))
+transformed (Derivation.Argon2 kind salt cost) composite = argon2 kind composite salt.now [] [] cost 32
+
+abbrev pub cipher_key : (seed transformed : List ℕ) → List ℕ
+cipher_key seed transformed = sha256 (seed ++ transformed)
+
+abbrev pub codes_key : (seed transformed : List ℕ) → List ℕ
+codes_key seed transformed = sha512 (seed ++ transformed ++ [ 1 ])
+
+-- ---- Blocks
+
+abbrev pub code : (codes : List ℕ) (number : ℕ) (message : List ℕ) → List ℕ
+code codes number message = hmac (sha512 (little_endian 8 number ++ codes)) message
+
+abbrev pub block_code : (codes : List ℕ) (number : ℕ) (block : List ℕ) → List ℕ
+block_code codes number block = code codes number (little_endian 8 number ++ sized block)
+
+-- `sealed` is `text` cut into blocks, from this number on, and an empty block ends it. Nothing is behind that.
+pub data IsSealed (codes : List ℕ) : (number : ℕ) (sealed text : List ℕ) → Type 0 where
+  last : (number : ℕ) → IsSealed codes number (block_code codes number [] ++ sized []) []
+  block : (number : ℕ) (block sealed text : List ℕ)
+      → block ≢ []
+      → length block < 2 ^ 32
+      → IsSealed codes (number + 1) sealed text
+      → IsSealed codes number (block_code codes number block ++ sized block ++ sealed) (block ++ text)
+
+-- ---- The whole
+
+-- Decryption with AES is stated by encryption: `text` is what `plain` with its padding encrypts to.
+abbrev pub IsCiphertext : Cipher → (key plain text : List ℕ) → Type 0
+IsCiphertext (Cipher.Aes256 iv) key plain text = cbc key iv.now (plain ++ padding (length plain)) ≡ text
+IsCiphertext (Cipher.ChaCha20 nonce) key plain text = plain ≡ chacha20 key nonce.now text
+
+abbrev pub IsPacked : (is_packed : Bool) (packed content : List ℕ) → Type 0
+IsPacked false packed content = packed ≡ content
+IsPacked true packed content = IsMember packed content
+
+-- `file` is this header and this content under this secret, and nothing else is in it.
+abbrev pub Holds : (file : List ℕ) → Secret → Header → (content : List ℕ) → Type 0
+Holds file secret header content =
+    (settings : Settings) × ((composite sealed text packed : List ℕ)
+      × Sets header.fields settings
+      × IsEnded header.fields
+      × (header.minor ≤ 1)
+      × IsComposite secret composite
+      × (let head = written_header header in
+          let seed = settings.seed.now in
+          let key = transformed settings.derivation composite in
+          let codes = codes_key seed key in
+          (file ≡ head ++ sha256 head ++ code codes (2 ^ 64 - 1) head ++ sealed)
+          × IsSealed codes 0 sealed text
+          × IsCiphertext settings.cipher (cipher_key seed key) packed text)
+      × IsPacked settings.is_packed packed content)

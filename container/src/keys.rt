@@ -1,0 +1,75 @@
+//! From password and key file to the keys of the cipher and of the authentication codes.
+
+use super::errors::Error;
+use super::key_file::key_of;
+use super::settings::Derivation;
+use aes::aes256_repeated;
+use argon2::{Inputs, argon2};
+use kdf::hmac_sha256;
+use sha256::sha256;
+use sha512::sha512;
+
+/// What opens a file: the bytes of the password, those of the key file, or both.
+#[derive(Clone, Copy)]
+pub struct Secret<'a> {
+    pub password: Option<&'a [u8]>,
+    pub key_file: Option<&'a [u8]>,
+}
+
+#[derive(Clone, Copy)]
+pub struct Keys {
+    pub cipher: [u8; 32],
+    /// The key of each block's code is made of this one and the block's number.
+    pub codes: [u8; 64],
+}
+
+pub fn composite(secret: &Secret) -> Result<[u8; 32], Error>
+    ensures { (key : _) → result ≡ Ok key → specs.IsComposite secret.now key }
+{
+    let mut parts = Vec::new();
+    if let Some(password) = secret.password {
+        parts.extend_from_slice(&sha256(password));
+    }
+    if let Some(file) = secret.key_file {
+        parts.extend_from_slice(&key_of(file)?);
+    }
+    Ok(sha256(&parts))
+}
+
+pub fn transformed(derivation: &Derivation, composite: &[u8; 32]) -> [u8; 32]
+    requires { specs.IsPossible derivation.now }
+    ensures { result ≡ specs.transformed derivation.now composite.now }
+{
+    match *derivation {
+        Derivation::Aes { seed, rounds } => sha256(&aes256_repeated(seed, composite, rounds)),
+        Derivation::Argon2 { kind, salt, cost } => {
+            let inputs = Inputs { password: composite, salt, secret: &[], associated: &[] };
+            let hash = argon2(kind, inputs, cost, 32);
+            let mut key = [0; 32];
+            key.copy_from_slice(&hash);
+            key
+        }
+    }
+}
+
+pub fn keys(seed: &[u8; 32], transformed: &[u8; 32]) -> Keys
+    ensures cipher { result.cipher ≡ specs.cipher_key seed.now transformed.now }
+    ensures codes { result.codes ≡ specs.codes_key seed.now transformed.now }
+{
+    let mut parts = Vec::with_capacity(65);
+    parts.extend_from_slice(seed);
+    parts.extend_from_slice(transformed);
+    let cipher = sha256(&parts);
+    parts.push(1);
+    Keys { cipher, codes: sha512(&parts) }
+}
+
+/// The authentication code of the block with this number, or of the header, whose number is the last.
+pub fn code(codes: &[u8; 64], number: u64, message: &[u8]) -> [u8; 32]
+    ensures { result ≡ specs.code codes.now number message.now }
+{
+    let mut parts = [0; 72];
+    parts[..8].copy_from_slice(&number.to_le_bytes());
+    parts[8..].copy_from_slice(codes);
+    hmac_sha256(&sha512(&parts), message)
+}

@@ -1,0 +1,44 @@
+//! The start of the file, which everybody can read.
+
+use super::errors::{Error, Place};
+use super::fields::{Field, read_fields};
+
+const KEEPASS: [u8; 8] = *b"\x03\xd9\xa2\x9a\x67\xfb\x4b\xb5";
+const KEEPASS_1: [u8; 8] = *b"\x03\xd9\xa2\x9a\x65\xfb\x4b\xb5";
+
+#[derive(Drop)]
+pub struct Header<'a> {
+    /// The format's version is 4.0 or 4.1, and this is the 0 or the 1.
+    pub minor: u16,
+    /// All fields in their order, known or not.
+    pub fields: Vec<Field<'a>>,
+}
+
+/// The header, its bytes, and what is behind it.
+pub fn read_header(file: &[u8]) -> Result<(Header<'_>, &[u8], &[u8]), Error>
+    ensures {
+        (it : _) → result ≡ Ok it
+            → (file.now ≡ it.1.now ++ it.2.now) × (it.1.now ≡ specs.written_header it.0) × specs.IsEnded it.0.fields
+                × (it.0.minor ≤ 1)
+    }
+{
+    let (name, after) = file.split_first_chunk::<8>().ok_or(Error::NotKeePass)?;
+    if name == &KEEPASS_1 {
+        return Err(Error::Version { major: 1, minor: 0 });
+    }
+    if name != &KEEPASS {
+        return Err(Error::NotKeePass);
+    }
+
+    let damaged = Error::Damaged(Place::Header);
+    let (minor, after) = after.split_first_chunk::<2>().ok_or(damaged)?;
+    let (major, after) = after.split_first_chunk::<2>().ok_or(damaged)?;
+    let (minor, major) = (u16::from_le_bytes(*minor), u16::from_le_bytes(*major));
+    if major != 4 || minor > 1 {
+        return Err(Error::Version { major, minor });
+    }
+
+    let (fields, after) = read_fields(after).ok_or(damaged)?;
+    let (head, _) = file.split_at(file.len() - after.len());
+    Ok((Header { minor, fields }, head, after))
+}

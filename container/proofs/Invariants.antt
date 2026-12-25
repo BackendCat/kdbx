@@ -1,9 +1,12 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ℕ
-from Rattle.container.crate.given use dictionary-named-given, dictionary-read_dictionary-given, fields-only-given, fields-read_fields-given
-from Rattle.container.specs use NoneIsLast, Selects, held, values_of, written_fields, written_items
-from native.List use length
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.container.crate.given use
+    blocks-read_blocks-given, dictionary-named-given, dictionary-read_dictionary-given, fields-only-given,
+    fields-read_fields-given, key_file-element-given, key_file-lowered-given, key_file-without_spaces-given
+from Rattle.container.specs use
+    IsSealed, NoneIsLast, Selects, held, lowered, values_of, without_spaces, written_fields, written_items
+from native.List use drop, length
 from std.List use List, ◌++◌, ◌∷◌
 from std.Path use ◌≡◌
 
@@ -30,4 +33,30 @@ dictionary-named = record {
   loop-item = λ now. (values : List (List ℕ))
       → Selects now.name.now now.item-iterator values
       → Selects now.name.now now.items.now (held (λ it. it.now) now.found ++ values);
+}
+
+abbrev pub blocks-read_blocks {𝓁} : blocks-read_blocks-given {𝓁, _}
+blocks-read_blocks = record {
+  blocks = λ now.
+      (now.number + length now.rest.now ≤ length now.sealed.now)
+      × ((later : List ℕ)
+          → IsSealed now.codes.now now.number now.rest.now later
+          → IsSealed now.codes.now 0 now.sealed.now (now.text ++ later));
+  blocks-measure = λ now. length now.rest;
+}
+
+abbrev pub key_file-element {𝓁} : key_file-element-given {𝓁, _}
+key_file-element = record {
+  loop-rest = λ now. (i : ℕ) × (now.rest.now ≡ drop i now.pieces.now);
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub key_file-lowered {𝓁} : key_file-lowered-given {𝓁, _}
+key_file-lowered = record {
+  loop-byte = λ now. now.lowered ++ lowered now.byte-iterator ≡ lowered now.text.now;
+}
+
+abbrev pub key_file-without_spaces {𝓁} : key_file-without_spaces-given {𝓁, _}
+key_file-without_spaces = record {
+  loop-byte = λ now. now.kept ++ without_spaces now.byte-iterator ≡ without_spaces now.text.now;
 }

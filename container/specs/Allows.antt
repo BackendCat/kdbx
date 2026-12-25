@@ -2,7 +2,7 @@
 -- the ones below it touch the heap.
 
 from Prim.Native.String use String
-from RattleDescriptions.Mode use Allowance, allocations, no_more
+from RattleDescriptions.Mode use Allowance, allocations, no_more, unrestricted
 from std.List use List, [], ◌∷◌
 
 abbrev pub allowances {𝓁} : List (String × Allowance {𝓁})
@@ -10,4 +10,22 @@ allowances = [
   ("", no_more),
   ("fields::read_fields", allocations),
   ("dictionary::read_dictionary", allocations),
+  ("header::read_header", allocations),
+  ("settings::settings", allocations),
+  ("settings::derivation", allocations),
+  ("key_file::key_of", allocations),
+  ("key_file::from_xml", allocations),
+  ("key_file::from_digits", allocations),
+  ("key_file::lowered", allocations),
+  ("key_file::without_spaces", allocations),
+  ("keys::keys", allocations),
+  ("keys::composite", allocations),
+  ("keys::transformed", allocations),
+  ("blocks::read_blocks", allocations),
+  ("blocks::block_code", allocations),
+  ("Opened::impl-Drop", allocations),
+  ("header::Header::impl-Drop", allocations),
+  ("open_container", unrestricted),
+  ("unpacked", unrestricted),
+  ("decrypted", allocations),
 ]

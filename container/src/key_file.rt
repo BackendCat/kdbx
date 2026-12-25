@@ -1,0 +1,120 @@
+//! The 32 bytes that a key file stands for.
+
+use super::errors::Error;
+use encoding::{from_base64, from_hex, to_hex};
+use sha256::sha256;
+use xml::{Attribute, Piece, Tag, behind};
+
+const BYTE_ORDER_MARK: [u8; 3] = *b"\xef\xbb\xbf";
+
+/// KeePass's own files, versions 1 and 2, are XML. In any other file 32 bytes are the key, 64 hexadecimal digits are its
+/// digits, and else the key is the file's SHA-256.
+pub fn key_of(file: &[u8]) -> Result<[u8; 32], Error>
+    ensures { (key : _) → result ≡ Ok key → specs.IsKeyOf file.now key }
+{
+    let text = match behind(file, &BYTE_ORDER_MARK) {
+        Some(text) => text,
+        None => file,
+    };
+    if let Some(pieces) = xml::read(text) {
+        if is_key_file(&pieces) {
+            return from_xml(&pieces).ok_or(Error::KeyFile);
+        }
+    }
+
+    if let Some(key) = file.as_array::<32>() {
+        return Ok(*key);
+    }
+    match from_digits(file) {
+        Some(key) => Ok(key),
+        None => Ok(sha256(file)),
+    }
+}
+
+/// Whether the outermost element has the name that KeePass gives it.
+fn is_key_file(pieces: &[Piece<'_>]) -> bool {
+    for piece in pieces {
+        if let Piece::Open(tag) = piece {
+            return tag.name == b"KeyFile";
+        }
+    }
+    false
+}
+
+fn from_xml(pieces: &[Piece<'_>]) -> Option<[u8; 32]>
+    ensures { (key : _) → result ≡ Some key → specs.IsXmlKey pieces.now key }
+{
+    let (_, version) = element(pieces, b"Version")?;
+    let (tag, data) = element(pieces, b"Data")?;
+    let digits = without_spaces(data);
+    let is_first = behind(version, b"1.").is_some();
+    if is_first {
+        let key = from_base64(&digits)?;
+        return key.as_array::<32>().copied();
+    }
+    if behind(version, b"2.").is_none() {
+        return None;
+    }
+
+    let key = from_digits(&digits)?;
+    let hash = attribute(tag, b"Hash")?;
+    let check = to_hex(&sha256(&key)[..4]);
+    if lowered(hash) == check { Some(key) } else { None }
+}
+
+/// The first element of this name that holds a text and nothing else: its start tag and the text.
+fn element<'p, 'a>(pieces: &'p [Piece<'a>], name: &[u8]) -> Option<(&'p Tag<'a>, &'a [u8])>
+    ensures { (it : _) → result ≡ Some it → specs.HasElement pieces.now name.now it.0.now it.1.now }
+{
+    let mut rest = pieces;
+    while let Some((three, _)) = rest.split_first_chunk::<3>() {
+        if let (Piece::Open(tag), Piece::Text(text), Piece::Close(_, _)) = (&three[0], &three[1], &three[2]) {
+            if tag.name == name {
+                return Some((tag, *text));
+            }
+        }
+        rest = &rest[1..];
+    }
+    None
+}
+
+fn attribute<'a>(tag: &Tag<'a>, name: &[u8]) -> Option<&'a [u8]>
+    ensures { (value : _) → result ≡ Some value → specs.HasAttribute tag.now name.now value.now }
+{
+    for i in 0..tag.attributes.len() {
+        let it: Attribute<'a> = tag.attributes[i];
+        if it.name == name {
+            return Some(it.value);
+        }
+    }
+    None
+}
+
+fn from_digits(text: &[u8]) -> Option<[u8; 32]>
+    ensures { (key : _) → result ≡ Some key → specs.HasDigits text.now key }
+{
+    let key = from_hex(&lowered(text))?;
+    key.as_array::<32>().copied()
+}
+
+fn lowered(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.lowered text.now }
+{
+    let mut lowered = Vec::with_capacity(text.len());
+    for byte in text {
+        lowered.push(byte.to_ascii_lowercase());
+    }
+    lowered
+}
+
+fn without_spaces(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.without_spaces text.now }
+{
+    let mut kept = Vec::with_capacity(text.len());
+    for &byte in text {
+        if !matches!(byte, b' ' | b'\n' | b'\r' | b'\t') {
+            kept.push(byte);
+        }
+    }
+    kept
+}

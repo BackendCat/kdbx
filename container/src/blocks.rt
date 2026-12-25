@@ -1,0 +1,38 @@
+//! The blocks behind the header, each with its authentication code in front.
+
+use super::errors::{Error, Place};
+use super::fields::sized;
+use super::keys::code;
+
+/// What the blocks hold, one after another. Each code is checked before the block's bytes are used.
+pub fn read_blocks(sealed: &[u8], codes: &[u8; 64]) -> Result<Vec<u8>, Error>
+    ensures { (text : _) → result ≡ Ok text → specs.IsSealed codes.now 0 sealed.now text }
+{
+    let mut text = Vec::with_capacity(sealed.len());
+    let mut rest = sealed;
+    let mut number = 0_u64;
+    'blocks: loop {
+        let damaged = Error::Damaged(Place::Block(number));
+        let (found, after) = rest.split_first_chunk::<32>().ok_or(damaged)?;
+        let (block, after) = sized(after).ok_or(damaged)?;
+        if &block_code(codes, number, block) != found {
+            return Err(damaged);
+        }
+        if block.is_empty() {
+            return if after.is_empty() { Ok(text) } else { Err(Error::Damaged(Place::End)) };
+        }
+        text.extend_from_slice(block);
+        rest = after;
+        number += 1;
+    }
+}
+
+fn block_code(codes: &[u8; 64], number: u64, block: &[u8]) -> [u8; 32]
+    ensures { result ≡ specs.block_code codes.now number block.now }
+{
+    let mut message = Vec::with_capacity(block.len());
+    message.extend_from_slice(&number.to_le_bytes());
+    message.extend_from_slice(&((block.len() % 0x100000000) as u32).to_le_bytes());
+    message.extend_from_slice(block);
+    code(codes, number, &message)
+}
