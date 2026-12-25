@@ -19,7 +19,8 @@ usage: kdbx_cli list [OPTIONS] FILE
        kdbx_cli show [OPTIONS] [--reveal] [--history] FILE ENTRY
 
 FILE is a KeePass file of version 4.0 or 4.1. Nothing is written into it.
-TEXT is looked for in all fields but the protected ones, and in the names of attachments, in capitals or small letters.
+TEXT is looked for in paths, in all fields but the protected ones, and in the names of attachments, in capitals or small
+letters.
 ENTRY is a title, a path as `list` prints it, or the number in front of it.
 What follows `--` is no option.
 
@@ -144,7 +145,7 @@ fn run(call: &Call) -> Result<(), Failure> {
         "list" => print(&lines_of(&vault, &current(&vault)))?,
         "find" => {
             let mut found = current(&vault);
-            found.retain(|index| has_text(&vault.entries[*index], wanted));
+            found.retain(|index| has_text(&vault, &vault.entries[*index], wanted));
             if found.is_empty() {
                 return Err(nothing_found());
             }
@@ -193,12 +194,12 @@ fn lines_of(vault: &Vault, indices: &[usize]) -> Vec<String> {
     lines
 }
 
-fn has_text(entry: &Entry, text: &[u8]) -> bool {
+fn has_text(vault: &Vault, entry: &Entry, text: &[u8]) -> bool {
     let in_fields = entry.fields.iter().any(|field| {
         let is_own_name = !matches!(field.name.as_slice(), b"Title" | b"UserName" | b"Password" | b"URL" | b"Notes");
         (is_own_name && contains(&field.name, text)) || (!field.is_protected && contains(&field.value, text))
     });
-    in_fields || entry.attachments.iter().any(|attachment| contains(&attachment.name, text))
+    in_fields || contains(&path(vault, entry), text) || entry.attachments.iter().any(|attachment| contains(&attachment.name, text))
 }
 
 /// The one entry with this title, path or number.
