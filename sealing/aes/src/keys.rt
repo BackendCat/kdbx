@@ -1,0 +1,120 @@
+//! The key schedules of AES-128 and AES-256, bitsliced.
+//!
+//! Ported from the `aes` crate of RustCrypto, version 0.9.4, commit 61ab92aa81c3106bab269b253359c4fce0efbf15, files
+//! `src/backends/fixslice/aes128.rs`, `aes256.rs` and `utils.rs`, licensed MIT or Apache-2.0.
+//!
+//! `state.rt` says what differs. Here each round key is an array of its own instead of a part of one long array.
+
+use super::sbox::{flip, sub_bytes};
+use super::state::{State, bitslice, undo_shift_rows};
+
+/// The eleven round keys of AES-128, changed so that they fit the rounds of `cipher.rt`.
+pub fn round_keys_128(key: &[u8; 16]) -> [State; 11]
+    ensures { specs.rounds.AreRoundKeys (specs.aes128.expanded key.now) result }
+{
+    let mut keys = expanded_128(key);
+    for r in 1..11 {
+        keys[r] = fitted(&keys[r], r);
+    }
+    keys
+}
+
+/// The fifteen round keys of AES-256, changed in the same way.
+pub fn round_keys_256(key: &[u8; 32]) -> [State; 15]
+    ensures { specs.rounds.AreRoundKeys (specs.fips197.expanded key.now) result }
+{
+    let mut keys = expanded_256(key);
+    for r in 1..15 {
+        keys[r] = fitted(&keys[r], r);
+    }
+    keys
+}
+
+fn fitted(key: &State, r: usize) -> State
+    requires { 1 ≤ r }
+    ensures { specs.rounds.IsFitted r key.now result }
+{
+    let shifted = if r % 2 == 1 { undo_shift_rows(key) } else { *key };
+    flip(&shifted)
+}
+
+/// The round keys of FIPS 197, each in all four lanes.
+fn expanded_128(key: &[u8; 16]) -> [State; 11]
+    ensures { specs.rounds.AreStandardKeys (specs.aes128.expanded key.now) result }
+{
+    let mut keys = [[0; 8]; 11];
+    keys[0] = in_all_lanes(key);
+    for r in 1..11 {
+        let mixed = with_round_constant(&flip(&sub_bytes(&keys[r - 1])), r);
+        keys[r] = next_key(&keys[r - 1], &mixed, 1);
+    }
+    keys
+}
+
+/// The same for AES-256, where every other round key has no `RotWord` and no round constant.
+pub fn expanded_256(key: &[u8; 32]) -> [State; 15]
+    ensures { specs.rounds.AreStandardKeys (specs.fips197.expanded key.now) result }
+{
+    let (first, second) = key.split_at(16);
+    let mut keys = [[0; 8]; 15];
+    keys[0] = in_all_lanes(first);
+    keys[1] = in_all_lanes(second);
+    for r in 2..15 {
+        let mixed = flip(&sub_bytes(&keys[r - 1]));
+        keys[r] = if r % 2 == 0 {
+            next_key(&keys[r - 2], &with_round_constant(&mixed, r / 2), 1)
+        } else {
+            next_key(&keys[r - 2], &mixed, 0)
+        };
+    }
+    keys
+}
+
+/// Adds the constant to the byte that `RotWord` moves to the front, which is in row 1 of the last column.
+fn with_round_constant(state: &State, number: usize) -> State
+    requires { (1 ≤ number) × (number ≤ 10) }
+    ensures { specs.state.EachLane (specs.rounds.with_round_constant number) state.now result }
+{
+    let constant = ROUND_CONSTANTS[number - 1];
+    let mut mixed = *state;
+    for p in 0..8 {
+        if constant >> p & 1 == 1 {
+            mixed[p] ^= 0x00000000f0000000;
+        }
+    }
+    mixed
+}
+
+/// The powers of 2 in the field of AES: table 5 of FIPS 197.
+const ROUND_CONSTANTS: [u8; 10] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36];
+
+fn in_all_lanes(block: &[u8]) -> State
+    requires { length block.now ≡ 16 }
+    ensures { specs.state.HoldsEverywhere result block.now }
+{
+    let mut blocks = [0; 64];
+    for i in 0..64 {
+        blocks[i] = block[i % 16];
+    }
+    bitslice(&blocks)
+}
+
+/// Adds the last column of `mixed`, turned by `down` rows, to the first column of `before`, and then each column to the next.
+fn next_key(before: &State, mixed: &State, down: u32) -> State
+    requires { down ≤ 1 }
+    ensures {
+        (lane : ℕ) → lane < 4
+            → specs.state.block_of result lane
+                ≡ specs.state.next_words (specs.state.block_of before.now lane) (specs.state.block_of mixed.now lane) down
+    }
+{
+    let mut key = [0; 8];
+    for p in 0..8 {
+        let first = before[p] ^ (mixed[p].rotate_right(12 + 16 * down) & 0x000f000f000f000f);
+        key[p] = first
+            ^ (first << 4 & 0xfff0fff0fff0fff0)
+            ^ (first << 8 & 0xff00ff00ff00ff00)
+            ^ (first << 12 & 0xf000f000f000f000);
+    }
+    key
+}

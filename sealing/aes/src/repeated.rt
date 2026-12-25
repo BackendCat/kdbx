@@ -1,0 +1,24 @@
+//! AES-256 applied to its own output, many times over.
+
+use super::cipher::encrypt_four;
+use super::keys::round_keys_256;
+
+/// Encrypts each half `rounds` times. Both halves take as long as one.
+pub fn aes256_repeated(key: &[u8; 32], halves: &[u8; 32], rounds: u64) -> [u8; 32]
+    ensures {
+        result
+            ≡ specs.repeated.repeated key.now rounds (take 16 halves.now)
+                ++ specs.repeated.repeated key.now rounds (drop 16 halves.now)
+    }
+{
+    let keys = round_keys_256(key);
+    let mut blocks = [0; 64];
+    blocks[..32].copy_from_slice(halves);
+    for done in 0..rounds {
+        blocks = encrypt_four(&keys, &blocks);
+    }
+
+    let mut result = [0; 32];
+    result.copy_from_slice(&blocks[..32]);
+    result
+}

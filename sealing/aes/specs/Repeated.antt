@@ -1,0 +1,9 @@
+-- AES-256 applied to its own output.
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.fips197.specs.Aes use cipher
+from std.List use List
+
+unfoldable pub repeated : (key : List ℕ) (count : ℕ) (block : List ℕ) → List ℕ
+repeated key zero block = block
+repeated key (suc more) block = cipher key (repeated key more block)

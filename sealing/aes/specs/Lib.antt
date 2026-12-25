@@ -1,0 +1,24 @@
+-- AES-128, and AES-256 in counter mode, chained and repeated. AES-256 itself is
+-- `sealing/third_party/rattle-tls/specs/Aes.antt`. A reader has to trust that file, `Aes128`, `Counter`, `Chaining`,
+-- `Repeated` and `Allows`. `State`, `Rounds` and `Inverse` only serve the contracts of private functions.
+
+pub mod Aes128
+pub mod Counter
+pub mod Chaining
+pub mod Repeated
+pub mod State
+pub mod Rounds
+pub mod Inverse
+-- What each function may do besides computing.
+pub mod Allows
+-- Theorems about the definitions. AnTT checks them, so a reader can skip their proofs.
+pub mod Lemmas
+
+pub use Rattle.fips197.specs.Aes as fips197
+pub use Rattle.aes.specs.Aes128 as aes128
+pub use Rattle.aes.specs.Counter as counter
+pub use Rattle.aes.specs.State as state
+pub use Rattle.aes.specs.Rounds as rounds
+pub use Rattle.aes.specs.Chaining as chaining
+pub use Rattle.aes.specs.Repeated as repeated
+pub use Rattle.aes.specs.Inverse as inverse

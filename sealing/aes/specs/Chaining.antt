@@ -1,0 +1,22 @@
+-- Cipher block chaining: SP 800-38A, section 6.2, as encryption. Decryption is stated by it: its result is the text whose
+-- encryption is given.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌-◌, ◌/◌
+from Rattle.aes.specs.Counter use xor
+from Rattle.fips197.specs.Aes use cipher
+from native.List use drop, length, replicate, take
+from std.List use List, [], ◌++◌
+
+-- The first `count` blocks of the text. Each is combined with the encrypted block before it, and the first with the
+-- initialization vector.
+unfoldable pub chained : (key previous text : List ℕ) (count : ℕ) → List ℕ
+chained key previous text zero = []
+chained key previous text (suc more) =
+    let block = cipher key (xor (take 16 text) previous) in block ++ chained key block (drop 16 text) more
+
+unfoldable pub cbc : (key iv text : List ℕ) → List ℕ
+cbc key iv text = chained key iv text (length text / 16)
+
+-- RFC 5652, section 6.3, for blocks of 16 bytes: as many bytes as are missing, and each of them is that number.
+abbrev pub padding : (count : ℕ) → List ℕ
+padding count = let missing = 16 - count % 16 in replicate missing missing

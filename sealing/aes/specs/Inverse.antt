@@ -1,0 +1,15 @@
+-- The linear part of the S-box's affine map, undone. Only contracts of private functions use it: `Rattle.fips197.specs.Aes`
+-- says what the S-box is, and the code's decryption is stated by it.
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌^◌
+from Rattle.fips197.specs.Aes use bit
+
+abbrev pub undone_bit : (b i : ℕ) → ℕ
+undone_bit b i = bit_xor (bit_xor (bit b ((i + 2) % 8)) (bit b ((i + 5) % 8))) (bit b ((i + 7) % 8))
+
+abbrev pub undone_bits : (b count : ℕ) → ℕ
+undone_bits b zero = 0
+undone_bits b (suc n) = undone_bits b n + undone_bit b n * 2 ^ n
+
+abbrev pub undo_affine : ℕ → ℕ
+undo_affine b = undone_bits b 8

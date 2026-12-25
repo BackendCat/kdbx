@@ -1,0 +1,228 @@
+-- Chained blocks one step at a time, and several at once out of what was decrypted.
+
+from Prim.Native.Nat use bit_xor, min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.aes.specs.Chaining use cbc, chained
+from Rattle.aes.specs.Counter use xor
+from Rattle.aes.specs.Lemmas.Masked use xor-split
+from Rattle.aes.specs.Repeated use repeated
+from Rattle.aes.specs.State use part
+from Rattle.fips197.specs.Aes use cipher
+from native.Bits use bit_xor_cancel_right
+from native.List use
+    drop, drop-append_of_le, drop-drop, drop-take, drop_left, length, length-append, length-drop,
+    length-take, length-zip_with, take, take-add, take-append, take-append-drop, take-append_of_le, take-take, take_left,
+    take_of_length-le
+from std.List use List, [], append-nil, append_assoc, zip_with, ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub xor-cancels : (block mask : List ℕ) → length block ≤ length mask → xor (xor block mask) mask ≡ block
+unfolding zip_with
+xor-cancels [] mask fits = refl
+xor-cancels (b ∷ block) [] fits = absurd omega
+xor-cancels (b ∷ block) (m ∷ mask) fits =
+    λ i. bit_xor_cancel_right b m i ∷ xor-cancels block mask omega i
+
+-- Only as much of the mask counts as there is text.
+pub xor-takes : (text mask : List ℕ) → xor text (take (length text) mask) ≡ xor text mask
+unfolding zip_with
+xor-takes [] mask = refl
+xor-takes (t ∷ text) [] = refl
+xor-takes (t ∷ text) (m ∷ mask) = ap (λ rest. bit_xor t m ∷ rest) (xor-takes text mask)
+
+pub take-xor : (n : ℕ) (text mask : List ℕ) → take n (xor text mask) ≡ xor (take n text) mask
+unfolding zip_with
+take-xor zero text mask = refl
+take-xor (suc n) [] mask = refl
+take-xor (suc n) (t ∷ text) [] = refl
+take-xor (suc n) (t ∷ text) (m ∷ mask) = ap (λ rest. bit_xor t m ∷ rest) (take-xor n text mask)
+
+pub chained-none : (key previous text : List ℕ) → chained key previous text 0 ≡ []
+unfolding chained
+chained-none key previous text = refl
+
+one : (key previous decrypted block behind : List ℕ) (count : ℕ)
+    → length previous ≡ 16
+    → length decrypted ≡ 16
+    → cipher key decrypted ≡ block
+    → chained key previous (xor decrypted previous ++ behind) (suc count) ≡ block ++ chained key block behind count
+unfolding chained
+one key previous decrypted block behind count long whole is_block =
+    let plain = xor decrypted previous in
+    let sixteen : 16 ≡ length plain = sym (length-zip_with bit_xor decrypted previous ∙ rw (whole, long) refl) in
+    let first : take 16 (plain ++ behind) ≡ plain =
+      ap (λ n. take n (plain ++ behind)) sixteen ∙ take_left plain behind in
+    let others : drop 16 (plain ++ behind) ≡ behind =
+      ap (λ n. drop n (plain ++ behind)) sixteen ∙ drop_left plain behind in
+    let same : cipher key (xor (take 16 (plain ++ behind)) previous) ≡ block =
+      ap (λ text. cipher key (xor text previous)) first
+      ∙ ap (cipher key) (xor-cancels decrypted previous omega)
+      ∙ is_block in
+    λ i. same i ++ chained key (same i) (others i) count
+
+-- `decrypted` holds, block by block, what is encrypted to the blocks of `blocks`.
+abbrev pub AreDecrypted : (key : List ℕ) (count : ℕ) (decrypted blocks : List ℕ) → Type 0
+AreDecrypted key count decrypted blocks =
+    (lane : ℕ) → lane < count → cipher key (part decrypted lane) ≡ part blocks lane
+
+pub several : (key : List ℕ) (n : ℕ) (previous decrypted blocks behind : List ℕ) (count : ℕ)
+    → length previous ≡ 16
+    → length decrypted ≡ 16 * n
+    → length blocks ≡ 16 * n
+    → AreDecrypted key n decrypted blocks
+    → chained key previous (xor decrypted (previous ++ blocks) ++ behind) (n + count)
+      ≡ blocks ++ chained key (drop (16 * n) (previous ++ blocks)) behind count
+unfolding zip_with
+several key zero previous decrypted blocks behind count long all_decrypted all_blocks are =
+    let no_text : decrypted ≡ [] =
+      sym (take_of_length-le decrypted {i = 0} omega) in
+    let no_blocks : blocks ≡ [] = sym (take_of_length-le blocks {i = 0} omega) in
+    let number : 0 + count ≡ count = omega in
+    ap (λ text. chained key previous (xor text (previous ++ blocks) ++ behind) (0 + count)) no_text
+    ∙ ap (chained key previous behind) number
+    ∙ λ i. (sym no_blocks) i ++ chained key ((sym (append-nil previous) ∙ ap (λ it. previous ++ it) (sym no_blocks)) i) behind count
+several key (suc n) previous decrypted blocks behind count long all_decrypted all_blocks are =
+    let block = take 16 blocks in
+    let others = drop 16 blocks in
+    let first = take 16 decrypted in
+    let after = drop 16 decrypted in
+    let whole : blocks ≡ block ++ others = sym (take-append-drop 16 blocks) in
+    let block_long : length block ≡ 16 = length-take 16 blocks ∙ omega in
+    let first_long : length first ≡ 16 = length-take 16 decrypted ∙ omega in
+    let front : take 16 (previous ++ blocks) ≡ previous =
+      ap (λ n. take n (previous ++ blocks)) (sym long) ∙ take_left previous blocks in
+    let back : drop 16 (previous ++ blocks) ≡ blocks =
+      ap (λ n. drop n (previous ++ blocks)) (sym long) ∙ drop_left previous blocks in
+    let split : xor decrypted (previous ++ blocks) ≡ xor first previous ++ xor after (block ++ others) =
+      xor-split 16 decrypted (previous ++ blocks) ∙ λ i. xor first (front i) ++ xor after ((back ∙ whole) i) in
+    let next : AreDecrypted key n after others =
+      λ lane inside.
+        let place : 16 + 16 * lane ≡ 16 * suc lane = omega in
+        ap (λ it. cipher key (take 16 it)) (drop-drop (16 * lane) 16 decrypted ∙ ap (λ at. drop at decrypted) place)
+        ∙ are (suc lane) omega
+        ∙ ap (take 16) (sym (drop-drop (16 * lane) 16 blocks ∙ ap (λ at. drop at blocks) place)) in
+    let number : suc n + count ≡ suc (n + count) = omega in
+    let last : drop (16 * n) (block ++ others) ≡ drop (16 * suc n) (previous ++ blocks) =
+      ap (drop (16 * n)) (sym (back ∙ whole))
+      ∙ drop-drop (16 * n) 16 (previous ++ blocks)
+      ∙ ap (λ at. drop at (previous ++ blocks)) omega in
+    ap (λ text. chained key previous (text ++ behind) (suc n + count)) split
+    ∙ ap (λ text. chained key previous text (suc n + count))
+        (append_assoc (xor first previous) (xor after (block ++ others)) behind)
+    ∙ ap (chained key previous (xor first previous ++ (xor after (block ++ others) ++ behind))) number
+    ∙ one key previous first block (xor after (block ++ others) ++ behind) (n + count) long first_long (are 0 omega)
+    ∙ ap (λ it. block ++ it)
+        (several key n block after others behind count block_long (length-drop 16 decrypted ∙ omega)
+          (length-drop 16 blocks ∙ omega) next)
+    ∙ sym (append_assoc block others _)
+    ∙ λ i. (sym whole) i ++ chained key (last i) behind count
+
+pub repeated-none : (key block : List ℕ) → repeated key 0 block ≡ block
+unfolding repeated
+repeated-none key block = refl
+
+pub repeated-next : (key block : List ℕ) (count : ℕ)
+    → repeated key (count + 1) block ≡ cipher key (repeated key count block)
+unfolding repeated
+repeated-next key block count = let next : count + 1 ≡ suc count = omega in ap (λ n. repeated key n block) next
+
+-- A mask counts only as far as the text goes.
+pub mask-cut : (k : ℕ) (decrypted previous blocks : List ℕ)
+    → length decrypted ≤ length previous + k
+    → xor decrypted (previous ++ take k blocks) ≡ xor decrypted (previous ++ blocks)
+mask-cut k decrypted previous blocks fits =
+    let n = length decrypted in
+    let left = n - length previous in
+    let same : take n (previous ++ take k blocks) ≡ take n (previous ++ blocks) =
+      take-append n previous (take k blocks)
+      ∙ ap (λ it. take n previous ++ it) (take-take left k blocks ∙ ap (λ m. take m blocks) omega)
+      ∙ sym (take-append n previous blocks) in
+    sym (xor-takes decrypted (previous ++ take k blocks))
+    ∙ ap (xor decrypted) same
+    ∙ xor-takes decrypted (previous ++ blocks)
+
+-- Whole blocks that were decrypted with something behind them.
+pub front-mask : (decrypted previous blocks behind : List ℕ)
+    → length previous ≡ 16
+    → length blocks ≤ 48
+    → take (length blocks) (xor decrypted (previous ++ take 48 (blocks ++ behind)))
+      ≡ xor (take (length blocks) decrypted) (previous ++ blocks)
+front-mask decrypted previous blocks behind long short =
+    let count = length blocks in
+    let text = take count decrypted in
+    let text_long : length text ≤ count = omega (length-take count decrypted) in
+    let both : length (previous ++ blocks) ≡ 16 + count = length-append previous blocks ∙ omega in
+    let same : take (length text) (previous ++ (blocks ++ behind)) ≡ take (length text) (previous ++ blocks) =
+      ap (take (length text)) (sym (append_assoc previous blocks behind))
+      ∙ take-append_of_le (length text) (previous ++ blocks) behind omega in
+    take-xor count decrypted (previous ++ take 48 (blocks ++ behind))
+    ∙ mask-cut 48 text previous (blocks ++ behind) omega
+    ∙ sym (xor-takes text (previous ++ (blocks ++ behind)))
+    ∙ ap (xor text) same
+    ∙ xor-takes text (previous ++ blocks)
+
+pub front-decrypted : (key : List ℕ) (n count : ℕ) (decrypted blocks behind : List ℕ)
+    → length blocks ≡ 16 * n
+    → n ≤ count
+    → AreDecrypted key count decrypted (blocks ++ behind)
+    → AreDecrypted key n (take (length blocks) decrypted) blocks
+front-decrypted key n count decrypted blocks behind long fewer are lane inside =
+    let size = length blocks in
+    let start = 16 * lane in
+    let room : start + 16 ≤ size = omega in
+    let all : min 16 (size - start) ≡ 16 = omega in
+    let kept : part (take size decrypted) lane ≡ part decrypted lane =
+      ap (take 16) (drop-take start size decrypted)
+      ∙ take-take 16 (size - start) (drop start decrypted)
+      ∙ ap (λ m. take m (drop start decrypted)) all in
+    let alone : part (blocks ++ behind) lane ≡ part blocks lane =
+      ap (take 16) (drop-append_of_le start blocks behind omega)
+      ∙ take-append_of_le 16 (drop start blocks) behind (omega (length-drop start blocks)) in
+    ap (cipher key) kept ∙ are lane omega ∙ alone
+
+-- `plain` is what was encrypted to the first bytes of `text`, and the next block is chained to `previous`.
+abbrev pub IsChainedTo : (key iv text plain previous : List ℕ) → Type 0
+IsChainedTo key iv text plain previous =
+    (behind : List ℕ) (count : ℕ)
+    → chained key iv (plain ++ behind) (length plain / 16 + count)
+      ≡ take (length plain) text ++ chained key previous behind count
+
+pub grown : (key iv text plain previous decrypted blocks : List ℕ) (n : ℕ)
+    → length previous ≡ 16
+    → length plain % 16 ≡ 0
+    → length decrypted ≡ 16 * n
+    → length blocks ≡ 16 * n
+    → blocks ≡ take (16 * n) (drop (length plain) text)
+    → AreDecrypted key n decrypted blocks
+    → IsChainedTo key iv text plain previous
+    → IsChainedTo key iv text (plain ++ xor decrypted (previous ++ blocks)) (drop (16 * n) (previous ++ blocks))
+grown key iv text plain previous decrypted blocks n long whole all_decrypted all_blocks here are so_far behind count =
+    let out = xor decrypted (previous ++ blocks) in
+    let out_long : length out ≡ 16 * n =
+      length-zip_with bit_xor decrypted (previous ++ blocks) ∙ omega (length-append previous blocks) in
+    let size : length (plain ++ out) ≡ length plain + 16 * n = length-append plain out ∙ omega in
+    let number : length (plain ++ out) / 16 + count ≡ length plain / 16 + (n + count) = omega in
+    let last = drop (16 * n) (previous ++ blocks) in
+    ap (chained key iv ((plain ++ out) ++ behind)) number
+    ∙ ap (λ it. chained key iv it (length plain / 16 + (n + count))) (append_assoc plain out behind)
+    ∙ so_far (out ++ behind) (n + count)
+    ∙ ap (λ it. take (length plain) text ++ it)
+        (several key n previous decrypted blocks behind count long all_decrypted all_blocks are)
+    ∙ sym (append_assoc (take (length plain) text) blocks (chained key last behind count))
+    ∙ ap (λ it. it ++ chained key last behind count)
+        (ap (λ it. take (length plain) text ++ it) here
+         ∙ sym (take-add (length plain) (16 * n) text)
+         ∙ ap (λ m. take m text) (sym size))
+
+pub chained-all : (key iv text plain previous : List ℕ)
+    → length plain ≡ length text
+    → IsChainedTo key iv text plain previous
+    → cbc key iv plain ≡ text
+unfolding cbc
+chained-all key iv text plain previous same so_far =
+    let number : length plain / 16 ≡ length plain / 16 + 0 = omega in
+    ap (chained key iv plain) number
+    ∙ ap (λ it. chained key iv it (length plain / 16 + 0)) (sym (append-nil plain))
+    ∙ so_far [] 0
+    ∙ ap (λ it. take (length plain) text ++ it) (chained-none key previous [])
+    ∙ append-nil (take (length plain) text)
+    ∙ take_of_length-le text omega

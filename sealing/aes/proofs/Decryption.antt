@@ -1,0 +1,139 @@
+-- Four blocks back to what was encrypted, one round at a time.
+from RattleGenerated.Prelude use ThisTarget
+mod Decryption ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.aes.crate.invariants use at
+from Rattle.aes.crate.needs use
+    inverse-decrypt_four-loop-done-init-goal, inverse-decrypt_four-loop-done-preserved-goal,
+    inverse-decrypt_four-returns-goal, inverse-undo_affine-loop-p-preserved-goal,
+    inverse-undo_affine-returns-goal, inverse-undo_mix_columns-returns-goal,
+    inverse-undo_sub_bytes-returns-goal
+from Rattle.aes.crate.proofs.Unboxed use unboxed, undone-lane
+from Rattle.aes.crate.proofs.Unmixed use unmixed
+from Rattle.aes.specs.Aes128 use after_rounds
+from Rattle.aes.specs.Inverse use undo_affine
+from Rattle.aes.specs.Lemmas.Filled use filled-next
+from Rattle.aes.specs.Lemmas.Schedule use at_place, in_place, rounds-next, rounds-zero
+from Rattle.aes.specs.Rounds use AreStandardKeys, flipped
+from Rattle.aes.specs.State use block_of, byte_at, part
+from RattleLanguage.Target use address_space
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.fips197.specs.Aes use
+    add_round_key, byte, mix_columns, round_key, rounds, shift_rows, sub_bytes
+from native.Bits use bit_xor_cancel_right
+from native.List use get_elem?
+from std.List use List, [], map, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub inverse-undo_affine-loop-p-preserved {𝓁} : inverse-undo_affine-loop-p-preserved-goal {𝓁}
+inverse-undo_affine-loop-p-preserved known =
+    let state = known.args.state.now in
+    let item : ℕ → ℕ =
+      λ q. bit_xor (bit_xor (at state ((q + 2) % 8)) (at state ((q + 5) % 8))) (at state ((q + 7) % 8)) in
+    let two : known.element-state.value ≡ at state ((known.loop-p.p + 2) % 8) = grind with_elements in
+    let five : known.element-state-2.value ≡ at state ((known.loop-p.p + 5) % 8) = grind with_elements in
+    let seven : known.element-state-3.value ≡ at state ((known.loop-p.p + 7) % 8) = grind with_elements in
+    filled-next known.loop-p.p _ item known.loop-p.undone _ grind grind
+      (λ i. bit_xor (bit_xor (two i) (five i)) (seven i))
+      known.loop-p.invariant
+
+pub inverse-undo_affine-returns {𝓁} : inverse-undo_affine-returns-goal {𝓁}
+inverse-undo_affine-returns known lane inside =
+    undone-lane known.args.state.now known.loop-p.undone lane inside λ p small.
+      known.loop-p.invariant p (omega (small, known.loop-p-test.is))
+
+pub inverse-undo_sub_bytes-returns {𝓁} : inverse-undo_sub_bytes-returns-goal {𝓁}
+inverse-undo_sub_bytes-returns known lane inside =
+    sym (
+      ap sub_bytes (
+        known.undo_affine-2.ensures.value lane inside
+        ∙ ap (map undo_affine) (
+          known.sub_bytes.ensures.value lane inside
+          ∙ ap (λ block. flipped (sub_bytes block)) (
+            known.undo_affine.ensures.value lane inside
+            ∙ ap (map undo_affine) (known.flip.ensures.value lane inside))))
+      ∙ unboxed known.args.state.now lane)
+
+pub inverse-undo_mix_columns-returns {𝓁} : inverse-undo_mix_columns-returns-goal {𝓁}
+inverse-undo_mix_columns-returns known lane inside =
+    sym (
+      ap mix_columns (
+        known.mix_columns-3.ensures.value lane inside
+        ∙ ap mix_columns (
+          known.mix_columns-2.ensures.value lane inside
+          ∙ ap mix_columns (known.mix_columns.ensures.value lane inside)))
+      ∙ unmixed known.args.state.now lane)
+
+cancelled : (state : List ℕ) (lane : ℕ) (key : List ℕ)
+    → add_round_key (add_round_key (block_of state lane) key) key ≡ block_of state lane
+unfolding block_of
+cancelled state lane key =
+    let one : (i place : ℕ) → bit_xor (bit_xor (byte_at state place) (byte key i)) (byte key i) ≡ byte_at state place =
+      λ i place. bit_xor_cancel_right (byte_at state place) (byte key i) in
+    λ i. [
+      one 0 (4 * 0 + lane) i, one 1 (16 + 4 * 0 + lane) i, one 2 (32 + 4 * 0 + lane) i, one 3 (48 + 4 * 0 + lane) i,
+      one 4 (4 * 1 + lane) i, one 5 (16 + 4 * 1 + lane) i, one 6 (32 + 4 * 1 + lane) i, one 7 (48 + 4 * 1 + lane) i,
+      one 8 (4 * 2 + lane) i, one 9 (16 + 4 * 2 + lane) i, one 10 (32 + 4 * 2 + lane) i, one 11 (48 + 4 * 2 + lane) i,
+      one 12 (4 * 3 + lane) i, one 13 (16 + 4 * 3 + lane) i, one 14 (32 + 4 * 3 + lane) i, one 15 (48 + 4 * 3 + lane) i
+    ]
+
+-- `state` with the round key added is `mixed`.
+unkeyed : (schedule : List ℕ) (keys : List (List ℕ)) (r lane : ℕ) (key state : List ℕ)
+    → AreStandardKeys schedule keys
+    → get_elem? keys r ≡ some key
+    → lane < 4
+    → add_round_key (add_round_key (block_of state lane) (block_of key lane)) (round_key schedule r)
+      ≡ block_of state lane
+unkeyed schedule keys r lane key state standard is_key inside =
+    let is_standard : block_of key lane ≡ round_key schedule r =
+      ap (λ key. block_of key lane) (sym (at_place keys r key [] is_key))
+      ∙ standard r (in_place keys r key is_key) lane inside in
+    ap (λ it. add_round_key (add_round_key (block_of state lane) it) (round_key schedule r)) is_standard
+    ∙ cancelled state lane (round_key schedule r)
+
+pub inverse-decrypt_four-loop-done-init {𝓁} : inverse-decrypt_four-loop-done-init-goal {𝓁}
+inverse-decrypt_four-loop-done-init known schedule standard lane inside block left =
+    ap (λ state. add_round_key (shift_rows (sub_bytes state)) (round_key schedule 14)) left
+    ∙ ap (λ state. add_round_key (shift_rows state) (round_key schedule 14))
+        (sym (known.undo_sub_bytes-state.ensures.value lane inside))
+    ∙ ap (λ state. add_round_key state (round_key schedule 14))
+        (sym (known.undo_shift_rows.ensures.value lane inside) ∙ known.add_round_key.ensures.value lane inside)
+    ∙ unkeyed schedule known.args.keys.now 14 lane known.element-keys.value known.bitslice.result standard
+        known.element-keys.is inside
+    ∙ known.bitslice.ensures.value lane inside
+
+pub inverse-decrypt_four-loop-done-preserved {𝓁} : inverse-decrypt_four-loop-done-preserved-goal {𝓁}
+inverse-decrypt_four-loop-done-preserved known schedule standard lane inside block left =
+    let done = known.loop-done.done in
+    let next : 13 - done ≡ 13 - (done + 1) + 1 = omega known.loop-done-test.is in
+    let counted : 13 - (done + 1) % (address_space known.target) ≡ 13 - (done + 1) = grind in
+    let key = round_key schedule (13 - done) in
+    known.loop-done.invariant schedule standard lane inside block (
+      ap (rounds schedule block) next
+      ∙ rounds-next schedule block (13 - (done + 1))
+      ∙ ap (λ r. add_round_key (mix_columns (shift_rows (sub_bytes (rounds schedule block (13 - (done + 1))))))
+              (round_key schedule r))
+          (sym next)
+      ∙ ap (λ state. add_round_key (mix_columns (shift_rows (sub_bytes state))) key)
+          (ap (rounds schedule block) (sym counted) ∙ left)
+      ∙ ap (λ state. add_round_key (mix_columns (shift_rows state)) key)
+          (sym (known.undo_sub_bytes-state-2.ensures.value lane inside))
+      ∙ ap (λ state. add_round_key (mix_columns state) key)
+          (sym (known.undo_shift_rows-2.ensures.value lane inside))
+      ∙ ap (λ state. add_round_key state key)
+          (sym (known.undo_mix_columns.ensures.value lane inside) ∙ known.add_round_key-mixed.ensures.value lane inside)
+      ∙ unkeyed schedule known.args.keys.now (13 - done) lane known.element-keys-2.value known.loop-done.state
+          standard known.element-keys-2.is inside)
+
+pub inverse-decrypt_four-returns {𝓁} : inverse-decrypt_four-returns-goal {𝓁}
+inverse-decrypt_four-returns known schedule standard lane inside =
+    let none : 13 - known.loop-done.done ≡ 0 = omega known.loop-done-test.is in
+    let block = part known.unbitslice.result lane in
+    known.loop-done.invariant schedule standard lane inside block (
+      ap (rounds schedule block) none
+      ∙ rounds-zero schedule block
+      ∙ ap (λ it. add_round_key it (round_key schedule 0))
+          (sym (known.unbitslice.ensures.value lane inside) ∙ known.add_round_key-2.ensures.value lane inside)
+      ∙ unkeyed schedule known.args.keys.now 0 lane known.element-keys-2.value known.loop-done.state standard
+          known.element-keys-2.is inside)

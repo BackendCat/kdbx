@@ -1,0 +1,82 @@
+//! Cipher block chaining, SP 800-38A, section 6.2, decryption only, with the padding of RFC 5652, section 6.3.
+//!
+//! Ported from the `cbc` crate of RustCrypto, version 0.2.1, commit 2fbded9b3a375351212b6bdcc48988f60a27a2b5, file
+//! `src/decrypt.rs`, licensed MIT or Apache-2.0.
+//!
+//! What differs, and why: AES-256 only, on one slice, so there is no state between calls.
+
+ghost { from native.List use replicate };
+
+use super::counter::xor;
+use super::inverse::decrypt_four;
+use super::keys::expanded_256;
+
+/// The text whose encryption is `text`, without its padding. `None` if there is none: `text` is not made of whole
+/// blocks, is empty, or ends in something that is no padding.
+pub fn aes256_cbc_decrypt(key: &[u8; 32], iv: &[u8; 16], text: &[u8]) -> Option<Vec<u8>>
+    ensures {
+        (plain : _) → result ≡ Some plain
+            → specs.chaining.cbc key.now iv.now (plain ++ specs.chaining.padding (length plain)) ≡ text.now
+    }
+{
+    if text.is_empty() || text.len() % 16 != 0 {
+        return None;
+    }
+
+    let mut plain = whole_blocks(key, iv, text);
+    let filled = plain.len();
+    let count = plain[filled - 1];
+    if count < 1 || count > 16 {
+        return None;
+    }
+
+    let end = filled - count as usize;
+    if !all_are(&plain[end..], count) {
+        return None;
+    }
+    plain.truncate(end);
+    Some(plain)
+}
+
+fn all_are(bytes: &[u8], wanted: u8) -> bool
+    ensures { result ≡ true → bytes.now ≡ replicate (length bytes.now) wanted }
+{
+    for &byte in bytes {
+        if byte != wanted {
+            return false;
+        }
+    }
+    true
+}
+
+fn whole_blocks(key: &[u8; 32], iv: &[u8; 16], text: &[u8]) -> Vec<u8>
+    requires { length text.now % 16 ≡ 0 }
+    ensures length { length result ≡ length text.now }
+    ensures value { specs.chaining.cbc key.now iv.now result ≡ text.now }
+{
+    let keys = expanded_256(key);
+    let mut previous = *iv;
+    let mut plain = Vec::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((chunk, after)) = rest.split_first_chunk::<64>() {
+        plain.extend_from_slice(&xor(&decrypt_four(&keys, chunk), &shifted(&previous, chunk)));
+        previous.copy_from_slice(&chunk[48..]);
+        rest = after;
+    }
+
+    let mut last = [0; 64];
+    last[..rest.len()].copy_from_slice(rest);
+    let last = xor(&decrypt_four(&keys, &last), &shifted(&previous, &last));
+    plain.extend_from_slice(&last[..rest.len()]);
+    plain
+}
+
+/// What each block was combined with before its encryption: the block before it.
+fn shifted(previous: &[u8; 16], blocks: &[u8; 64]) -> [u8; 64]
+    ensures { result ≡ previous.now ++ take 48 blocks.now }
+{
+    let mut masks = [0; 64];
+    masks[..16].copy_from_slice(previous);
+    masks[16..].copy_from_slice(&blocks[..48]);
+    masks
+}

@@ -1,0 +1,96 @@
+-- `MixColumns` twice adds four times the sum of a byte and the one two rows away, and four times is no change.
+from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.aes.crate.proofs.Bytes use byte-small, vector
+from Rattle.aes.crate.proofs.Columns use double-is, double-linear, double-small, doubled, mix
+from Rattle.aes.specs.State use block_of, byte_at
+from Rattle.fips197.specs.Aes use mix_byte, mix_columns, xtimes
+from native.Bits use
+    bit_xor-lt-two-pow, eq_of_test_bit-eq, test_bit, test_bit-bit_xor
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev sum : (a b c d : ℕ) → ℕ
+sum a b c d = bit_xor (doubled (bit_xor a b)) (bit_xor b (bit_xor c d))
+
+is-sum : (a b c d : ℕ) → a < 256 → b < 256 → mix_byte a b c d ≡ sum a b c d
+is-sum a b c d sa sb =
+    sym (mix a b c d sa sb)
+    ∙ ap (λ x. bit_xor x (bit_xor b (bit_xor c d))) (double-is _ (bit_xor-lt-two-pow 8 a b sa sb))
+
+small-sum : (a b c d : ℕ) → b < 256 → c < 256 → d < 256 → sum a b c d < 256
+small-sum a b c d sb sc sd =
+    bit_xor-lt-two-pow 8 _ _ (double-small (bit_xor a b))
+      (bit_xor-lt-two-pow 8 _ _ sb (bit_xor-lt-two-pow 8 _ _ sc sd))
+
+-- The first two bytes of the mixed column, added.
+front : (a b c d : ℕ)
+    → bit_xor (sum a b c d) (sum b c d a) ≡ bit_xor (doubled (bit_xor a c)) (bit_xor a b)
+front a b c d =
+    rw (double-linear a b, double-linear b c, double-linear a c)
+      (eq_of_test_bit-eq _ _ λ p. simp test_bit-bit_xor grind_qf)
+
+rest : (a b c d : ℕ)
+    → bit_xor (sum b c d a) (bit_xor (sum c d a b) (sum d a b c)) ≡ bit_xor (doubled (bit_xor a b)) a
+rest a b c d =
+    rw (double-linear b c, double-linear c d, double-linear d a, double-linear a b)
+      (eq_of_test_bit-eq _ _ λ p. simp test_bit-bit_xor grind_qf)
+
+abbrev twice : (a c : ℕ) → ℕ
+twice a c = bit_xor (doubled (doubled (bit_xor a c))) a
+
+sums : (a b c d : ℕ)
+    → sum (sum a b c d) (sum b c d a) (sum c d a b) (sum d a b c) ≡ twice a c
+sums a b c d =
+    rw (front a b c d, rest a b c d, double-linear (doubled (bit_xor a c)) (bit_xor a b))
+      (eq_of_test_bit-eq _ _ λ p. simp test_bit-bit_xor grind_qf)
+
+small-twice : (a c : ℕ) → a < 256 → twice a c < 256
+small-twice a c sa = bit_xor-lt-two-pow 8 _ _ (double-small (doubled (bit_xor a c))) sa
+
+two : (a b c d : ℕ) → a < 256 → b < 256 → c < 256 → d < 256
+    → mix_byte (mix_byte a b c d) (mix_byte b c d a) (mix_byte c d a b) (mix_byte d a b c) ≡ twice a c
+two a b c d sa sb sc sd =
+    rw (is-sum a b c d sa sb, is-sum b c d a sb sc, is-sum c d a b sc sd, is-sum d a b c sd sa)
+      (is-sum _ _ _ _ (small-sum a b c d sb sc sd) (small-sum b c d a sc sd sa) ∙ sums a b c d)
+
+again : (a c : ℕ) → twice (twice a c) (twice c a) ≡ a
+again a c =
+    let same : bit_xor (twice a c) (twice c a) ≡ bit_xor a c =
+      rw (double-linear a c, double-linear c a, double-linear (doubled a) (doubled c),
+          double-linear (doubled c) (doubled a))
+        (eq_of_test_bit-eq _ _ λ p. simp test_bit-bit_xor grind_qf) in
+    ap (λ x. bit_xor (doubled (doubled x)) (twice a c)) same
+    ∙ eq_of_test_bit-eq _ _ λ p. simp test_bit-bit_xor grind_qf
+
+-- The same for the 16 bytes of a block.
+abbrev across : (f : ℕ → ℕ) → ℕ → ℕ
+across f i = twice (f i) (f (4 * (i / 4) + (i + 2) % 4))
+
+mixed-twice : (f : ℕ → ℕ) → ((i : ℕ) → f i < 256) → mix_columns (mix_columns (vector f)) ≡ vector (across f)
+mixed-twice f s =
+    let one : (a b c d : ℕ)
+        → mix_byte (mix_byte (f a) (f b) (f c) (f d)) (mix_byte (f b) (f c) (f d) (f a))
+            (mix_byte (f c) (f d) (f a) (f b)) (mix_byte (f d) (f a) (f b) (f c))
+          ≡ twice (f a) (f c) =
+      λ a b c d. two (f a) (f b) (f c) (f d) (s a) (s b) (s c) (s d) in
+    λ i. [
+      one 0 1 2 3 i, one 1 2 3 0 i, one 2 3 0 1 i, one 3 0 1 2 i,
+      one 4 5 6 7 i, one 5 6 7 4 i, one 6 7 4 5 i, one 7 4 5 6 i,
+      one 8 9 10 11 i, one 9 10 11 8 i, one 10 11 8 9 i, one 11 8 9 10 i,
+      one 12 13 14 15 i, one 13 14 15 12 i, one 14 15 12 13 i, one 15 12 13 14 i
+    ]
+
+pub unmixed : (state : List ℕ) (lane : ℕ)
+    → mix_columns (mix_columns (mix_columns (mix_columns (block_of state lane)))) ≡ block_of state lane
+unfolding block_of
+unmixed state lane =
+    let f : ℕ → ℕ = λ i. byte_at state (16 * (i % 4) + 4 * (i / 4) + lane) in
+    let s : (i : ℕ) → f i < 256 = λ i. byte-small state _ in
+    ap (λ block. mix_columns (mix_columns block)) (mixed-twice f s)
+    ∙ mixed-twice (across f) (λ i. small-twice (f i) _ (s i))
+    ∙ λ i. [
+      again (f 0) (f 2) i, again (f 1) (f 3) i, again (f 2) (f 0) i, again (f 3) (f 1) i,
+      again (f 4) (f 6) i, again (f 5) (f 7) i, again (f 6) (f 4) i, again (f 7) (f 5) i,
+      again (f 8) (f 10) i, again (f 9) (f 11) i, again (f 10) (f 8) i, again (f 11) (f 9) i,
+      again (f 12) (f 14) i, again (f 13) (f 15) i, again (f 14) (f 12) i, again (f 15) (f 13) i
+    ]

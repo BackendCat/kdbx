@@ -1,0 +1,52 @@
+//! Decryption of four blocks: the steps of `cipher.rt` undone, last one first.
+//!
+//! The inverse S-box is the forward one between two linear maps, as in BearSSL (`src/symcipher/aes_ct64_dec.c`, commit
+//! 7bea48e5e850ab4cafbe68d3765cdaba13a86d6f, licensed MIT). `MixColumns` is undone by doing it three times more, since the
+//! fourth time gives the columns back.
+
+ghost { from std.List use map };
+
+use super::columns::mix_columns;
+use super::sbox::{flip, sub_bytes};
+use super::state::{State, add_round_key, bitslice, unbitslice, undo_shift_rows};
+
+/// The blocks whose encryption `blocks` is, given the round keys as FIPS 197 has them.
+pub fn decrypt_four(keys: &[State; 15], blocks: &[u8; 64]) -> [u8; 64]
+    ensures {
+        (schedule : List ℕ) → specs.rounds.AreStandardKeys schedule keys.now
+            → (lane : ℕ) → lane < 4
+            → specs.aes128.after_rounds 14 schedule (specs.state.part result lane) ≡ specs.state.part blocks.now lane
+    }
+{
+    let mut state = undo_sub_bytes(&undo_shift_rows(&add_round_key(&bitslice(blocks), &keys[14])));
+    for done in 0..13 {
+        let mixed = add_round_key(&state, &keys[13 - done]);
+        state = undo_sub_bytes(&undo_shift_rows(&undo_mix_columns(&mixed)));
+    }
+    unbitslice(&add_round_key(&state, &keys[0]))
+}
+
+/// `SubBytes` of the result is the state.
+fn undo_sub_bytes(state: &State) -> State
+    ensures { specs.state.EachLane specs.fips197.sub_bytes result state.now }
+{
+    undo_affine(&sub_bytes(&undo_affine(&flip(state))))
+}
+
+/// Undoes the linear part of the S-box's affine map in each byte.
+fn undo_affine(state: &State) -> State
+    ensures { specs.state.EachLane (map specs.inverse.undo_affine) state.now result }
+{
+    let mut undone = [0; 8];
+    for p in 0..8 {
+        undone[p] = state[(p + 2) % 8] ^ state[(p + 5) % 8] ^ state[(p + 7) % 8];
+    }
+    undone
+}
+
+/// `MixColumns` of the result is the state.
+fn undo_mix_columns(state: &State) -> State
+    ensures { specs.state.EachLane specs.fips197.mix_columns result state.now }
+{
+    mix_columns(&mix_columns(&mix_columns(state)))
+}
