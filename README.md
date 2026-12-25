@@ -38,7 +38,7 @@ earlier versions: 1, which `--history` prints
 | `remove FILE ENTRY` | Moves the entry to the recycle bin. |
 | `generate` | Prints a random password. `add` and `edit` take `--generate` to draw one, and all three `--length N`. |
 
-ENTRY is a title or path as `list` prints it, or `--number N`, which a label such as `(protected)` needs. `--help` has the rest, such as key files.
+ENTRY is a title or path as `list` prints it, or `--number N`, which a label such as `(protected)` needs. `--help` has the rest.
 
 Passwords come from the input, never from arguments: first that of the file, then a new one. [kdbx.sh](programs/kdbx_cli/kdbx.sh) hides what is typed.
 
