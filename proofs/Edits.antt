@@ -2,20 +2,24 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Edits ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Sequences.Slice use between
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.kdbx.crate.proofs.Changes use changed_place
 from Rattle.kdbx.crate.needs use
     changes-changed-loop-change-preserved-goal, changes-is_allowed-returns-goal,
-    changes-is_allowed-returns-then-is_element-goal, expected-parted-returns-goal,
+    changes-is_allowed-returns-then-is_element-goal, edits-impl-Document-a-with_moved-returns-goal,
+    edits-swapped-returns-goal, expected-parted-returns-goal,
     expected-set_group_name-returns-goal, expected-size_of-returns-goal, expected-split-returns-goal,
     expected-version_count-loop-count-preserved-goal, expected-version_count-returns-in-None-goal,
     expected-with_group-returns-goal, expected-with_value-loop-field-preserved-goal
 from Rattle.kdbx.specs.Changes use AreAllowed, MayBecome, is_editable, is_element, replaced
-from Rattle.kdbx.specs.Edits use AreVersions, IsAt, IsGroupAdded, StartsAnew, below_new, in_new
+from Rattle.kdbx.specs.Document use IsDocument
+from Rattle.kdbx.specs.Edits use AreVersions, IsAt, IsGroupAdded, IsMoveOf, StartsAnew, below_new, in_new
 from Rattle.kdbx.specs.Reading use renamed
-from Rattle.kdbx.types use places-ENTRY as ENTRY, vault-Entry as Entry, vault-Group as Group
+from Rattle.kdbx.types use document-Document as Document, places-ENTRY as ENTRY, vault-Entry as Entry, vault-Group as Group
 from Rattle.xml.specs use written, written_all
 from Rattle.xml.types use pieces-Piece as Piece
+from RattleGenerated.Prelude use Ok, Some
 from native.List use drop, drop-drop, drop-take, get_elem?, get_or, length, set, take, take-append-drop
 from std.Bool use false, true
 from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
@@ -256,3 +260,67 @@ expected-parted-returns known parts found =
     subst (λ parts. IsAt index entries parts.0 parts.1 parts.2 parts.3) same
       (whole, known.split_off-behind.ensures.keeps, grind,
         subst (AreVersions index) is_front all, subst StartsAnew is_rest anew)
+
+-- ---- An entry that moves
+
+written_join : (front back : List Piece) → written_all (front ++ back) ≡ written_all front ++ written_all back
+written_join [] back = refl
+written_join (first ∷ front) back =
+    ap (λ it. written first ++ it) (written_join front back) ∙ sym (append_assoc (written first) (written_all front) (written_all back))
+
+parts : {A : Type 0} (items : List A) (start middle end : ℕ) → start ≤ middle → middle ≤ end
+    → items ≡ take start items ++ (between items start middle ++ (between items middle end ++ drop end items))
+parts items start middle end low high =
+    let cut : (from to : ℕ) → from ≤ to → drop from items ≡ between items from to ++ drop to items =
+      λ from to fits.
+        let there : from + (to - from) ≡ to = omega in
+        sym (take-append-drop (to - from) (drop from items))
+        ∙ (λ i. sym (drop-take from to items) i ++ (drop-drop (to - from) from items ∙ ap (λ count. drop count items) there) i) in
+    sym (take-append-drop start items) ∙ ap (λ it. take start items ++ it) (cut start middle low ∙ ap (λ it. between items start middle ++ it) (cut middle end high))
+
+pub edits-swapped-returns {𝓁} : edits-swapped-returns-goal {𝓁}
+edits-swapped-returns known =
+    let pieces = known.args.pieces.now in
+    let front = take known.args.start pieces in
+    let one = between pieces known.args.start known.args.middle in
+    let other = between pieces known.args.middle known.args.end in
+    let last = drop known.args.end pieces in
+    let texts : known.borrow-extend_from_slice-3.new
+          ≡ written_all front ++ (written_all other ++ (written_all one ++ written_all last)) =
+      grind (with_elements, append_assoc) in
+    texts
+    ∙ ap (λ it. written_all front ++ (written_all other ++ it)) (sym (written_join one last))
+    ∙ ap (λ it. written_all front ++ it) (sym (written_join other (one ++ last)))
+    ∙ sym (written_join front (other ++ (one ++ last)))
+
+pub edits-impl-Document-a-with_moved-returns {𝓁} : edits-impl-Document-a-with_moved-returns-goal {𝓁}
+edits-impl-Document-a-with_moved-returns known moved found =
+    let document = known.args.self.now in
+    let pieces = known.in_ok-pieces.field-0 in
+    let start = known.args.start in
+    let end = known.args.end in
+    let place = known.args.place in
+    let is_read : known.read.result ≡ Some pieces = grind only (known.ok_or-pieces.ensures.value, known.in_ok-pieces.is) in
+    let is_text : known.deref.result.now ≡ document.text = grind with_elements in
+    let is_document : IsDocument document.text pieces =
+      (sym (known.read.ensures.all pieces is_read ∙ is_text), known.read.ensures.formed pieces is_read, known.read.ensures.nested pieces is_read) in
+    let is_entry : is_element ENTRY (between pieces start end) ≡ true =
+      grind (with_elements, known.is_element.ensures.value, known.if-not-is_element.is) in
+    let in_order : start ≤ end = known.if-start-end.is in
+    let new : Document = record { fields = known.clone.result; mark = document.mark; text = known.if-place-start.text } in
+    let same_fields : new.fields ≡ document.fields = grind with_lists in
+    let split = λ (a b c : ℕ) (low : a ≤ b) (high : b ≤ c).
+      subst (IsDocument document.text) (parts pieces a b c low high) is_document in
+    subst (IsMoveOf document) (grind only found)
+      (elim known.if-place-start.branch [
+        | inl way ↦
+            let low = way.if-place-start.is in
+            (same_fields, refl, (take place pieces, between pieces place start, between pieces start end, drop end pieces,
+              inr is_entry, split place start end low in_order,
+              way.text-is ∙ way.swapped-text.ensures.value ∙ grind with_elements))
+        | inr way ↦
+            let high : end ≤ place = grind only (known.not-then-start-place.branch, way.if-place-start.is) in
+            (same_fields, refl, (take start pieces, between pieces start end, between pieces end place, drop place pieces,
+              inl is_entry, split start end place in_order high,
+              way.text-is ∙ way.swapped-text-else-place-start.ensures.value ∙ grind with_elements))
+      ])

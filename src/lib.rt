@@ -10,6 +10,7 @@
 mod changes;
 mod content;
 mod document;
+mod edits;
 mod events;
 mod expected;
 mod outline;
@@ -22,4 +23,5 @@ pub use container::{
 };
 pub use content::{Content, read_content};
 pub use document::Document;
+pub use expected::HistoryLimits;
 pub use vault::{Attachment, Entry, EntryField, Group, Vault, read_vault};

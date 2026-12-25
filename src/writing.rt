@@ -1,0 +1,98 @@
+//! The text of new elements.
+
+use super::places::{ENTRY, FIELD, GROUP, ID, KEY, MODIFIED, MOVED, NAME, TIMES, VALUE};
+use super::vault::EntryField;
+use container::Error;
+use encoding::to_base64;
+
+/// Seconds from the start of the year 1 to that of 1970.
+const YEAR_1970: u64 = 62_135_596_800;
+
+/// A text between tags that stands for this one. An error if it isn't UTF-8 or has a character that XML has no way to write.
+pub fn escaped(text: &[u8]) -> Result<Vec<u8>, Error> {
+    let mut written = Vec::new();
+    let text = str::from_utf8(text).map_err(|_| Error::Character)?;
+    for character in text.chars() {
+        match character {
+            '&' => written.extend_from_slice(b"&amp;"),
+            '<' => written.extend_from_slice(b"&lt;"),
+            '>' => written.extend_from_slice(b"&gt;"),
+            // A bare one would be read as the end of a line.
+            '\r' => written.extend_from_slice(b"&#xD;"),
+            '\t' | '\n' => written.push(character as u8),
+            '\0'..'\u{20}' | '\u{fffe}' | '\u{ffff}' => return Err(Error::Character),
+            _ => written.extend_from_slice(character.encode_utf8(&mut [0; 4]).as_bytes()),
+        }
+    }
+    Ok(written)
+}
+
+/// The text of a value. A protected one lies open in a document, as its bytes in Base64.
+pub fn value(text: &[u8], is_protected: bool) -> Result<Vec<u8>, Error> {
+    let written = escaped(text)?;
+    if is_protected { Ok(to_base64(text)) } else { Ok(written) }
+}
+
+/// A time as version 4 writes it. `now` is in seconds since 1970.
+pub fn time(now: u64) -> Vec<u8> {
+    to_base64(&now.saturating_add(YEAR_1970).to_le_bytes())
+}
+
+/// `<name>text</name>`
+pub fn element(name: &[u8], text: &[u8]) -> Vec<u8> {
+    let mut written = Vec::new();
+    written.extend_from_slice(b"<");
+    written.extend_from_slice(name);
+    written.extend_from_slice(b">");
+    written.extend_from_slice(text);
+    written.extend_from_slice(b"</");
+    written.extend_from_slice(name);
+    written.extend_from_slice(b">");
+    written
+}
+
+pub fn field(field: &EntryField) -> Result<Vec<u8>, Error> {
+    let mut inside = element(&KEY, &escaped(&field.name)?);
+    let text = value(&field.value, field.is_protected)?;
+    if field.is_protected {
+        inside.extend_from_slice(b"<Value Protected=\"True\">");
+        inside.extend_from_slice(&text);
+        inside.extend_from_slice(b"</Value>");
+    } else {
+        inside.extend_from_slice(&element(&VALUE, &text));
+    }
+    Ok(element(&FIELD, &inside))
+}
+
+fn times(now: u64) -> Vec<u8> {
+    let now = time(now);
+    let mut inside = element(&MODIFIED, &now);
+    for name in [b"CreationTime".as_slice(), b"LastAccessTime", b"ExpiryTime"] {
+        inside.extend_from_slice(&element(name, &now));
+    }
+    inside.extend_from_slice(&element(b"Expires", b"False"));
+    inside.extend_from_slice(&element(b"UsageCount", b"0"));
+    inside.extend_from_slice(&element(&MOVED, &now));
+    element(&TIMES, &inside)
+}
+
+/// An entry with these fields and no earlier version.
+pub fn entry(fields: &[EntryField], id: &[u8; 16], now: u64) -> Result<Vec<u8>, Error> {
+    let mut inside = element(&ID, &to_base64(id));
+    inside.extend_from_slice(&element(b"IconID", b"0"));
+    inside.extend_from_slice(&times(now));
+    for it in fields {
+        inside.extend_from_slice(&field(it)?);
+    }
+    Ok(element(&ENTRY, &inside))
+}
+
+/// A group with nothing in it.
+pub fn group(name: &[u8], icon: &[u8], id: &[u8; 16], now: u64) -> Result<Vec<u8>, Error> {
+    let mut inside = element(&ID, &to_base64(id));
+    inside.extend_from_slice(&element(&NAME, &escaped(name)?));
+    inside.extend_from_slice(&element(b"IconID", icon));
+    inside.extend_from_slice(&times(now));
+    inside.extend_from_slice(&element(b"IsExpanded", b"True"));
+    Ok(element(&GROUP, &inside))
+}

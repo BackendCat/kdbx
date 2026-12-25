@@ -1,0 +1,133 @@
+//! Where each element of a document is among its pieces. Whoever changes a document by this has to look at the result.
+
+use super::places::{Kind, Place, kind, same};
+use container::{Error, Place as Damage};
+use xml::Piece;
+
+const DAMAGED: Error = Error::Damaged(Damage::Document);
+
+#[derive(Clone, Copy)]
+pub struct Element<'a> {
+    pub name: &'a [u8],
+    /// The index of its start tag.
+    pub start: usize,
+    /// The index of its end tag, or of its start tag if that is all of it.
+    pub end: usize,
+    /// The index of the element that it stands in.
+    pub parent: Option<usize>,
+    pub kind: Kind,
+    /// The place in it, if this crate knows what stands there.
+    pub place: Option<Place>,
+}
+
+/// All elements in the order in which they start. Groups and entries have the same indices as in the view.
+pub fn outline<'a>(pieces: &[Piece<'a>]) -> Result<Vec<Element<'a>>, Error> {
+    let mut elements = Vec::new();
+    let mut open = Vec::new();
+    let mut groups = 0_usize;
+    let mut entries = 0_usize;
+    for index in 0..pieces.len() {
+        let (name, is_empty) = match &pieces[index] {
+            Piece::Open(tag) => (tag.name, false),
+            Piece::Empty(tag) => (tag.name, true),
+            Piece::Close(_, _) => {
+                close(&mut elements, open.pop(), index);
+                continue;
+            }
+            _ => continue,
+        };
+        let parent = open.last().copied();
+        let around = match parent {
+            None => Some(Place::Top),
+            Some(parent) => place_in(&elements, parent),
+        };
+        let own = match around {
+            Some(place) => kind(place, name),
+            None => Kind::Other,
+        };
+        let place = match (own, around) {
+            (Kind::File, _) => Some(Place::File),
+            (Kind::Root, _) => Some(Place::Root),
+            (Kind::Group, _) => {
+                groups = groups.checked_add(1).ok_or(DAMAGED)?;
+                Some(Place::Group(groups - 1))
+            }
+            (Kind::Entry, Some(Place::Group(group) | Place::History { group, .. })) => {
+                entries = entries.checked_add(1).ok_or(DAMAGED)?;
+                Some(Place::Entry { index: entries - 1, group })
+            }
+            (Kind::History, Some(Place::Entry { index, group })) => Some(Place::History { entry: index, group }),
+            _ => None,
+        };
+        if !is_empty {
+            open.push(elements.len());
+        }
+        elements.push(Element { name, start: index, end: index, parent, kind: own, place });
+    }
+    Ok(elements)
+}
+
+fn close(elements: &mut Vec<Element<'_>>, element: Option<usize>, end: usize) {
+    let Some(index) = element else { return };
+    if let Some(element) = elements.get_mut(index) {
+        element.end = end;
+    }
+}
+
+fn place_in(elements: &[Element<'_>], index: usize) -> Option<Place> {
+    elements.get(index)?.place
+}
+
+/// The index of the element of a group.
+pub fn group(elements: &[Element<'_>], index: usize) -> Result<usize, Error> {
+    for i in 0..elements.len() {
+        if let Some(Place::Group(own)) = elements[i].place {
+            if own == index {
+                return Ok(i);
+            }
+        }
+    }
+    Err(Error::NotThere)
+}
+
+/// The index of the element of an entry.
+pub fn entry(elements: &[Element<'_>], index: usize) -> Result<usize, Error> {
+    for i in 0..elements.len() {
+        if let Some(Place::Entry { index: own, .. }) = elements[i].place {
+            if own == index {
+                return Ok(i);
+            }
+        }
+    }
+    Err(Error::NotThere)
+}
+
+/// The elements with this name that stand directly in another.
+pub fn children(elements: &[Element<'_>], parent: usize, name: &[u8]) -> Vec<usize> {
+    let mut found = Vec::new();
+    for i in 0..elements.len() {
+        if elements[i].parent == Some(parent) && same(elements[i].name, name) {
+            found.push(i);
+        }
+    }
+    found
+}
+
+/// The first of them.
+pub fn child(elements: &[Element<'_>], parent: usize, name: &[u8]) -> Option<usize> {
+    children(elements, parent, name).first().copied()
+}
+
+/// The element at the end of this path, from the outermost element on.
+pub fn at_path(elements: &[Element<'_>], path: &[&[u8]]) -> Option<usize> {
+    let (first, below) = path.split_first()?;
+    let outermost = elements.first()?;
+    if !same(outermost.name, first) {
+        return None;
+    }
+    let mut found = 0;
+    for name in below {
+        found = child(elements, found, name)?;
+    }
+    Some(found)
+}

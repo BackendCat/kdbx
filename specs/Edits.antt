@@ -180,16 +180,15 @@ IsEdit may_drop Is document edited =
     IsChangeOf may_drop document edited
     × ((before after : Vault) × IsViewOf document before × IsViewOf edited after × Is before after)
 
--- One whole entry stands elsewhere. All pieces are the same.
+-- Two neighbouring stretches have changed places, and one of them is a whole entry. So all pieces are the same.
 abbrev pub IsMoveOf : (before after : Document) → Type 0
 IsMoveOf before after =
     (after.fields ≡ before.fields)
     × (after.mark.now ≡ before.mark.now)
-    × ((first passed last entry : List Piece)
-        × (is_element ENTRY entry ≡ true)
-        × ((IsDocument before.text (first ++ entry ++ passed ++ last) × (after.text ≡ written_all (first ++ passed ++ entry ++ last)))
-          ⊎ (IsDocument before.text (first ++ passed ++ entry ++ last)
-            × (after.text ≡ written_all (first ++ entry ++ passed ++ last)))))
+    × ((first one other last : List Piece)
+        × ((is_element ENTRY one ≡ true) ⊎ (is_element ENTRY other ≡ true))
+        × IsDocument before.text (first ++ (one ++ (other ++ last)))
+        × (after.text ≡ written_all (first ++ (other ++ (one ++ last)))))
 
 -- A time in the entry may change before it moves.
 abbrev pub IsMoved : (index group : ℕ) → (before after : Document) → Type 0

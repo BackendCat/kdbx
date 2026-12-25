@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.kdbx.crate.given use
-    changes-changed-given, changes-is_whole-given, expected-all_filed-given, expected-all_moved-given, expected-are_within-given, expected-kept-given,
+    changes-changed-given, changes-is_whole-given, edits-add-given, expected-all_filed-given, expected-all_moved-given, expected-are_within-given, expected-kept-given,
     expected-below_new-given, expected-copied-given, expected-in_new-given, expected-version_count-given,
     expected-with_value-given, expected-with_values-given, expected-without_entry-given,
     document-are_alike-given, document-with_key-given, document-with_values-given,
@@ -205,4 +205,10 @@ abbrev pub expected-version_count {𝓁} : expected-version_count-given {𝓁, _
 expected-version_count = record {
   loop-count = λ now. (now.count ≤ length now.entries.now) × AreVersions now.index (take now.count now.entries.now);
   loop-count-measure = λ now. length now.entries - now.count;
+}
+
+abbrev pub edits-add {𝓁} : edits-add-given {𝓁, _}
+edits-add = record {
+  loop-place = λ now. now.place ≤ length now.changes.old;
+  loop-place-measure = λ now. now.place;
 }
