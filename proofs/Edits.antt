@@ -32,7 +32,7 @@ from Rattle.kdbx.crate.needs use
     expected-newest-returns-goal
 from Rattle.kdbx.specs.Document use IsDocument, IsViewOf
 from Rattle.kdbx.specs.Edits use
-    AreDropped, AreVersions, Each, HasNoOther, IsAt, IsBin, IsBinWanted, IsGroupAdded, IsLeafSet, IsMoved, IsOtherId, IsOutside, StartsAnew, below_new, in_new, none_dropped,
+    AreDropped, AreVersions, Each, HasNoOther, IsAt, IsBin, IsBinWanted, IsGroupAdded, IsId, IsLeafSet, IsMoved, IsOtherId, IsOutside, StartsAnew, below_new, in_new, none_dropped,
     one_dropped
 from Rattle.kdbx.specs.Reading use renamed
 from Rattle.kdbx.specs.Elements use group_pieces, time_text, words
@@ -278,12 +278,12 @@ not_same one other differ equal = grind (differ, equal, same-itself one)
 
 pub edits-is_other-returns {𝓁} : edits-is_other-returns-goal {𝓁}
 edits-is_other-returns known id found is_wanted =
-    let meant = known.in_ok-ok_or.field-0 in
-    let means = known.meaning.ensures.value meant (grind only (known.ok_or.ensures.value, known.in_ok-ok_or.is)) in
-    let is_read : known.deref.result.now ≡ meant = grind with_elements in
-    let differ : same meant known.args.wanted.now ≡ false =
+    let own = known.in_ok-group_id.field-0 in
+    let (text, is_text, is_id) = known.group_id.ensures.value own known.in_ok-group_id.is in
+    let is_read : known.deref-2.result.now ≡ to_base64 own = grind (with_elements, known.to_base64.ensures.value) in
+    let differ : same (to_base64 own) known.args.wanted.now ≡ false =
       ap (λ it. same it known.args.wanted.now) (sym is_read) ∙ grind only (found, known.same.ensures.value) in
-    inr (inr (meant, means, subst (λ it. meant ≢ it) is_wanted (not_same meant known.args.wanted.now differ)))
+    inr (inr (text, own, is_text, is_id, subst (λ it. to_base64 own ≢ it) is_wanted (not_same (to_base64 own) known.args.wanted.now differ)))
 
 pub edits-has_no_other-returns {𝓁} : edits-has_no_other-returns-goal {𝓁}
 edits-has_no_other-returns known found =
@@ -340,7 +340,7 @@ edits-impl-Document-a-bin-returns-clause-some known bin found =
             (pieces, (id, is_document, wanted,
               (pieces, (text, is_document, ap (texts_in Within.Meta BIN) (sym is_read_2) ∙ is_text, means)),
               (pieces, (own_text, is_document, ap (texts_in (Within.Group own) ID) (sym is_read_8) ∙ is_own_text,
-                subst (λ it. Means own_text (to_base64 it)) equal own_means)),
+                subst (IsId own_text) equal own_means)),
               no_other))
       | inr way ↦ absurd (grind only (found, way.value-is))
     ]

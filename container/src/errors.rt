@@ -50,6 +50,8 @@ pub enum Feature {
     TextTime,
     /// The setting of this name has a value that programs don't read alike, or none that they know, and an edit needs it.
     Setting(&'static str),
+    /// The id of the group with this index is not 16 bytes in Base64, and an edit has to compare it.
+    GroupId(usize),
     /// Removing an entry for good, since the file wants no recycle bin.
     NoBin,
     /// Removing an entry for good, since it is in the recycle bin already.

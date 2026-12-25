@@ -148,7 +148,7 @@ impl<'a> Document<'a> {
         }
         let around = Standing { around: vec![Within::Entry(entry)], groups: 0, entries: 0 };
         let keys = placed(around, &pieces[from..to], &KEY).ok_or(DAMAGED)?;
-        let own_key = text_there(&keys, own)?.ok_or(DAMAGED)?;
+        let own_key = text_there(&keys, own)?.flatten().ok_or(DAMAGED)?;
         if !same(&meaning(own_key).ok_or(DAMAGED)?, key) {
             return Err(Error::Unwritable);
         }

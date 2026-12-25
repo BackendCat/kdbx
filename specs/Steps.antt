@@ -11,11 +11,13 @@ from Rattle.kdbx.types use
     places-VALUE as VALUE, standing-Placed as Placed, standing-Standing as Standing, standing-Within as Within
 from Rattle.xml.specs use Means, written_all
 from Rattle.xml.types use pieces-Attribute as Attribute, pieces-Piece as Piece, pieces-Tag as Tag
+from RattleOwnership.References use RefValue
 from native.Bool use eqb
 from native.List use get_or, length, take
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
 -- ---- Where a piece stands
@@ -98,25 +100,31 @@ is_start name (Piece.Open tag) = same tag.name.now name
 is_start name (Piece.Empty tag) = same tag.name.now name
 is_start name _ = false
 
--- The text that an element starts with, if it does.
-abbrev pub text_behind : Piece → List Piece → List ℕ
-text_behind (Piece.Open _) (Piece.Text text ∷ _) = text.now
-text_behind _ _ = []
+-- The whole text of an element, up to its end tag. None if there is more in it than one text.
+abbrev pub text_behind : Piece → List Piece → Option (RefValue (List ℕ))
+text_behind (Piece.Empty _) _ = some (record { now = [] })
+text_behind (Piece.Open _) (Piece.Close _ _ ∷ _) = some (record { now = [] })
+text_behind (Piece.Open _) (Piece.Text text ∷ (Piece.Close _ _ ∷ _)) = some text
+text_behind _ _ = none
+
+abbrev pub now_of : Option (RefValue (List ℕ)) → Option (List ℕ)
+now_of none = none
+now_of (some text) = some text.now
 
 -- Where each element of this name stands, and its text.
 abbrev pub placed_from : (name : List ℕ) → Standing → List Piece → List Placed
 placed_from name standing [] = []
 placed_from name standing (first ∷ rest) =
     let later = placed_from name (passed standing first) rest in
-    cond (is_start name first) (record { within = innermost standing.around; text = record { now = text_behind first rest } } ∷ later) later
+    cond (is_start name first) (record { within = innermost standing.around; text = text_behind first rest } ∷ later) later
 
-abbrev pub texts_there : Within → List Placed → List (List ℕ)
+abbrev pub texts_there : Within → List Placed → List (Option (List ℕ))
 texts_there within [] = []
 texts_there within (it ∷ rest) =
-    cond (same_place it.within within) (it.text.now ∷ texts_there within rest) (texts_there within rest)
+    cond (same_place it.within within) (now_of it.text ∷ texts_there within rest) (texts_there within rest)
 
 -- The texts of all elements of this name that stand directly in `within`. So this is one text if there is one such element.
-abbrev pub texts_in : Within → (name : List ℕ) → List Piece → List (List ℕ)
+abbrev pub texts_in : Within → (name : List ℕ) → List Piece → List (Option (List ℕ))
 texts_in within name pieces = texts_there within (placed_from name outside pieces)
 
 -- ---- Whole elements
@@ -187,14 +195,14 @@ Adds within new before after =
 
 abbrev pub Does : Action → (before after : List Piece) → Type 0
 Does (opened within name) before after =
-    ((text : List ℕ) × (texts_in within name before ≡ [ text ]))
+    ((text : Option (List ℕ)) × (texts_in within name before ≡ [ text ]))
     × ((front back : List Piece) × ((tag : Tag)
       × (before ≡ front ++ Piece.Empty tag ∷ back)
       × (after ≡ front ++ Piece.Open tag ∷ (end tag.name.now ∷ back))
       × (place_behind front ≡ within)
       × (tag.name.now ≡ name)))
 Does (filled within name text) before after =
-    ((was : List ℕ) × (texts_in within name before ≡ [ was ]))
+    ((was : Option (List ℕ)) × (texts_in within name before ≡ [ was ]))
     × ((front old new back : List Piece) × ((tag : Tag)
       × (before ≡ front ++ (old ++ back))
       × (after ≡ front ++ (new ++ back))
@@ -212,13 +220,13 @@ Does (valued entry key protects text) before after =
       × (place_behind (front ++ head) ≡ Within.Field entry)
       × (texts_there (Within.Field entry)
           (placed_from KEY (record { around = [ Within.Entry entry ]; groups = 0; entries = 0 }) (head ++ (old ++ tail)))
-        ≡ [ own ])
+        ≡ [ some own ])
       × Means own key
       × (tag.name.now ≡ VALUE)
       × IsTextSet tag protects text old new))
 Does (added within new) before after = Adds within new before after
 Does (kept entry) before after =
-    ((text : List ℕ) × (texts_in (Within.Entry entry) HISTORY before ≡ [ text ]))
+    ((text : Option (List ℕ)) × (texts_in (Within.Entry entry) HISTORY before ≡ [ text ]))
     × ((front head versions tail back : List Piece) × ((last : Piece)
       × (before ≡ front ++ (head ++ (versions ++ last ∷ (tail ++ back))))
       × (after ≡ front ++ (head ++ (versions ++ ((head ++ tail) ++ last ∷ (tail ++ back)))))

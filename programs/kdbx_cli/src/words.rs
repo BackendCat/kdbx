@@ -41,10 +41,13 @@ pub fn in_words(error: Error) -> String {
                 Feature::Setting(name) => {
                     let refused = match name {
                         "HistoryMaxItems" | "HistoryMaxSize" => "no entry of it is edited",
-                        "RecycleBinEnabled" => "nothing is removed from it",
+                        "RecycleBinEnabled" | "RecycleBinUUID" => "nothing is removed from it",
                         _ => "no such field is added to it",
                     };
                     return format!("the file's setting {name} has a value that programs don't read alike, or is there twice, so {refused}");
+                }
+                Feature::GroupId(group) => {
+                    return format!("the UUID of group {group} is not 16 bytes in Base64, so no entry is moved (the outermost group is 0)");
                 }
                 Feature::NoBin => {
                     return "the file wants no recycle bin (RecycleBinEnabled), and nothing is deleted for good here".to_string();

@@ -8,20 +8,22 @@ from Rattle.kdbx.crate.given use
     expected-with_value-given, expected-with_values-given,
     document-are_alike-given, document-with_key-given, document-with_values-given,
     events-attribute-given, events-is_blank-given, events-read_events-given, vault-binaries-given, vault-pair-given,
-    edits-has_no_other-given, standing-is_among-given, standing-placed-given, standing-standing_behind-given, standing-text_there-given,
+    edits-has_no_other-given, edits-spaceless-given, standing-is_among-given, standing-placed-given, standing-standing_behind-given, standing-text_there-given,
     steps-is_whole-given, steps-marked-given, vault-read_document-given, vault-skip-given, writing-entry-given, writing-escaped-given
 from Rattle.kdbx.specs use Each, IsBinary, IsBlank, Nodes, Reads, Selects, binary_values, elements, flat, held, leaves
 from Rattle.kdbx.specs.Elements use escaped, fields_pieces, leaf, times_pieces
 from Rattle.kdbx.specs.Document use IsInProtected, is_text, rekeyed
 from Rattle.kdbx.specs.Edits use
-    AreDropped, AreVersions, Each as All, IsOtherId, AreWritten, all_moved, below_new, filed, in_new, with_value, with_values
+    AreDropped, AreVersions, AreWritten, Each as All, IsOtherId, all_moved, below_new, filed, in_new, spaceless, with_value,
+    with_values
 from Rattle.kdbx.specs.Reading use Closes, Completes, IsSound
-from Rattle.kdbx.specs.Steps use is_among, is_whole, outside, placed_from, standing_behind, texts_there, without_mark
+from Rattle.kdbx.specs.Steps use is_among, is_whole, now_of, outside, placed_from, standing_behind, texts_there, without_mark
 from Rattle.kdbx.types use
     document-Document as Document, events-Event as Event, events-Leaf as Leaf, places-KEY as KEY, places-Place as Place, places-VALUE as VALUE,
     vault-Entry as Entry, vault-EntryField as EntryField, vault-Group as Group
 from Rattle.xml.specs use written_all
 from Rattle.xml.types use pieces-Piece as Piece
+from RattleOwnership.References use RefValue
 from native.List use drop, get_elem?, length, take
 from std.List use List, [], map, reverse, ◌++◌, ◌∷◌
 from std.Bool use true
@@ -194,12 +196,19 @@ standing-placed = record {
   loop-rest-measure = λ now. length now.rest;
 }
 
+abbrev pub found_texts : Option (Option (RefValue (List ℕ))) → List (Option (List ℕ))
+found_texts none = []
+found_texts (some text) = [ now_of text ]
+
 abbrev pub standing-text_there {𝓁} : standing-text_there-given {𝓁, _}
 standing-text_there = record {
   loop-rest = λ now.
-      held (λ it. it.now) now.found ++ texts_there now.within now.rest.now ≡ texts_there now.within now.placed.now;
+      found_texts now.found ++ texts_there now.within now.rest.now ≡ texts_there now.within now.placed.now;
   loop-rest-measure = λ now. length now.rest;
 }
+
+abbrev pub edits-spaceless {𝓁} : edits-spaceless-given {𝓁, _}
+edits-spaceless = record { loop-byte = λ now. now.kept ++ spaceless now.byte-iterator ≡ spaceless now.text.now; }
 
 abbrev pub edits-has_no_other {𝓁} : edits-has_no_other-given {𝓁, _}
 edits-has_no_other = record {

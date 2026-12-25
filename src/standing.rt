@@ -1,7 +1,7 @@
 //! In which element a piece of a document stands, told by the pieces before it.
 
 ghost { from Rattle.kdbx.specs.Steps use innermost, inside, is_among, is_start, outside, passed, place_behind };
-ghost { from Rattle.kdbx.specs.Steps use placed_from, same_place, standing_behind, started, text_behind, texts_in };
+ghost { from Rattle.kdbx.specs.Steps use now_of, placed_from, same_place, standing_behind, started, text_behind, texts_in };
 ghost { from Rattle.kdbx.specs.Steps use texts_there };
 
 use super::places::{ENTRY, FIELD, FILE, GROUP, HISTORY, META, ROOT, TIMES, same};
@@ -139,11 +139,11 @@ fn same_place(a: Within, b: Within) -> bool
     }
 }
 
-/// Where an element stands, and the text that it starts with, if it does.
+/// Where an element stands, and its whole text, if there is nothing else in it.
 #[derive(Clone, Copy)]
 pub struct Placed<'a> {
     pub within: Within,
-    pub text: &'a [u8],
+    pub text: Option<&'a [u8]>,
 }
 
 /// All elements of this name among these pieces, which stand behind others.
@@ -172,19 +172,21 @@ fn is_start(piece: &Piece<'_>, name: &[u8]) -> bool
     }
 }
 
-fn text_behind<'a>(piece: &Piece<'a>, later: &[Piece<'a>]) -> &'a [u8]
-    ensures { result.now ≡ text_behind piece.now later.now }
+fn text_behind<'a>(piece: &Piece<'a>, later: &[Piece<'a>]) -> Option<&'a [u8]>
+    ensures { now_of result ≡ now_of (text_behind piece.now later.now) }
 {
     match (piece, later) {
-        (Piece::Open(_), [Piece::Text(text), ..]) => text,
-        _ => b"",
+        (Piece::Empty(_), _) => Some(b""),
+        (Piece::Open(_), [Piece::Close(_, _), ..]) => Some(b""),
+        (Piece::Open(_), [Piece::Text(text), Piece::Close(_, _), ..]) => Some(text),
+        _ => None,
     }
 }
 
-/// The text of the only one of these elements that stands directly in `within`. `Ok(None)` if there is none, and an error if
-/// there are more.
-pub fn text_there<'a>(placed: &[Placed<'a>], within: Within) -> Result<Option<&'a [u8]>, Error>
-    ensures some { (text : _) → result ≡ Ok (Some text) → texts_there within placed.now ≡ [ text.now ] }
+/// The text of the only one of these elements that stands directly in `within`, or `None` in its place if there is more in it.
+/// `Ok(None)` if there is no such element, and an error if there are more.
+pub fn text_there<'a>(placed: &[Placed<'a>], within: Within) -> Result<Option<Option<&'a [u8]>>, Error>
+    ensures some { (text : _) → result ≡ Ok (Some text) → texts_there within placed.now ≡ [ now_of text ] }
     ensures none { result ≡ Ok None → texts_there within placed.now ≡ [] }
 {
     let mut found = None;
@@ -202,8 +204,8 @@ pub fn text_there<'a>(placed: &[Placed<'a>], within: Within) -> Result<Option<&'
 }
 
 /// The same for all elements of this name in a document.
-pub fn text_in_place<'a>(pieces: &[Piece<'a>], within: Within, name: &[u8]) -> Result<Option<&'a [u8]>, Error>
-    ensures some { (text : _) → result ≡ Ok (Some text) → texts_in within name.now pieces.now ≡ [ text.now ] }
+pub fn text_in_place<'a>(pieces: &[Piece<'a>], within: Within, name: &[u8]) -> Result<Option<Option<&'a [u8]>>, Error>
+    ensures some { (text : _) → result ≡ Ok (Some text) → texts_in within name.now pieces.now ≡ [ now_of text ] }
     ensures none { result ≡ Ok None → texts_in within name.now pieces.now ≡ [] }
 {
     text_there(&placed(Standing::new(), pieces, name).ok_or(DAMAGED)?, within)

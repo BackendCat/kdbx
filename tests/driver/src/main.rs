@@ -156,6 +156,7 @@ fn name(error: Error) -> String {
             Feature::TwoFields => "two-fields",
             Feature::TextTime => "text-time",
             Feature::Setting(name) => return format!("unsupported-setting-{name}"),
+            Feature::GroupId(group) => return format!("unsupported-group-id-{group}"),
             Feature::NoBin => "no-bin",
             Feature::InBin => "in-bin",
         }),

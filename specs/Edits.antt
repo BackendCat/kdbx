@@ -7,7 +7,7 @@ from Rattle.kdbx.specs use same
 from Rattle.kdbx.specs.Document use IsDocument, IsViewOf
 from Rattle.kdbx.specs.Elements use entry_pieces, escaped, field_pieces, group_pieces, time_text, value_text, words
 from Rattle.kdbx.specs.Reading use change, renamed
-from Rattle.kdbx.specs.Steps use Action, Performs, is_among, outside, place_behind, placed_from, standing_behind, texts_in
+from Rattle.kdbx.specs.Steps use Action, Performs, is_among, now_of, outside, place_behind, placed_from, standing_behind, texts_in
 from Rattle.kdbx.types use
     document-Document as Document, expected-HistoryLimits as HistoryLimits, places-ACCESSED as ACCESSED, places-BIN as BIN,
     places-BIN_CHANGED as BIN_CHANGED, places-BIN_ENABLED as BIN_ENABLED, places-HISTORY as HISTORY, places-ID as ID,
@@ -17,7 +17,7 @@ from Rattle.kdbx.types use
     vault-Group as Group, vault-Vault as Vault
 from Rattle.xml.specs use Means
 from Rattle.xml.types use pieces-Piece as Piece
-from native.Bool use ltb
+from native.Bool use eqb, ltb
 from native.List use get_elem?, length
 from std.Bool use Bool, cond, false, true, ◌||◌
 from std.List use List, [], map, ◌++◌, ◌∷◌
@@ -169,17 +169,29 @@ abbrev pub IsLeafSet : Within → (name text : List ℕ) → (before after : Doc
 IsLeafSet within name text before after =
     Performs (Action.filled within name text) before after ⊎ Performs (Action.placed within name (words text)) before after
 
--- The only element of this name that stands directly in `within` has a text that means this one.
-abbrev pub Holds : Within → (name meant : List ℕ) → Document → Type 0
-Holds within name meant document =
+-- A text without its spaces, tabs and line ends.
+abbrev pub is_space : ℕ → Bool
+is_space byte = eqb byte 32 || eqb byte 9 || eqb byte 10 || eqb byte 13
+
+abbrev pub spaceless : List ℕ → List ℕ
+spaceless [] = []
+spaceless (byte ∷ rest) = cond (is_space byte) (spaceless rest) (byte ∷ spaceless rest)
+
+-- A text of the document is this id: 16 bytes in Base64, where white space doesn't count.
+abbrev pub IsId : (text id : List ℕ) → Type 0
+IsId text id = ((meant : List ℕ) × Means text meant × (spaceless meant ≡ to_base64 id)) × (length id ≡ 16)
+
+-- The whole text of the only element of this name that stands directly in `within` is this id.
+abbrev pub HoldsId : Within → (name id : List ℕ) → Document → Type 0
+HoldsId within name id document =
     (pieces : List Piece) × ((text : List ℕ)
-      × IsDocument document.text pieces × (texts_in within name pieces ≡ [ text ]) × Means text meant)
+      × IsDocument document.text pieces × (texts_in within name pieces ≡ [ some text ]) × IsId text id)
 
 -- The only element of this name in `within` has a start and an end tag, so others can stand in it. It may be new.
 abbrev pub IsOpen : Within → (name : List ℕ) → (before after : Document) → Type 0
 IsOpen within name before after =
     ((after ≡ before)
-      × ((pieces : List Piece) × ((text : List ℕ) × IsDocument before.text pieces × (texts_in within name pieces ≡ [ text ]))))
+      × ((pieces : List Piece) × ((text : Option (List ℕ)) × IsDocument before.text pieces × (texts_in within name pieces ≡ [ text ]))))
     ⊎ (Performs (Action.opened within name) before after ⊎ Performs (Action.placed within name []) before after)
 
 -- ---- Fields and earlier versions
@@ -255,7 +267,7 @@ SaysOrigin entry minor before after =
     ((minor ≡ 0) × (after ≡ before))
     ⊎ ((minor ≢ 0) × ((home : ℕ) × ((id : List ℕ)
         × Views (λ view _. (it : Entry) × (get_elem? view.entries entry ≡ some it) × (it.group ≡ home)) before before
-        × Holds (Within.Group home) ID (to_base64 id) before
+        × HoldsId (Within.Group home) ID id before
         × IsLeafSet (Within.Entry entry) ORIGIN (to_base64 id) before after)))
 
 -- The times change, and then all pieces of the entry go to their new place.
@@ -278,7 +290,7 @@ abbrev pub IsBinWanted : List Piece → Type 0
 IsBinWanted pieces =
     (texts_in Within.Meta BIN_ENABLED pieces ≡ [])
     ⊎ ((text meant : List ℕ)
-        × (texts_in Within.Meta BIN_ENABLED pieces ≡ [ text ])
+        × (texts_in Within.Meta BIN_ENABLED pieces ≡ [ some text ])
         × Means text meant
         × SameButCase meant [ 84, 114, 117, 101 ])
 
@@ -286,12 +298,12 @@ abbrev pub is_group : Within → Bool
 is_group (Within.Group _) = true
 is_group _ = false
 
--- If this is the id of a group, it is this group.
+-- If this is the id of a group, it is this group. The id of any other group can be read, and is another one.
 abbrev pub IsOtherId : (id : List ℕ) → (group : Option ℕ) → Placed → Type 0
 IsOtherId id group it =
     (is_group it.within ≡ false)
     ⊎ (((index : ℕ) × (group ≡ some index) × (it.within ≡ Within.Group index))
-      ⊎ ((meant : List ℕ) × Means it.text.now meant × (meant ≢ to_base64 id)))
+      ⊎ ((text own : List ℕ) × (now_of it.text ≡ some text) × IsId text own × (to_base64 own ≢ to_base64 id)))
 
 -- No group has this id, but for this one.
 abbrev pub HasNoOther : (id : List ℕ) → (group : Option ℕ) → List Piece → Type 0
@@ -305,9 +317,9 @@ LacksBin document =
     × IsBinWanted pieces
     × ((texts_in Within.Meta BIN pieces ≡ [])
       ⊎ ((text : List ℕ)
-          × (texts_in Within.Meta BIN pieces ≡ [ text ])
+          × (texts_in Within.Meta BIN pieces ≡ [ some text ])
           × ((text ≡ [])
-            ⊎ ((id : List ℕ) × Means text (to_base64 id) × ((id ≡ NO_ID) ⊎ HasNoOther id none pieces)))))
+            ⊎ ((id : List ℕ) × IsId text id × ((id ≡ NO_ID) ⊎ HasNoOther id none pieces)))))
 
 -- A bin is wanted, and the settings name this group, by its id, which no other group has.
 abbrev pub IsBin : (group : ℕ) → Document → Type 0
@@ -315,8 +327,8 @@ IsBin group document =
     (pieces : List Piece) × ((id : List ℕ)
       × IsDocument document.text pieces
       × IsBinWanted pieces
-      × Holds Within.Meta BIN (to_base64 id) document
-      × Holds (Within.Group group) ID (to_base64 id) document
+      × HoldsId Within.Meta BIN id document
+      × HoldsId (Within.Group group) ID id document
       × HasNoOther id (some group) pieces)
 
 -- The entry stands neither in this group nor in one below it.

@@ -14,7 +14,7 @@ from Rattle.kdbx.crate.needs use
     steps-impl-Document-a-with_moved-returns-then-place-start-goal
 from Rattle.kdbx.crate.proofs.Writing use written_join, written_words
 from Rattle.kdbx.specs.Elements use element, end, words
-from Rattle.kdbx.specs.Steps use IsTextSet, is_element, marked, place_behind, placed_from, texts_in, texts_there
+from Rattle.kdbx.specs.Steps use IsTextSet, is_element, marked, now_of, place_behind, placed_from, texts_in, texts_there
 from Rattle.kdbx.types use
     places-ENTRY as ENTRY, places-FIELD as FIELD, places-HISTORY as HISTORY, places-KEY as KEY, standing-Standing as Standing,
     standing-Within as Within
@@ -121,7 +121,7 @@ steps-impl-Document-a-with_opened-returns known it found =
     (fields, mark, (pieces, take at pieces ++ (new ++ drop (suc at) pieces), known.requires,
       text ∙ ap (λ it. written_all (take at pieces) ++ (known.deref-2.result.now ++ written_all (drop it pieces))) next
         ∙ written_between (take at pieces) new (drop (suc at) pieces) is_new,
-      ((known.in_ok-ok_or.field-0.now, known.text_in_place.ensures.some known.in_ok-ok_or.field-0
+      ((now_of known.in_ok-ok_or.field-0, known.text_in_place.ensures.some known.in_ok-ok_or.field-0
           (grind only (known.in_ok-text_in_place.is, known.ok_or.ensures.value, known.in_ok-ok_or.is))),
         (take at pieces, drop (suc at) pieces, (tag, around_one pieces at (Piece.Empty tag) there, refl, is_place, is_name)))))
 
@@ -208,7 +208,7 @@ steps-impl-Document-a-with_filled-returns known it found =
     let is_read : known.deref.result.now ≡ known.in_ok-with_text.field-0 = grind with_elements in
     (fields, mark, (pieces, take start pieces ++ (new ++ drop end pieces), known.requires,
       text ∙ written_between (take start pieces) new (drop end pieces) (is_read ∙ is_new),
-      ((known.in_ok-ok_or.field-0.now, known.text_in_place.ensures.some known.in_ok-ok_or.field-0
+      ((now_of known.in_ok-ok_or.field-0, known.text_in_place.ensures.some known.in_ok-ok_or.field-0
           (grind only (known.in_ok-text_in_place.is, known.ok_or.ensures.value, known.in_ok-ok_or.is))),
         (take start pieces, between pieces start end, new, drop end pieces,
           (tag, around_stretch pieces start end known.if-start-end.is, refl, is_place, is_name,
@@ -263,9 +263,10 @@ steps-impl-Document-a-with_valued-returns known it found =
       let is_list : known.deref.result.now ≡ known.in_ok-keys.field-0 = grind with_elements in
       is_list ∙ is_found ∙ ap (placed_from KEY around) (is_read_too ∙ is_field) in
     let own = known.in_ok-own_key.field-0 in
-    let is_key : texts_there (Within.Field entry) (placed_from KEY around (head ++ (old ++ tail))) ≡ [ own.now ] =
+    let is_key : texts_there (Within.Field entry) (placed_from KEY around (head ++ (old ++ tail))) ≡ [ some own.now ] =
       ap (texts_there (Within.Field entry)) (sym is_keys)
-      ∙ known.text_there.ensures.some own (grind only (known.in_ok-text_there.is, known.ok_or-own_key.ensures.value, known.in_ok-own_key.is)) in
+      ∙ known.text_there.ensures.some (some own)
+          (grind only (known.in_ok-text_there.is, known.flatten.ensures.value, known.ok_or-own_key.ensures.value, known.in_ok-own_key.is)) in
     let meant = known.in_ok-ok_or.field-0 in
     let means = known.meaning.ensures.value meant (grind only (known.ok_or.ensures.value, known.in_ok-ok_or.is)) in
     let is_meant : meant ≡ known.args.key.now =
@@ -357,7 +358,7 @@ steps-impl-Document-a-with_kept-returns known it found =
             ∙ append_assoc front (head ++ versions) ((head ++ tail) ++ last ∷ (tail ++ back))
             ∙ ap (λ it. front ++ it) (append_assoc head versions ((head ++ tail) ++ last ∷ (tail ++ back)))) in
     (fields, mark, (pieces, front ++ (head ++ (versions ++ ((head ++ tail) ++ last ∷ (tail ++ back)))), known.requires, after,
-      ((known.in_ok-ok_or.field-0.now, known.text_in_place.ensures.some known.in_ok-ok_or.field-0
+      ((now_of known.in_ok-ok_or.field-0, known.text_in_place.ensures.some known.in_ok-ok_or.field-0
           (grind only (known.in_ok-text_in_place.is, known.ok_or.ensures.value, known.in_ok-ok_or.is))),
         (front, head, versions, tail, back, (last, whole, refl, is_entry, is_history, is_start, is_opening)))))
 

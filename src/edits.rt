@@ -5,12 +5,13 @@
 
 ghost { from Rattle.encoding.specs use to_base64 };
 ghost { from Rattle.kdbx.specs.Document use IsDocument, IsViewOf };
-ghost { from Rattle.kdbx.specs.Edits use AreDropped, AreWritten, HasNewFields, HasNewName, HasNoOther, Holds, IsBin };
+ghost { from Rattle.kdbx.specs.Edits use AreDropped, AreWritten, HasNewFields, HasNewName, HasNoOther, IsBin, IsId };
 ghost { from Rattle.kdbx.specs.Edits use IsBinWanted, IsLeafSet, IsMoved, IsNewEntry, IsNewGroup, IsOpen, IsOtherId };
 ghost { from Rattle.kdbx.specs.Edits use IsOutside, IsRecycled, IsSameView, IsTimed, IsVersionKept, IsWritten, LacksBin };
-ghost { from Rattle.kdbx.specs.Edits use SaysOrigin, Views };
-ghost { from Rattle.kdbx.specs.Steps use Action, Performs, texts_in };
+ghost { from Rattle.kdbx.specs.Edits use SaysOrigin, Views, spaceless };
+ghost { from Rattle.kdbx.specs.Steps use Action, Performs, now_of, texts_in };
 ghost { from Rattle.xml.specs use Means };
+ghost { from std.Option use some };
 
 use super::declaration::takes_any_text;
 use super::document::Document;
@@ -275,7 +276,7 @@ impl<'a> Document<'a> {
         }
         let view = self.view()?;
         let home = view.entries.get(entry).ok_or(Error::NotThere)?.group;
-        let id = id_in(&self.pieces()?, Within::Group(home), &ID)?.ok_or(DAMAGED)?;
+        let id = id_in(&self.pieces()?, Within::Group(home), &ID, Error::Unsupported(Feature::GroupId(home)))?.ok_or(DAMAGED)?;
         self.with_leaf(Within::Entry(entry), &ORIGIN, &to_base64(&id))
     }
 
@@ -288,7 +289,7 @@ impl<'a> Document<'a> {
         if !is_bin_wanted(&pieces)? {
             return Err(Error::Unsupported(Feature::NoBin));
         }
-        let Some(id) = id_in(&pieces, Within::Meta, &BIN)? else { return Ok(None) };
+        let Some(id) = id_in(&pieces, Within::Meta, &BIN, Error::Unsupported(Feature::Setting("RecycleBinUUID")))? else { return Ok(None) };
         if same(&id, &NO_ID) {
             return Ok(None);
         }
@@ -297,7 +298,7 @@ impl<'a> Document<'a> {
             return Err(DAMAGED);
         }
         let Some(bin) = group else { return Ok(None) };
-        let own_id = id_in(&pieces, Within::Group(bin), &ID)?.ok_or(DAMAGED)?;
+        let own_id = id_in(&pieces, Within::Group(bin), &ID, DAMAGED)?.ok_or(DAMAGED)?;
         if same(&own_id, &id) { Ok(Some(bin)) } else { Err(DAMAGED) }
     }
 
@@ -443,19 +444,41 @@ fn versions<'a>(elements: &[Element<'a>], entry: usize) -> Result<Vec<Element<'a
     Ok(children(elements, index_of(elements, &history).ok_or(DAMAGED)?, &ENTRY))
 }
 
-/// The bytes that an element holds in Base64. `None` if it is not there or empty.
-fn id_in(pieces: &[Piece<'_>], within: Within, name: &[u8]) -> Result<Option<Vec<u8>>, Error>
+/// The bytes of an id. `None` if they are not 16 bytes in Base64, with nothing else but white space, as KeePass allows it.
+/// KeePassXC takes more than that, and nobody writes it.
+fn id_of(text: &[u8]) -> Option<Vec<u8>>
+    ensures { (id : _) → result ≡ Some id → IsId text.now id }
+{
+    let id = from_base64(&spaceless(&meaning(text)?))?;
+    if id.len() == NO_ID.len() { Some(id) } else { None }
+}
+
+fn spaceless(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ spaceless text.now }
+{
+    let mut kept = Vec::new();
+    for &byte in text {
+        if !matches!(byte, b' ' | b'\t' | b'\n' | b'\r') {
+            kept.push(byte);
+        }
+    }
+    kept
+}
+
+/// The id that the only element of this name holds. `None` if it is not there or empty, and `unclear` if it can't be read.
+fn id_in(pieces: &[Piece<'_>], within: Within, name: &[u8], unclear: Error) -> Result<Option<Vec<u8>>, Error>
     ensures some {
         (id : _) → result ≡ Ok (Some id)
-            → (text : _) × (texts_in within name.now pieces.now ≡ [ text ]) × Means text (to_base64 id)
+            → (text : _) × (texts_in within name.now pieces.now ≡ [ some text ]) × IsId text id
     }
-    ensures none { result ≡ Ok None → (texts_in within name.now pieces.now ≡ []) ⊎ (texts_in within name.now pieces.now ≡ [ [] ]) }
+    ensures none { result ≡ Ok None → (texts_in within name.now pieces.now ≡ []) ⊎ (texts_in within name.now pieces.now ≡ [ some [] ]) }
 {
     let Some(text) = text_in_place(pieces, within, name)? else { return Ok(None) };
+    let text = text.ok_or(unclear)?;
     if text.is_empty() {
         return Ok(None);
     }
-    Ok(Some(from_base64(&meaning(text).ok_or(DAMAGED)?).ok_or(DAMAGED)?))
+    Ok(Some(id_of(text).ok_or(unclear)?))
 }
 
 fn is_bin_wanted(pieces: &[Piece<'_>]) -> Result<bool, Error>
@@ -463,7 +486,7 @@ fn is_bin_wanted(pieces: &[Piece<'_>]) -> Result<bool, Error>
 {
     let unclear = Error::Unsupported(Feature::Setting("RecycleBinEnabled"));
     let Some(text) = text_in_place(pieces, Within::Meta, &BIN_ENABLED).map_err(|_| unclear)? else { return Ok(true) };
-    truth(&meaning(text).ok_or(unclear)?, "RecycleBinEnabled")
+    truth(&meaning(text.ok_or(unclear)?).ok_or(unclear)?, "RecycleBinEnabled")
 }
 
 /// The first group with this id.
@@ -471,7 +494,7 @@ fn group_with(pieces: &[Piece<'_>], id: &[u8]) -> Result<Option<usize>, Error> {
     let wanted = to_base64(id);
     for it in &placed(Standing::new(), pieces, &ID).ok_or(DAMAGED)? {
         if let Within::Group(group) = it.within {
-            if same(&meaning(it.text).ok_or(DAMAGED)?, &wanted) {
+            if same(&to_base64(&group_id(it, group)?), &wanted) {
                 return Ok(Some(group));
             }
         }
@@ -504,7 +527,15 @@ fn is_other(it: &Placed<'_>, wanted: &[u8], group: Option<usize>) -> Result<bool
             return Ok(true);
         }
     }
-    Ok(!same(&meaning(it.text).ok_or(DAMAGED)?, wanted))
+    Ok(!same(&to_base64(&group_id(it, index)?), wanted))
+}
+
+/// An id that can't be read may be the one that is looked for.
+fn group_id(it: &Placed<'_>, group: usize) -> Result<Vec<u8>, Error>
+    ensures { (id : _) → result ≡ Ok id → (text : _) × (now_of it.now.text ≡ some text) × IsId text id }
+{
+    let unclear = Error::Unsupported(Feature::GroupId(group));
+    id_of(it.text.ok_or(unclear)?).ok_or(unclear)
 }
 
 /// A field with this name and its value. An error if two fields have this name.
