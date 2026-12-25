@@ -9,7 +9,7 @@ from Rattle.kdbx.types use
     places-META as META, places-MODIFIED as MODIFIED, places-MOVED as MOVED, places-NAME as NAME, places-ROOT as ROOT,
     places-TIMES as TIMES, places-VALUE as VALUE
 from Rattle.xml.specs use open_after, written, written_all
-from Rattle.xml.types use pieces-Piece as Piece, pieces-Tag as Tag
+from Rattle.xml.types use pieces-Piece as Piece
 from native.List use drop, get_elem?, length, take
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌

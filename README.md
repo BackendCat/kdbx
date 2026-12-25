@@ -42,7 +42,7 @@ ENTRY is a title or path as `list` prints it. `--help` has the rest, such as key
 
 Passwords come from the input, never from arguments: first that of the file, then a new one. [kdbx.sh](programs/kdbx_cli/kdbx.sh) hides what is typed.
 
-**A save** happens beside the file: write the new one, wait for the disk, read it back, open it and compare. Only then it gets the name, and the old file stays as `FILE.bak`. So at every moment the name stands for a whole file, the old or the new one. It is refused while KeePassXC's lock file is there, or if somebody changed the file meanwhile. Mode and owner stay, extended attributes don't. A program that is killed can leave a `.FILE.new-...` or `.FILE.bak-...` behind, which are encrypted. An old password stays in the entry's history and in `FILE.bak`.
+**A save** happens beside the file: write the new one, wait for the disk, read it back, open it and compare. Only then it gets the name, and the old file stays as `FILE.bak`. So the name always stands for a whole file. It is refused while KeePassXC's lock file is there, or if somebody changed the file meanwhile. Mode and owner stay, extended attributes don't. A program that is killed can leave a `.FILE.new-...` or `.FILE.bak-...` behind, which are encrypted. An old password stays in the entry's history and in `FILE.bak`.
 
 Control characters are printed as `\u{...}`, so a title can't change what the terminal shows.
 
@@ -144,17 +144,14 @@ AnTT checks these theorems, without axioms or gaps. [container/specs](container/
 
 ## What is not proved
 
-- That an error is the right one, that every good file is read, or that every edit succeeds. This is tested.
+- That an error is the right one, that every good file is read, or that random bytes are random.
 - That a saved file can be read in only one way. The proof says that it has the right content, not that no other fits. So the program opens it again and compares.
-- That the random bytes are random.
-- That the definitions are those of the standards and of KeePass. They are for you to read. Tests compare whole files, before and after edits, with [pykeepass](https://github.com/libkeepass/pykeepass) and KeePassXC.
+- That the definitions are those of the standards and of KeePass. Tests compare whole files, before and after edits, with [pykeepass](https://github.com/libkeepass/pykeepass) and KeePassXC.
 - That the document is valid XML. It is taken apart, not validated.
 - What the terminal program does, with its saves. Tests kill it before each system call, let each call fail, and fill the disk.
 - That unpacking and packing have no other effects, since Rattle's own code doesn't state them. See [Allows](container/specs/Allows.antt).
 - Time, and which memory is read. Argon2 reads it by the password. Nothing is wiped afterwards.
 
-[CONTRIBUTING](CONTRIBUTING.md) says how to run the tests.
-
 ## License
 
-MIT, see [LICENSE](LICENSE). Ported code names its source at the top of its file. Notices are in [sealing](sealing/licenses), [hashing](hashing/licenses) and [container](container/licenses), and [sealing/third_party](sealing/third_party) has a definition of AES from [rattle-tls](https://github.com/mikekelly/rattle-tls).
+MIT, see [LICENSE](LICENSE). Ported code names its source at the top of its file, and the notices are in `licenses` folders beside it. The definition of AES is from [rattle-tls](https://github.com/mikekelly/rattle-tls).

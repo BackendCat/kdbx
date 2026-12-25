@@ -1,7 +1,7 @@
 -- What a document with open values is, and what of a content is in the file that is written from it. A reader has to trust
 -- this file too.
 
-from Prim.Native.Nat use suc, zero, ℕ
+from Prim.Native.Nat use suc, ℕ
 from Rattle.container.specs use Holds, IsRenewed
 from Rattle.container.types use
     fields-Field as Field, fresh-Fresh as Fresh, header-Header as Header, keys-Secret as Secret, settings-Limits as Limits

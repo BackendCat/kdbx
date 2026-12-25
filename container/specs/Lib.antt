@@ -1,6 +1,6 @@
 -- What a KDBX 4 file is, from the outside in, after keepass.info/help/kb/kdbx.html. A reader has to trust this file.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.aes.specs.Chaining use cbc, padding
 from Rattle.aes.specs.Repeated use repeated
 from Rattle.argon2.specs use argon2

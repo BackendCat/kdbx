@@ -1,7 +1,7 @@
 -- Changes to a document.
 from RattleGenerated.Prelude use ThisTarget
 mod Edits ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.kdbx.crate.proofs.Changes use changed_place
@@ -21,11 +21,11 @@ from Rattle.kdbx.types use document-Document as Document, places-ENTRY as ENTRY,
 from Rattle.xml.specs use open_after, written, written_all
 from Rattle.xml.types use pieces-Piece as Piece
 from Rattle.core.crate.declarations use slice-RefSlice-Value
-from RattleGenerated.Prelude use Ok, Some
+from RattleGenerated.Prelude use Some
 from native.List use
     drop, drop-drop, drop-take, get_elem?, get_or, length, length-map, map-take, set, take, take-append-drop
-from std.Bool use false, true
-from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Bool use true
+from std.List use List, [], append_assoc, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌

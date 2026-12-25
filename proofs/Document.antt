@@ -1,21 +1,19 @@
 -- A document with open values, and the file that is written from it.
 from RattleGenerated.Prelude use ThisTarget
 mod Document ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ℕ, ◌<◌
+from Prim.Native.Nat use ◌<◌
 from Rattle.container.specs use Holds
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.kdbx.crate.needs use
     document-are_alike-returns-goal, document-impl-Document-a-seal-returns-goal, document-impl-Document-a-view-returns-goal
-from Rattle.kdbx.specs use AreOpened, Each, IsBinary, IsContent, Reads, binary_values, flat
+from Rattle.kdbx.specs use AreOpened, Each, IsBinary, IsContent, Reads, binary_values
 from Rattle.kdbx.specs.Document use IsDocument, IsRestreamed, IsViewOf, rekeyed
-from Rattle.xml.specs use written_all
-from RattleGenerated.Prelude use Ok, Some
-from native.List use get_elem?, length
-from std.Bool use false, true
-from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
-from std.Logic use inl, inr, ◌≢◌
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from RattleGenerated.Prelude use Some
+from native.List use length
+from std.List use [], map
+from std.Logic use ◌≢◌
+from std.Path use subst, sym, ◌∙◌, ◌≡◌
 
 pub document-are_alike-returns {𝓁} : document-are_alike-returns-goal {𝓁}
 document-are_alike-returns known _ =
