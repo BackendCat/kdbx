@@ -1,5 +1,6 @@
 //! An XML 1.0 document as the list of its pieces, with nothing left out: written one after another, they are the text.
 //!
+//! This takes a document apart and keeps it. It is no validator: `specs/Lib.antt` says what it lets pass that XML forbids.
 //! There is no document type, so the only entities are the five of XML itself and numbered characters.
 
 #![targets("x86_64-linux")]

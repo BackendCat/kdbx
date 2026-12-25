@@ -2,7 +2,7 @@
 --
 -- A text is a list of bytes, and characters above 127 are only parts of names, texts and values here. What is less strict
 -- than XML 1.0: a name is any run of bytes without spaces and without < > / = " ' & ? !, a text may hold `]]>`, an `&` may
--- stand alone, and an element may have two attributes of one name.
+-- stand alone, control characters may be written as they are, and an element may have two attributes of one name.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Text.Utf8 use IsScalar, encode

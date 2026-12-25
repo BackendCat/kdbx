@@ -1,4 +1,6 @@
 //! Fields one after another: an id, a length and a value. The file's header and the content's have this form.
+//!
+//! Lengths are read as numbers without a sign, here and in the blocks. The format has signed ones, so its lengths end at 2 GiB.
 
 use super::errors::{Error, Place};
 

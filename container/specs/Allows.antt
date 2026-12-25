@@ -8,6 +8,10 @@ from std.List use List, [], ◌∷◌
 abbrev pub allowances {𝓁} : List (String × Allowance {𝓁})
 allowances = [
   ("", no_more),
+  ("errors::impl-crate-fmt-Debug-for-Error", allocations),
+  ("errors::impl-crate-fmt-Debug-for-Feature", allocations),
+  ("errors::impl-crate-fmt-Debug-for-Place", allocations),
+  ("errors::impl-crate-fmt-Debug-for-Excess", allocations),
   ("fields::read_fields", allocations),
   ("dictionary::read_dictionary", allocations),
   ("header::read_header", allocations),

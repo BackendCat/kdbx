@@ -1,6 +1,6 @@
 //! Why a file gives no content.
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     /// The file doesn't start as a KeePass file does.
     NotKeePass,
@@ -16,7 +16,7 @@ pub enum Error {
     TooCostly(Excess),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Feature {
     Twofish,
     Cipher,
@@ -36,7 +36,7 @@ pub enum Feature {
     Entity,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
     Header,
     /// The first block that is not what was written, counted from 0.
@@ -52,8 +52,8 @@ pub enum Place {
     Protected,
 }
 
-/// Which of the `Limits` the file goes over. Nothing of that work was done.
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// Which of the `Limits` the file goes over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Excess {
     Memory,
     Mixing,

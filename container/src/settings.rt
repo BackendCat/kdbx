@@ -153,7 +153,7 @@ fn argon2<'a>(items: &[Item<'a>], id: &[u8], limits: &Limits) -> Result<Derivati
     Ok(Derivation::Argon2 { kind, salt, memory, cost: cost(memory, passes, lanes, limits)? })
 }
 
-/// Argon2 takes its memory in KiB.
+/// Argon2 takes its memory in KiB. The ranges are those of RFC 9106, and KeePass's own are narrower.
 fn cost(memory: u64, passes: u64, lanes: u32, limits: &Limits) -> Result<Cost, Error>
     ensures {
         (it : _) → result ≡ Ok it
