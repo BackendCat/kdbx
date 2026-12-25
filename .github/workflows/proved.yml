@@ -56,8 +56,25 @@ jobs:
           git clone https://github.com/sseemayer/keepass-rs.git .scratch/keepass
           git -C .scratch/keepass checkout 4abbda8b4c2610695b421f5101098000c1fd349f
 
-      - name: KeePassXC, for the tests
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends keepassxc
+      # The count of the history's size is that of 2.8, and Ubuntu has 2.7. The packages are what an AppImage leaves to the system.
+      - name: KeePassXC 2.8, for the tests
+        env:
+          FILE: KeePassXC-2.8.0-1-x86_64.AppImage
+          SHA256: 3ab1bfbb422272334b48057e6bfc984c839375d9a1cd9350c4ea62ca0b55ca5f
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            libegl1 libfontconfig1 libfreetype6 libglx0 libharfbuzz0b libopengl0 libusb-1.0-0 libx11-6
+          mkdir -p "$RUNNER_TEMP/keepassxc/bin"
+          cd "$RUNNER_TEMP/keepassxc"
+          curl -sSfLO "https://github.com/keepassxreboot/keepassxc/releases/download/2.8.0/$FILE"
+          echo "$SHA256  $FILE" | sha256sum -c
+          chmod +x "$FILE"
+          "./$FILE" --appimage-extract > /dev/null
+          printf '#!/bin/sh\nexec "%s/squashfs-root/usr/bin/keepassxc-cli" "$@"\n' "$PWD" > bin/keepassxc-cli
+          chmod +x bin/keepassxc-cli
+          bin/keepassxc-cli --version
+          echo "$PWD/bin" >> "$GITHUB_PATH"
 
       - name: Processes may trace their children, for the tests of saves
         run: sudo sysctl -w kernel.yama.ptrace_scope=1

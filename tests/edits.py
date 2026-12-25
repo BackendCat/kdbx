@@ -7,7 +7,7 @@ Usage: edits.py
 import random
 import shutil
 
-from checking import BUILT, WORK, check, dump, exported, opened, report, run, skip
+from checking import BUILT, WORK, check, dump, exported, opened, report, run, saved_by_keepassxc, skip
 from model import Model, difference, text_of
 from sealing import ARGON2D, CHACHA20, Stream, argon2_items, content, seal
 from trees import moment, complete, document, everything, identity, string, times
@@ -246,8 +246,13 @@ def groups_first():
 
 
 def limits_of_keepassxc():
-    """KeePassXC edits the same file, and has to keep the same earlier versions."""
+    """KeePassXC 2.8 edits the same file, and has to keep the same earlier versions. 2.7 counts custom data in another
+    way."""
     if not shutil.which("keepassxc-cli"):
+        return
+    version = run("keepassxc-cli", "--version")[1].split()[-1]
+    if not version.startswith("2.8."):
+        skip("the limits are those of KeePassXC 2.8", f"this is {version}")
         return
     # A joiner of words is no white space, though it looks like some.
     more = ("<Tags>b; a,b,,\tc </Tags>", "<Tags/>", "<Tags>\u00a0t\u3000;\u2028u\u0085,\u00a0,a\u2003b,\u200bv\u2060</Tags>",
@@ -274,7 +279,7 @@ def limits_of_keepassxc():
             other = WORK / "by-keepassxc.kdbx"
             other.write_bytes(path.with_name("edited.kdbx").read_bytes())
             check(f"limits of kind {number}: {most} and {size}: KeePassXC edits",
-                  run("keepassxc-cli", "edit", "-t", "new", other, "now", typed=b"pass\n")[0], 0)
+                  saved_by_keepassxc("edit", "-t", "new", other, "now", typed=b"pass\n")[0], 0)
             check(f"limits of kind {number}: {most} and {size}: as KeePassXC", kept(path), kept(other))
 
 

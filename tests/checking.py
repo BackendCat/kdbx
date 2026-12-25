@@ -30,7 +30,10 @@ def check(name, found, expected):
 
 
 def skip(what, reason):
+    """On a build server everything is there, so a skipped group is a failure."""
     skipped.append(what)
+    if "CI" in os.environ:
+        failures.append(what)
     print(f"skipped {what}: {reason}")
 
 
@@ -44,6 +47,15 @@ def run(*arguments, typed=b"", timeout=600):
     done = subprocess.run([str(argument) for argument in arguments], input=typed, capture_output=True, env=ENVIRONMENT,
                           cwd=WORK, timeout=timeout)
     return done.returncode, done.stdout.decode(), done.stderr.decode()
+
+
+def saved_by_keepassxc(*arguments, typed):
+    """KeePassXC 2.7.10 and 2.8.0 fail to write one file in about 500, by chance and before they change it. So it may try again."""
+    for _ in range(5):
+        status, output, error = run("keepassxc-cli", *arguments, typed=typed)
+        if "Cannot process 0 length data" not in error:
+            break
+    return status, output, error
 
 
 def dump(path, password=b"pass", key_file=None):

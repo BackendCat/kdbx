@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 import sealing
-from checking import BUILT, WORK, check, dump, is_read, is_refused, report, run, skip
+from checking import BUILT, WORK, check, dump, is_read, is_refused, report, run, saved_by_keepassxc, skip
 from pykeepass import PyKeePass
 from sealing import AES256, ARGON2D, ARGON2ID, CHACHA20, TWOFISH, aes_items, argon2_items, content, seal
 from trees import document, everything, string
@@ -167,7 +167,7 @@ def by_keepassxc():
     path = WORK / "xc.kdbx"
 
     def cli(*arguments, typed="made up\n"):
-        status, _, error = run("keepassxc-cli", *arguments, typed=typed.encode())
+        status, _, error = saved_by_keepassxc(*arguments, typed=typed.encode())
         if status:
             raise RuntimeError(f"{arguments}: {error}")
 

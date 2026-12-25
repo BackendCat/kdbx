@@ -42,12 +42,12 @@ ENTRY is a title or path as `list` prints it, or `--number N`, which titles endi
 
 Passwords come from the input: first that of the file, then a new one. [kdbx.sh](programs/kdbx_cli/kdbx.sh) hides what is typed.
 
-**A save** writes the new file beside the old one, reads it back from the disk, opens it and compares. Then the two exchange names, and the old file becomes `FILE.20261225-062001.bak`, by UTC. No other file is replaced or removed. An edit that changes nothing writes nothing.
+**A save** writes the new file beside the old one, reads it back from the disk, opens it and compares. Then they exchange names, and the old file becomes `FILE.20261225-062001.bak`, by UTC. No other file is replaced or removed. An edit that changes nothing writes nothing.
 
-- **Close all other editors and pause sync first.** Two saves at the same time can go unseen, even with status 0.
+- **Close all other editors and pause sync first.** Two simultaneous saves can go unseen, even with status 0.
 - Status 2: nothing was saved, or the error says that the file is changed. Status 4: names were changed, then something went wrong. The error says what each holds.
 - **After status 4 or a killed save,** first copy FILE, its `.bak` files and each hidden `.FILE.saving-...`, which can be the change, the old file, another save, or a part. If FILE is missing, give its name to a copy of the one with the latest entries.
-- Old files, with old passwords, stay until you delete them.
+- Old files, with old passwords, stay until deleted.
 - Refused: if KeePassXC's lock file is there, if FILE is read-only or has a second hard link, and where every rename can replace a file (NFS, older FUSE).
 
 ## The library
@@ -70,13 +70,13 @@ fn with_password(file: &[u8], secret: &Secret, index: usize, new: &[u8], now: u6
 ```
 
 - `open` checks the header and each block before it decrypts, then unpacks. `read_content` gives all of the content, byte for byte: fields, and pieces of the document.
-- `read_vault` is a view of it: groups, entries, fields, attachments and earlier versions.
+- `read_vault` views it as groups, entries, fields, attachments and earlier versions.
 - `Document` can be changed: `set_fields`, `add_entry`, `move_entry`, `recycle`, `add_group`, `rename_group`. Each gives a new one.
 - `seal` makes the file, under the header and secret that you give it. Its random parts are new: `Fresh` works once.
 
 ## Install
 
-You need x86-64 Linux and a processor with AVX2.
+You need x86-64 Linux with AVX2.
 
 ```sh
 curl -LO https://github.com/BackendCat/kdbx/releases/download/v0.2.0/kdbx-0.2.0-linux-x86_64.tar.gz
@@ -144,7 +144,7 @@ AnTT checks these theorems, without axioms or gaps. [container/specs](container/
 - **Edits:** each has the steps of [Edits](specs/Edits.antt), in this order, and a step keeps all pieces before and behind its place. The view afterwards is the one before with exactly this edit.
   - A value goes into the field with its key. A name, time or setting goes into the only element for it, or a new one if there is none.
   - After a change of fields, the earlier versions are the end of the old list and one copy of the entry as it was, without its history. The limits can leave none.
-  - The bin is the group whose id the settings have, if they want one, and the entry isn't in it. It is made only if there is none. From version 4.1 on, the entry says where it was.
+  - The bin is the group whose id the settings have, if they want one, and the entry isn't in it. It is made only if there is none. From 4.1 on, the entry says where it was.
 - **Parts:** hashes, ciphers and gzip compute what the `specs` folders define.
 - No input makes the library panic or run forever. Without enough memory, it aborts.
 
@@ -154,7 +154,7 @@ AnTT checks these theorems, without axioms or gaps. [container/specs](container/
 - That a saved file can be read in only one way.
 - That the definitions are those of the standards and of KeePass. Tests compare files with [pykeepass](https://github.com/libkeepass/pykeepass) and KeePassXC.
 - That the document is valid XML. Extended attributes get lost.
-- How many versions a limit in bytes leaves, and where in its group something new comes. Tests compare both with KeePassXC.
+- How many versions a limit in bytes leaves, and where in its group something new comes. Tests compare both with KeePassXC 2.8. 2.7 counts custom data differently, so it may keep other versions.
 - What the terminal program does. Tests kill it before each system call, let each fail, and simulate a full disk.
 - That packing has no other effects. Rattle's own code doesn't state them, see [Allows](container/specs/Allows.antt).
 - Time and access to memory: Argon2 reads it by the password. Nothing is wiped.
