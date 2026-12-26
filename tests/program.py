@@ -167,6 +167,28 @@ def long_entries():
         check(f"versions after an edit with {many} {name}", f"earlier versions: {many + 1 if name == 'versions' else 1}," in shown, True)
 
 
+def version_sizes():
+    """Which earlier versions stay depends on the size of each. The sum of all is allowed here, and one byte less."""
+    usual = len("TitleUserNamePasswordURLNotes")
+    now = title("alpha") + string("Password", "old")
+    size_now = usual + len("alphaold")
+    for name, inside, size in [
+        ("a value", string("Notes", "n" * 100), 100),
+        ("another field", string("More", "value"), 9),
+        ("tags", "<Tags>ab;cde; ab,cde</Tags>", 5),
+        ("custom data", "<CustomData><Item><Key>k</Key><Value>1</Value></Item><Item><Key>k</Key><Value>four</Value></Item></CustomData>", 42 + 5),
+        ("auto-type", "<AutoType><Association><Window>win</Window><KeystrokeSequence>{TAB}</KeystrokeSequence></Association></AutoType>", 8),
+    ]:
+        older = f"<Entry>{title('x')}{inside}</Entry><Entry>{title('yy')}</Entry>"
+        every = size_now + usual + 1 + size + usual + 2
+        for limit, removed in (every, 0), (every - 1, 1), (size_now + usual + 1, 2), (size_now, 2), (size_now - 1, 3):
+            meta = f"<Meta><HistoryMaxItems>-1</HistoryMaxItems><HistoryMaxSize>{limit}</HistoryMaxSize></Meta>"
+            save(one(now + f"<History>{older}</History>").replace("<Meta/>", meta))
+            kept = "removed" if limit < size_now else "kept"
+            shown = program("edit", "--password", FILE, "alpha", typed=b"pass\nnew\n")[1]
+            check(f"versions with {name} in {limit} of {every} bytes", f"removed: {removed}. The version just replaced was {kept}." in shown or shown, True)
+
+
 def finding():
     stream = Stream(b"i" * 64)
     save(entries(title("Почта") + string("Password", stream.protect(b"needle"), PROTECTED) + string("Own needle", "x"),
@@ -498,6 +520,7 @@ printed_paths()
 looking()
 long_paths()
 long_entries()
+version_sizes()
 finding()
 values()
 what_is_hidden()
