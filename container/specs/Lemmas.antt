@@ -7,3 +7,4 @@ pub mod Settings
 pub mod Blocks
 pub mod Payload
 pub mod Digits
+pub mod Suffix

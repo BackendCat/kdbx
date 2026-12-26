@@ -1,0 +1,93 @@
+-- Whitespace is insignificant in the key data. Work from the right so
+-- declarations and quoted attributes can contain any permitted bytes.
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.container.specs use IsEnd, behind_declaration, is_blank, without_blanks, without_spaces
+from Rattle.container.specs.Lemmas.Digits use Clear
+from Rattle.xml.specs use AllIn, AreFormed, IsFormed, is_space, written, written_all
+from Rattle.xml.types use cuts-Class as Class, pieces-Piece as Piece
+from native.Bool use eqb
+from native.List use length, length-eq-zero_iff
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, append_assoc, head-eq_of_cons-eq, tail-eq_of_cons-eq, ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+conflict : (m : ℕ) (xs ys : List ℕ) → Clear m (xs ++ m ∷ ys) → ⊥
+conflict m [] ys p = p.0 refl
+conflict m (_ ∷ xs) ys p = conflict m xs ys p.1
+
+pub cut : (m : ℕ) (x y a b : List ℕ) → Clear m a → Clear m b
+    → x ++ m ∷ a ≡ y ++ m ∷ b → (x ≡ y) × (a ≡ b)
+cut m [] [] a b p q same = (refl, tail-eq_of_cons-eq same)
+cut m [] (_ ∷ y) a b p q same =
+    absurd (conflict m y b (subst (Clear m) (tail-eq_of_cons-eq same) p))
+cut m (_ ∷ x) [] a b p q same =
+    absurd (conflict m x a (subst (Clear m) (sym (tail-eq_of_cons-eq same)) q))
+cut m (_ ∷ x) (_ ∷ y) a b p q same =
+    let (before, after) = cut m x y a b p q (tail-eq_of_cons-eq same) in
+    (λ i. head-eq_of_cons-eq same i ∷ before i, after)
+
+pub spaces-cat : (a b : List ℕ) → without_spaces (a ++ b) ≡ without_spaces a ++ without_spaces b
+spaces-cat [] b = refl
+spaces-cat (x ∷ a) b =
+    let first = cond (is_space x) [] [ x ] in
+    ap (λ it. first ++ it) (spaces-cat a b) ∙ sym (append_assoc first (without_spaces a) (without_spaces b))
+
+abbrev pub compact : List Piece → List ℕ
+compact [] = []
+compact (p ∷ ps) = without_spaces (written p) ++ compact ps
+
+blank : (p : Piece) → is_blank p ≡ true → without_spaces (written p) ≡ []
+blank (Piece.Text text) positive = (length-eq-zero_iff (without_spaces text.now)).0 (grind only positive)
+blank _ positive = absurd (grind only positive)
+
+keep : (p : Piece) (ps : List Piece) (b : Bool) → is_blank p ≡ b → IsFormed p → AreFormed ps
+    → AreFormed (cond b [] [ p ] ++ ps)
+      × (compact (cond b [] [ p ] ++ ps) ≡ without_spaces (written p) ++ compact ps)
+keep p ps true positive _ rest = (rest, ap (λ it. it ++ compact ps) (sym (blank p positive)))
+keep p ps false _ first rest = (formed, refl)
+  where
+    formed : AreFormed (p ∷ ps)
+    formed zero a found = grind only (first, found)
+    formed (suc i) a found = rest i a found
+
+trim : (ps : List Piece) → AreFormed ps
+    → AreFormed (without_blanks ps) × (compact (without_blanks ps) ≡ without_spaces (written_all ps))
+trim [] all = (all, refl)
+trim (p ∷ ps) all =
+    let (formed, tail) = trim ps (λ i. all (suc i)) in
+    let (valid, step) = keep p (without_blanks ps) (is_blank p) refl (all 0 p refl) formed in
+    (valid, step ∙ ap (λ it. without_spaces (written p) ++ it) tail ∙ sym (spaces-cat (written p) (written_all ps)))
+
+abbrev pub Ending : List ℕ → List Piece → Type 0
+Ending file ps = AreFormed ps × ((x : List ℕ) × (without_spaces file ≡ x ++ compact ps))
+
+front : (prefix : List ℕ) (ps : List Piece) → AreFormed ps
+    → Ending (prefix ++ written_all ps) (without_blanks ps)
+front prefix ps all =
+    let (valid, same) = trim ps all in
+    (valid, (without_spaces prefix, spaces-cat prefix (written_all ps) ∙ ap (λ it. without_spaces prefix ++ it) (sym same)))
+
+pub ending : (prefix : List ℕ) (ps : List Piece) → AreFormed ps
+    → Ending (prefix ++ written_all ps) (without_blanks (behind_declaration ps))
+ending prefix (Piece.Instruction x ∷ ps) all =
+    subst (λ file. Ending file (without_blanks ps)) (append_assoc prefix (written (Piece.Instruction x)) (written_all ps))
+      (front (prefix ++ written (Piece.Instruction x)) ps (λ i. all (suc i)))
+ending prefix ps all = front prefix ps all
+
+clear-name : (name gap : List ℕ) → AllIn Class.Name name → AllIn Class.Space gap
+    → Clear 60 (without_spaces (name ++ gap ++ [ 62 ]))
+clear-name [] [] p q = (grind, tt)
+clear-name [] (g ∷ gap) p q =
+    let positive : is_space g ≡ true = q 0 g refl in
+    subst (λ it. Clear 60 (cond it [] [ g ] ++ without_spaces (gap ++ [ 62 ]))) (sym positive)
+      (clear-name [] gap p (λ i. q (suc i)))
+clear-name (b ∷ name) gap p q =
+    let negative : is_space b ≡ false = grind only (p 0 b refl) in
+    subst (λ it. Clear 60 (cond it [] [ b ] ++ without_spaces (name ++ gap ++ [ 62 ]))) (sym negative)
+      (grind only (p 0 b refl), clear-name name gap (λ i. p (suc i)) q)
+
+pub closing : (p : Piece) → IsEnd p → IsFormed p
+    → (xs : List ℕ) × (without_spaces (written p) ≡ 60 ∷ xs) × Clear 60 xs
+closing (Piece.Close name gap) _ valid =
+    (47 ∷ without_spaces (name.now ++ gap.now ++ [ 62 ]), refl, (grind, clear-name name.now gap.now valid.0.1 valid.1))
+closing _ impossible _ = absurd impossible
