@@ -2,7 +2,7 @@
 //! first line, the new one of the entry in its second, and nothing behind that.
 
 use kdbx::{Document, Entry, EntryField, Error, Fresh, Limits, Secret, open, read_content};
-use std::io::Write;
+use std::io::{BufRead, Write};
 use std::process::ExitCode;
 
 /// The file with another password in the only entry of this title, and the old one in an earlier version, if the file keeps any.
@@ -32,13 +32,26 @@ fn write_new(path: &str, bytes: &[u8]) -> std::io::Result<()> {
     file.sync_all()
 }
 
+// A stopped writer may have sent only the beginning of the new password.
+fn password_line(input: &mut impl BufRead) -> Option<String> {
+    let mut line = String::new();
+    input.read_line(&mut line).ok()?;
+    if line.pop() != Some('\n') {
+        return None;
+    }
+    if line.ends_with('\r') {
+        line.pop();
+    }
+    Some(line)
+}
+
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let mut lines = std::io::stdin().lines().map_while(Result::ok);
-    let ([path, title, new_path], Some(password), Some(new), None, Ok(fresh)) =
-        (arguments.as_slice(), lines.next(), lines.next(), lines.next(), Fresh::draw())
+    let mut input = std::io::stdin().lock();
+    let ([path, title, new_path], Some(password), Some(new), Ok([]), Ok(fresh)) =
+        (arguments.as_slice(), password_line(&mut input), password_line(&mut input), input.fill_buf(), Fresh::draw())
     else {
-        eprintln!("usage: new_password FILE TITLE NEW_FILE, with both passwords as the input and nothing more");
+        eprintln!("usage: new_password FILE TITLE NEW_FILE, with each password followed by a newline and nothing more");
         return ExitCode::from(2);
     };
     let Ok(file) = std::fs::read(path) else {

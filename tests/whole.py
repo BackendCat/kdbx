@@ -242,8 +242,16 @@ def example():
     written = new_path.read_bytes()
     check("the example, a name that is taken", (run(BUILT / "new_password", path, "Bank", new_path, typed=b"pass\nnewer\n")[0], new_path.read_bytes() == written), (1, True))
     new_path.unlink()
-    for name, title, typed, status in [("no such title", "Nobody", b"pass\nnew\n", 1), ("a second line of a password", "Bank", b"pass\nlogin: me\nnew\n", 2)]:
-        check(f"the example, {name}", (run(BUILT / "new_password", path, title, new_path, typed=typed)[0], new_path.exists()), (status, False))
+    for name, title, typed, status in [
+        ("no such title", "Nobody", b"pass\nnew\n", 1),
+        ("a second line of a password", "Bank", b"pass\nlogin: me\nnew\n", 2),
+        ("a cut last line", "Bank", b"pass\npart", 2),
+        ("invalid bytes after the last line", "Bank", b"pass\nnew\n\xff", 2),
+    ]:
+        output = new_path.with_name(name)
+        check(f"the example, {name}", (run(BUILT / "new_password", path, title, output, typed=typed)[0], output.exists()), (status, False))
+    check("the example, Windows newlines", run(BUILT / "new_password", path, "Bank", new_path, typed=b"pass\r\nnew one\r\n"), (0, "", ""))
+    check("the example, no carriage return", passwords(new_path)[place][1], "new one")
 
 
 every_kind()
