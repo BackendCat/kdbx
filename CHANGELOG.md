@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.5.0
+
+- Moving one entry to the recycle bin in a 2 MiB file took 2,433 MiB of peak memory
+  in 0.4.0 and 180 MiB in 0.5.0.
+  The file held 20,000 entries with three earlier versions each. We took the highest
+  peak of three runs per version, including the check before replacing the file.
+  See the [measurements](docs/guarantees.md#how-much-memory) for the key cost and other files.
+  Editing one entry with thousands of fields or versions can take longer.
+  Gzip can produce a larger file. Each save still leaves a full backup.
+- Library callers now get a `Tape` in `Content.pieces`. Walk it with `cursor()` and
+  `split_first()`. Each `get` scans from the start. Use `to_vec()` for the old vector.
+  `xml::read` and the existing edit methods remain available. `Document::viewed` lets
+  you select and change an entry using the same checked view.
+- In AnTT, `seal_container` gives `Writes`. Apply `written-holds` to get `Holds`.
+  `Leaf`, `Event` and `Value` now take a type argument.
+- Read KDBX 4 files from gokeepasslib with exactly 36 zero bytes after the empty block
+  and ChaCha20 padding after gzip. A save omits both. Without gzip, all decrypted
+  ChaCha20 bytes count as data. Keep a copy before resaving a file with other
+  trailing bytes in KeePassXC.
+
 ## 0.4.0
 
 - On a save, `edit` and `remove` warn on standard error about a future date in the entry's history

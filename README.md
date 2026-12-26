@@ -19,14 +19,14 @@ Start in an empty folder on x86-64 Linux with AVX2. The archive includes `exampl
 <!-- script -->
 ```sh
 (
-if test -e kdbx-0.4.0-linux-x86_64; then
-  echo "kdbx-0.4.0-linux-x86_64 already exists. Start in an empty folder." >&2
+if test -e kdbx-0.5.0-linux-x86_64; then
+  echo "kdbx-0.5.0-linux-x86_64 already exists. Start in an empty folder." >&2
   exit 1
 fi
-curl -fLO --fail-early "https://github.com/BackendCat/kdbx/releases/download/v0.4.0/kdbx-0.4.0-linux-x86_64.tar.gz{,.sha256}" &&
-sha256sum --quiet -c kdbx-0.4.0-linux-x86_64.tar.gz.sha256 &&
-tar -xf kdbx-0.4.0-linux-x86_64.tar.gz &&
-cd kdbx-0.4.0-linux-x86_64 &&
+curl -fLO --fail-early "https://github.com/BackendCat/kdbx/releases/download/v0.5.0/kdbx-0.5.0-linux-x86_64.tar.gz{,.sha256}" &&
+sha256sum --quiet -c kdbx-0.5.0-linux-x86_64.tar.gz.sha256 &&
+tar -xf kdbx-0.5.0-linux-x86_64.tar.gz &&
+cd kdbx-0.5.0-linux-x86_64 &&
 printf 'demo-only\n' | ./kdbx_cli list example.kdbx &&
 printf 'demo-only\n' | ./kdbx_cli show example.kdbx Work/Mail
 )
@@ -42,6 +42,8 @@ Work/Mail
   attachment: scan.png, 1000 bytes
 earlier versions: 1, which `--history` prints
 ```
+
+After the example, run `cd kdbx-0.5.0-linux-x86_64` to use `./kdbx.sh` from that folder.
 
 | Call | |
 |---|---|
@@ -70,14 +72,14 @@ file_password=$(pass show NAME | head -n 1) &&
 
 1. **Another editor or a sync at the same time.** Close and pause them first. Two simultaneous saves can go unseen, even with status 0.
 2. **A `.bak` deleted too early.** `edit` says how many earlier versions the limits of the file removed, and if the one just replaced is among them. Then only the `.bak` has the old password. With an attachment above the limit in bytes, usually 6 MiB, that is so at every edit of the entry.
-3. **A merge of copies from two computers.** Even with correct clocks, KeePassXC can silently lose a password. Keep both originals outside sync. Merge into a new file. [Compare every changed entry and its history in all three files](docs/guarantees.md#two-computers).
+3. **A merge of copies from two computers.** Even with correct clocks, KeePassXC can silently lose a password. Keep both originals outside sync. In KeePassXC use **Save As** before merging so autosave leaves both originals alone. [Compare every changed entry and its history in all three files](docs/guarantees.md#two-computers).
 
 If an entry is ahead of the clock, wait as directed before changing it elsewhere. A **date in history** is different. Another copy with that version current can bring the old password back. If it wins, [recover on a separate copy](docs/guarantees.md#two-computers) with KeePassXC. Check it, then replace all working copies without merging again.
 
 **A save** writes the new file beside the old one, reads it back from the disk, opens it and compares. Then they exchange names, and the old file becomes `FILE.20261225-062001.bak`, by UTC. Where a file system can't exchange names, FILE is missing for a moment. No other file is replaced or removed. Owner, group, mode and access list stay, other attributes get lost. An edit that changes nothing writes nothing.
 
 - Status 2 means that FILE was not saved. **Status 4 means that names changed, and then the save or its report failed.** After it or a killed save, first copy FILE, its `.bak` files and each hidden `.FILE.saving-...`, and look into them before you try again: a second `add` makes a second entry.
-- Old files stay, and open with the password that FILE had then.
+- Each save leaves a full backup. It opens with the password that FILE had then. Leave room for the entire new file, which can be larger after compression.
 - Refused: beside a lock file of KeePassXC or KeePass, for a read-only FILE or one with a second hard link, and on NFS and older FUSE. If the other program crashed, open and close FILE there once, so that its lock file goes.
 
 ## The library
@@ -118,7 +120,7 @@ fn with_password(file: &[u8], secret: &Secret, title: &[u8], new: &[u8], now: u6
 
 ## Install
 
-The [example](#the-program) checks the download against the supplied checksum. This alone cannot tell who built it. To check [the build](.github/workflows/release.yml) before unpacking, use [gh](https://cli.github.com) 2.68 or later with `gh auth login` and `gh attestation verify kdbx-0.4.0-linux-x86_64.tar.gz --repo BackendCat/kdbx --signer-workflow BackendCat/kdbx/.github/workflows/release.yml --source-ref refs/tags/v0.4.0`.
+The [example](#the-program) checks the download against the supplied checksum. This alone cannot tell who built it. To check [the build](.github/workflows/release.yml) before unpacking, use [gh](https://cli.github.com) 2.68 or later with `gh auth login` and `gh attestation verify kdbx-0.5.0-linux-x86_64.tar.gz --repo BackendCat/kdbx --signer-workflow BackendCat/kdbx/.github/workflows/release.yml --source-ref refs/tags/v0.5.0`.
 
 Or build and prove it:
 
@@ -133,7 +135,7 @@ bazel_dep(name = "kdbx")
 git_override(
     module_name = "kdbx",
     remote = "https://github.com/BackendCat/kdbx.git",
-    tag = "v0.4.0",
+    tag = "v0.5.0",
 )
 
 bazel_dep(name = "passhash")
@@ -161,14 +163,18 @@ Then put `"@kdbx//:kdbx"` in your `deps`.
 | Cipher of protected values | ChaCha20 | Salsa20 |
 | Key from the password | Argon2d, Argon2id, AES | Argon2 of version 0x10, with a secret or with associated data |
 | Key files | XML 1.0 and 2.0 in UTF-8, 32 bytes, 64 hexadecimal characters, the hash of any other file | XML key files in UTF-16, or with comments, CDATA or entities |
-| Packing | none, gzip | gzip with flags, or of several members |
+| Packing | none, one gzip member, also with the ChaCha20 padding from gokeepasslib | gzip with flags or multiple members |
 | Behind the last block | nothing, or exactly 36 zero bytes | anything else. Keep a copy of this file before saving a change in KeePassXC, which drops the extra bytes |
 | Encoding | UTF-8, and US-ASCII only to read | any other that the document names |
 | Document | the five entities of XML, numbered characters | document types; CDATA, or comments inside a text; entities in attributes and in protected values |
 
+Opening a file cannot tell you whether it is the latest copy. Adding or removing the 36 zeros leaves the checks unchanged.
+
+On a save, kdbx drops the extra 36 zeros and writes ChaCha20 without padding. Without gzip it treats all decrypted bytes as data. It cannot tell padding from trailing XML whitespace.
+
 A file that needs a hardware key gives the error for a wrong password. Attachments and the file's own password can't be changed. Edits are refused if times of the entry or group are text, if its versions have versions, if two fields have the name to change, near names of an XML namespace, and at settings or ids that programs read differently.
 
-`Limits::USUAL` refuses files that want more than 1 GiB for Argon2, 32 GiB for memory times passes, 100 million rounds of AES, or 512 MiB of content. A document of more than 16,777,216 pieces is refused too. **Memory can be more:** 20,000 entries with three earlier versions each took 1.0 GB to read, 2.2 GB to edit and 3.4 GB to remove one, and a small hostile file [2.7, 4.9 and 7.8 GB](docs/guarantees.md#how-much-memory).
+`Limits::USUAL` refuses files that want more than 1 GiB for Argon2, 32 GiB for memory times passes, 100 million rounds of AES, or 512 MiB of content. A document of more than 16,777,216 pieces is refused too. [Memory measurements](docs/guarantees.md#how-much-memory) include a file with 20,000 entries and three earlier versions each. With 67,454,283 decrypted bytes and a small key cost, listing took 115,160 KiB and removing one entry took 184,544 KiB. A large key cost, an attachment or a single large field can need more.
 
 **Choose Argon2 for the key.** With AES, KeePassXC's one second is about 40 seconds here, and a change takes three times that.
 
@@ -176,17 +182,17 @@ A file that needs a hardware key gives the error for a wrong password. Attachmen
 
 AnTT checks these theorems, without axioms or gaps. [container/specs](container/specs/Lib.antt) and [specs](specs/Lib.antt) state them.
 
-- **`open`:** the file is exactly the header, its SHA-256, its HMAC under this password and key file, and blocks with the right HMAC each. The content is what they decrypt and unpack to, within limits. No other header or content fits the file with the same secret and limits.
+- **`open`:** the header has its SHA-256 and its HMAC under this password and key file. Every block through the empty one has its HMAC. After that block the reader accepts either no bytes or exactly 36 zero bytes. The content is what they decrypt and unpack to, within limits. No other header or content fits the file with the same secret and limits.
 - **`read_content`:** the fields and pieces, written one after another, are the content. Tags match.
 - **`read_vault`:** all groups, entries, versions, fields and attachments of the document are there, in order, each value in its own field and entry.
-- **`seal`:** the file is, as `open` defines it, one with this secret and all fields and pieces of the document in their order. Only the protected values are encrypted anew, and open to the same bytes. All header fields but the random ones are the old ones. `open` and `read_content` take the file again, and it is the same document.
+- **`seal`:** the file is, as `open` defines it, one with this secret and all fields and pieces of the document in their order. The writer stops at the empty block and adds padding only for AES. Protected values are encrypted anew and open to the same bytes. All header fields but the random ones are the old ones. `open` and `read_content` take the file again, and it is the same document.
 - **Edits:** each has the steps of [Edits](specs/Edits.antt), in this order, and a step keeps all pieces before and behind its place. The view afterwards is the one before with exactly this edit.
   - An edit or move dates the entry later than its own modification time. A move also advances the time of the last move.
   - A value goes into the field with its key. A name, time or setting goes into the only element for it, or a new one if there is none.
   - After a change of fields, the earlier versions are the end of the old list and one copy of the entry as it was, without its history. The limits can leave none, and `Edit` says so. How many a limit in bytes leaves is only tested.
   - The bin is the group whose id the settings have, if they want one, and the entry isn't in it. It is made only if there is none. From 4.1 on, the entry says where it was.
 - **Parts:** hashes, ciphers and gzip compute what the `specs` folders define.
-- No input makes the library panic or run forever. Without enough memory, it aborts by a signal.
+- No input makes the library panic. The termination proof excludes `Fresh::draw` and `new_id`, which ask the system for random bytes. Without enough memory, it aborts by a signal.
 
 ## What is not proved
 

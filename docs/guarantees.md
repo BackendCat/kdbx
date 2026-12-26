@@ -1,6 +1,6 @@
 # What kdbx promises
 
-The rows are about version 0.4.0. *Proof*: AnTT checked the contract of the function that is named, for every input. Most contracts say what holds
+The rows are about version 0.5.0. *Proof*: AnTT checked the contract of the function that is named, for every input. Most contracts say what holds
 **if** something comes out. That `open` and `read_content` refuse no file that fits the definitions in `specs` is proved too, given enough memory. That
 `Document::from_content`, `view` and `read_vault` then take it is only tested, also for what `seal` wrote. Of the terminal program two small
 decisions are proved, and the rest of what it does with files, screen and input rests on tests. **Nothing**: we mean it, and no check of ours holds it.
@@ -12,7 +12,8 @@ Tests are in `tests/`, named as `file: function`.
 
 | Promise | Held by | Where |
 |---|---|---|
-| A file that was changed or cut anywhere is refused, and nothing of it is shown | proof (against the file's codes), tests | `open_container`; `compare.py: damaged_files` |
+| The reader checks the header and every block through the empty block against their codes. After that block it accepts nothing or exactly 36 zero bytes. Adding or removing all 36 is undetectable | proof, tests | [Blocks](../container/specs/Lib.antt), `open_container`, `compare.py: damaged_files`, `wrong_files` |
+| For ChaCha20 with gzip the reader also accepts a member padded to 16 bytes. Each padding byte gives the count, from 1 to 16. Without gzip the reader strips nothing from ChaCha20. The writer pads only AES and stops at the empty block | proof, tests | [no-whole](../container/specs/Lemmas/Payload.antt), [Writes](../container/specs/Lib.antt), `compare.py: go_files` |
 | `list` shows every entry of the file, also those in the recycle bin, each with its own fields, or the file is refused | proof for the library, tests for what is printed | `read_vault`; `compare.py: own_files`, `program.py: printed_paths` |
 | Files by KeePassXC 2.8 with Argon2 or AES, AES-256 or ChaCha20 are read | tests; **nothing** for KeePass 2, KeePassDX and Strongbox | `compare.py: by_keepassxc`, `by_keepass_rs` |
 | Every key file that KeePassXC makes is taken | tests | `compare.py: key_files`, `by_keepassxc` |
@@ -30,7 +31,7 @@ Tests are in `tests/`, named as `file: function`.
 
 | Promise | Held by | Where |
 |---|---|---|
-| A change alters what was asked for, the times of the entry and its history, and no other piece of the document, known to kdbx or not | proof | `Document::set_fields`, `add_entry`, `recycle` (`HasNewFields`, `IsNewEntry`, `IsRecycled`) |
+| A change alters what was asked for, the times of the entry and its history, and keeps the bytes outside the changes, including unknown XML. Protected values are encrypted anew and keep their value | proof and tests | `Document::set_fields`, `add_entry`, `recycle` (`HasNewFields`, `IsNewEntry`, `IsRecycled`), `Tape::cut`, `steps::put`, `steps::turn`, `IsRestreamed`, `whole.py: unchanged_bytes` |
 | Attachments, ciphers, packing and the cost of the key stay as they are | proof, tests | `Document::seal` (`IsSavedAs`, `IsRenewed`); `whole.py: changed` |
 | An edit takes the later of the clock and one second after the current modification time. A move also takes at least one second after the last move. History has no part in either time. So the time of its last change rises from call to call, if each takes the very document that the one before gave: the theorem covers no save and no edit of another entry between them. The time of the last access can go back. Group renames and a new bin setting each use only their own old time | proof; tests for missing times, and that a change after the last possible current time is refused | `Later`, `MoveTime`, `IsNext`, [edits-go-up](../specs/Lemmas/Revisions.antt), `HasNewName`, `RecycledAt`; `edits.py: clocks` |
 | If the new time of the entry is up to two seconds ahead of the clock, `edit` and `remove` wait for it before they write the file. If it is further ahead, they save and say until when | tests | `revisions.py: ahead` |
@@ -48,7 +49,7 @@ Tests are in `tests/`, named as `file: function`.
 
 | Promise | Held by | Where |
 |---|---|---|
-| Before FILE gets its new content, that was read back from the disk, opened, and found to be the document that was meant | proof for the comparison, tests for the order | `is_same_as`; `saving.py: every_call`, `another_save_at_any_moment` |
+| Before FILE gets its new content, that was read back from the disk, opened, and found to be the document that was meant | proof for the comparison, tests for the order | `Document::read_back` (`IsOpenedAs`, `IsSameAs`), `saving.py: every_call`, `another_save_at_any_moment`, `new_file_after_the_exchange` |
 | Wherever a save is killed, the old file is there, byte for byte, as FILE or beside it | tests | `saving.py: every_call` |
 | The same at a power cut | tests that the calls which wait for the disk come in the right order; no test cuts the power | `saving.py: order_for_the_disk` |
 | If the new file cannot be written in full, FILE keeps its old contents. A later disk error can leave a change in place | tests | `saving.py: full_disk`, `every_call`, `failed_looks` |
@@ -135,20 +136,52 @@ keepassxc-cli attachment-export A.kdbx Bank scan A.scan    # then: cmp A.scan me
 
 ## How much memory
 
-Measured with version 0.3.0, the key apart, which takes up to 1 GiB before that:
+Peak resident memory in **KiB** on Linux x86-64 with the 0.5.0 program.
+Each entry has three earlier versions. Where there is a binary it is one
+50 MiB attachment, either zeros or random bytes. Decrypted bytes count
+the inner header, attachments and XML once. Each command starts over.
+A change includes opening the saved file again and checking it before
+replacing the original.
 
-| File | To look | To add or edit | To remove |
-|---|---|---|---|
-| 20,000 entries with three earlier versions each, 90 MiB of XML | 1.0 GB | 2.2 GB | 3.4 GB |
-| The worst document found with as many pieces as are allowed, 123 MiB of XML. Packed it is a small file | 2.7 GB | 4.9 GB | 7.8 GB |
-| One text of 100 MiB in the document | 0.4 GB | 0.7 GB. 1.7 GB if it is in the entry that is edited, and the version with it is kept | 1.1 GB |
-| One attachment of 100 MiB | 0.4 GB | 0.6 GB | 0.6 GB |
+| Entries | Binary | Decrypted bytes | list | show | find | edit | add | remove |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1000 | none | 3,365,279 | 8,864 | 6,912 | 6,872 | 12,628 | 12,496 | 11,660 |
+| 1000 | zeros | 55,794,293 | 60,260 | 58,368 | 58,300 | 115,016 | 114,584 | 113,444 |
+| 1000 | random | 55,794,293 | 158,676 | 158,764 | 158,676 | 268,940 | 268,580 | 266,956 |
+| 5000 | none | 16,849,279 | 33,172 | 33,240 | 33,172 | 50,332 | 49,236 | 54,216 |
+| 5000 | zeros | 69,278,293 | 84,320 | 84,324 | 84,320 | 146,128 | 146,004 | 144,020 |
+| 5000 | random | 69,278,293 | 172,700 | 172,696 | 172,700 | 298,020 | 297,892 | 295,972 |
+| 20000 | none | 67,454,283 | 115,160 | 115,232 | 115,164 | 185,864 | 185,800 | 184,544 |
+| 20000 | zeros | 119,883,297 | 166,312 | 166,380 | 166,312 | 249,756 | 249,224 | 247,892 |
+| 20000 | random | 119,883,297 | 224,212 | 224,212 | 224,212 | 400,712 | 400,936 | 398,632 |
 
-The worst document was measured with a quarter of the pieces, and removing from the 20,000 entries with half of them. Those figures are multiplied:
-memory grew evenly with the number of pieces.
+These are the highest measurements from successful calls, including
+the limit tests. Run [tests/memory.py](../tests/memory.py) with the
+absolute program path. Use `--compare OLD_PROGRAM` for three paired
+trials and `--limits` separately for the address space tests.
+Use `--check` to flag a peak over four times the
+decrypted size. These measurements use gzip, ChaCha20 and a small
+Argon2d setting of 64 KiB and two passes. **Check the cost of your key
+separately.** The usual limits allow up to 1 GiB for Argon2.
 
-The last two grow with their length, up to 512 MiB for all of the content. A file can be at both limits, so add them. With less memory the program ends
-by a signal and without a message: look at FILE before you try again. For files by others set a limit yourself, such as `ulimit -v 2000000`.
+Six saves went over four times the decrypted size. All six had a
+50 MiB random attachment and 1,000 or 5,000 entries.
+Copying a large entry into history can almost double the XML.
+With one entry and a 3 MiB protected password, listing took
+14,044 KiB. Editing just its title took 42,560 KiB for 4,195,061
+decrypted bytes.
+
+A virtual limit must also cover reserved space. This build reserves
+256 MiB before opening a file. With `ulimit -v 266240` all 54 calls
+failed. Adding four times the decrypted size to 256 MiB let 30 of
+54 calls finish. Another 32 MiB let 48 finish. The six remaining
+saves passed at 3,735,552 KiB. The original bytes survived every
+failure in these trials. A process that runs out can die by signal
+without a message. Check the file and backup before trying again.
+
+A save keeps the original bytes in memory and writes the new file
+beside the old one. Allow room on disk for the whole new file.
+Each successful change leaves the previous file as a full backup.
 
 ## What we rely on
 
