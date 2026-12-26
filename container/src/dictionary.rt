@@ -20,6 +20,7 @@ pub struct Item<'a> {
 
 /// The items of a dictionary of version 1. A higher minor version adds only what an older reader may pass over.
 pub fn read_dictionary(text: &[u8]) -> Result<Vec<Item<'_>>, Error>
+    ensures accepts { (e minor items : _) → result ≡ Err e → length text.now < 2 ^ 32 → specs.HasKinds items → text.now ≡ specs.written_dictionary minor items → ⊥ }
     ensures kinds { (items : _) → result ≡ Ok items → specs.HasKinds items }
     ensures value {
         (items : _) → result ≡ Ok items → (minor : ℕ) × (text.now ≡ specs.written_dictionary minor items)
@@ -45,7 +46,8 @@ pub fn read_dictionary(text: &[u8]) -> Result<Vec<Item<'_>>, Error>
 
 /// The only item with this name. `None` if there is no such item, an error if there is more than one.
 pub fn named<'a>(items: &[Item<'a>], name: &[u8]) -> Result<Option<Item<'a>>, Error>
-    ensures { (found : _) → result ≡ Ok found → specs.Selects name.now items.now (specs.held specs.typed found) }
+    ensures accepts { (e values : _) → result ≡ Err e → specs.Selects name.now items.now values → length values ≤ 1 → ⊥ }
+    ensures value { (found : _) → result ≡ Ok found → specs.Selects name.now items.now (specs.held specs.typed found) }
 {
     let mut found = None;
     for &item in items {

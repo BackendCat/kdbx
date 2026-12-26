@@ -2,12 +2,20 @@ from RattleGenerated.Prelude use ThisTarget
 mod Fields ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
 from Rattle.container.crate.needs use
+    dictionary-named-returns-then-is_some-clause-accepts-goal, settings-needed-returns-in_err-item-clause-accepts-goal,
+    settings-needed-returns-clause-accepts-goal,
+    dictionary-read_dictionary-returns-clause-accepts-goal,
+    dictionary-read_dictionary-returns-in_err-value-clause-accepts-goal,
+    dictionary-read_dictionary-returns-in_err-name-clause-accepts-goal,
+    dictionary-read_dictionary-returns-then-kind-eq0-clause-accepts-goal,
     fields-read_fields-returns-in_err-value-clause-accepts-goal, fields-read_fields-returns-clause-accepts-goal,
     dictionary-named-loop-item-preserved-goal, dictionary-named-returns-goal,
     dictionary-read_dictionary-loop-rest-preserved-goal, fields-read_fields-loop-rest-preserved-goal,
     fields-read_fields-returns-then-id-eq0-goal, fields-sized-returns-goal
 from Rattle.container.specs use HasKinds, IsEnded, NoneIsLast, Selects, end, held, other, sized, this, typed, written_fields, written_items
-from Rattle.container.specs.Lemmas.Prefixes use field-left
+from Rattle.container.specs.Lemmas.Prefixes use field-left, one-sized
+from Rattle.container.specs.Lemmas.Items use choices, item-left
+from Rattle.container.specs.Lemmas.Settings use one-selection
 from Rattle.container.specs.Lemmas.Steps use ended, fields-next, items-next, none_is_last-next, whole, written_fields-append, written_items-append
 from Rattle.container.types use dictionary-Item as Item, fields-Field as Field
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
@@ -126,3 +134,81 @@ fields-read_fields-returns-clause-accepts known _ fields tail ended same =
     let (id, (value, after, bound, step)) = field-left known.loop-rest.fields fields known.loop-rest.rest.now tail
           inv.1 ended (sym inv.0 ∙ same) in
     grind (with_elements, step)
+
+pub dictionary-read_dictionary-returns-then-kind-eq0-clause-accepts {𝓁} : dictionary-read_dictionary-returns-then-kind-eq0-clause-accepts-goal {𝓁}
+dictionary-read_dictionary-returns-then-kind-eq0-clause-accepts known e minor items failed small kinds same =
+    let inv = known.loop-rest.invariant in
+    let start : known.in_ok-major.field-0.1.now ≡ written_items items ++ [ 0 ] = grind (with_elements, same) in
+    let left = item-left known.loop-rest.items items known.loop-rest.rest.now inv.1 kinds
+          (grind only (small, same, lengths)) (sym inv.0 ∙ start) in
+    elim left [
+      | inl last ↦ absurd (grind (with_elements, last, failed))
+      | inr (kind, (name, value, tail, nonzero, fits, bound, step)) ↦
+          absurd (grind (with_elements, step, nonzero))
+    ]
+
+pub dictionary-read_dictionary-returns-in_err-name-clause-accepts {𝓁} : dictionary-read_dictionary-returns-in_err-name-clause-accepts-goal {𝓁}
+dictionary-read_dictionary-returns-in_err-name-clause-accepts known e minor items failed small kinds same =
+    let inv = known.loop-rest.invariant in
+    let start : known.in_ok-major.field-0.1.now ≡ written_items items ++ [ 0 ] = grind (with_elements, same) in
+    let left = item-left known.loop-rest.items items known.loop-rest.rest.now inv.1 kinds
+          (grind only (small, same, lengths)) (sym inv.0 ∙ start) in
+    elim left [
+      | inl last ↦ absurd (grind (with_elements, last, failed))
+      | inr (kind, (name, value, tail, nonzero, fits, bound, step)) ↦
+          let first : known.in-Some.field-0.1.now ≡ sized name ++ (sized value ++ tail) = grind (with_elements, step) in
+          known.sized.ensures.accepts grind name (sized value ++ tail) fits first
+    ]
+
+pub dictionary-read_dictionary-returns-in_err-value-clause-accepts {𝓁} : dictionary-read_dictionary-returns-in_err-value-clause-accepts-goal {𝓁}
+dictionary-read_dictionary-returns-in_err-value-clause-accepts known e minor items failed small kinds same =
+    let inv = known.loop-rest.invariant in
+    let start : known.in_ok-major.field-0.1.now ≡ written_items items ++ [ 0 ] = grind (with_elements, same) in
+    let left = item-left known.loop-rest.items items known.loop-rest.rest.now inv.1 kinds
+          (grind only (small, same, lengths)) (sym inv.0 ∙ start) in
+    elim left [
+      | inl last ↦ absurd (grind (with_elements, last, failed))
+      | inr (kind, (name, value, tail, nonzero, fits, bound, step)) ↦
+          let first : known.in-Some.field-0.1.now ≡ sized name ++ (sized value ++ tail) = grind (with_elements, step) in
+          let (key, rest) = known.in_ok-name.field-0 in
+          let (parts, size) = known.sized.ensures.value known.in_ok-name.field-0 grind in
+          let later = (one-sized key.now name rest.now (sized value ++ tail) size fits (sym parts ∙ first)).1 in
+          known.sized-in-Some.ensures.accepts grind value tail bound later
+    ]
+
+pub dictionary-read_dictionary-returns-clause-accepts {𝓁} : dictionary-read_dictionary-returns-clause-accepts-goal {𝓁}
+dictionary-read_dictionary-returns-clause-accepts known e minor items failed small kinds same =
+    let inv = known.loop-rest.invariant in
+    let start : known.in_ok-major.field-0.1.now ≡ written_items items ++ [ 0 ] = grind (with_elements, same) in
+    let left = item-left known.loop-rest.items items known.loop-rest.rest.now inv.1 kinds
+          (grind only (small, same, lengths)) (sym inv.0 ∙ start) in
+    elim left [
+      | inl last ↦ absurd (grind (with_elements, last, failed))
+      | inr (kind, (name, value, tail, nonzero, fits, bound, step)) ↦
+          absurd (grind (with_elements, step, nonzero))
+    ]
+
+pub dictionary-named-returns-then-is_some-clause-accepts {𝓁} : dictionary-named-returns-then-is_some-clause-accepts-goal {𝓁}
+dictionary-named-returns-then-is_some-clause-accepts known e values _ selected few =
+    let item = known.in-Some.field-0.now in
+    let left = known.borrow-next.new in
+    let name = known.args.name.now in
+    let front : known.loop-item.item-iterator ≡ item ∷ left = grind with_lists in
+    let (tail, later) = choices name left in
+    let rest = subst (λ it. Selects name it (typed item ∷ tail)) (sym front)
+          (this item left tail (grind with_elements) later) in
+    let all = known.loop-item.invariant (typed item ∷ tail) rest in
+    let equal = one-selection name known.args.items.now selected all in
+    grind (lengths, ap length equal)
+
+pub settings-needed-returns-in_err-item-clause-accepts {𝓁} : settings-needed-returns-in_err-item-clause-accepts-goal {𝓁}
+settings-needed-returns-in_err-item-clause-accepts known e value _ selected =
+    let actual = known.named.ensures.value known.in_ok-named.field-0 known.in_ok-named.is in
+    let same = one-selection known.args.name.now known.args.items.now selected actual in
+    grind same
+
+pub settings-needed-returns-clause-accepts {𝓁} : settings-needed-returns-clause-accepts-goal {𝓁}
+settings-needed-returns-clause-accepts known e value failed selected =
+    let actual = known.named.ensures.value known.in_ok-named.field-0 known.in_ok-named.is in
+    let same = one-selection known.args.name.now known.args.items.now selected actual in
+    grind (same, failed)

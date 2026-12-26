@@ -49,7 +49,8 @@ pub fn sized(text: &[u8]) -> Option<(&[u8], &[u8])>
 
 /// The value of the only field with this id. If there is none, or more than one, `place` is damaged.
 pub fn only<'a>(fields: &[Field<'a>], id: u8, place: Place) -> Result<&'a [u8], Error>
-    ensures { (value : _) → result ≡ Ok value → specs.values_of id fields.now ≡ [ value.now ] }
+    ensures accepts { (e value : _) → result ≡ Err e → specs.values_of id fields.now ≡ [ value ] → ⊥ }
+    ensures value { (value : _) → result ≡ Ok value → specs.values_of id fields.now ≡ [ value.now ] }
 {
     let mut found = None;
     for &field in fields {

@@ -1,0 +1,51 @@
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
+from Rattle.container.specs use HasKinds, Selects, end, other, same, sized, this, typed, written_items
+from Rattle.container.specs.Lemmas.Equal use same-is, same-itself
+from Rattle.container.specs.Lemmas.Prefixes use one-sized
+from Rattle.container.types use dictionary-Item as Item
+from native.List use length, lengths
+from std.Bool use Bool, false, true
+from std.List use List, [], append_assoc, head-eq_of_cons-eq, tail-eq_of_cons-eq, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub choices : (name : List ℕ) (items : List Item) → (values : List (ℕ × List ℕ)) × Selects name items values
+choices name [] = ([], end)
+choices name (x ∷ xs) = step (same x.name.now name) refl (choices name xs)
+  where
+    step : (matches : Bool) → same x.name.now name ≡ matches
+        → ((values : List (ℕ × List ℕ)) × Selects name xs values)
+        → (values : List (ℕ × List ℕ)) × Selects name (x ∷ xs) values
+    step true equal (tail, later) =
+        (typed x ∷ tail, this x xs tail (same-is x.name.now name equal) later)
+    step false different (tail, later) =
+        (tail, other x xs tail (grind only (same-itself name, different)) later)
+
+abbrev ItemOrEnd : List ℕ → Type 0
+ItemOrEnd rest = (rest ≡ [ 0 ]) ⊎ ((kind : ℕ) × ((name value tail : List ℕ)
+    × (kind ≢ 0) × (length name < 2 ^ 32) × (length value < 2 ^ 32)
+    × (rest ≡ kind ∷ (sized name ++ (sized value ++ tail)))))
+
+parts : (x : Item) (xs : List Item) (rest : List ℕ)
+    → written_items (x ∷ xs) ++ rest
+      ≡ x.kind ∷ (sized x.name.now ++ (sized x.value.now ++ (written_items xs ++ rest)))
+parts x xs rest = simp append_assoc
+
+pub item-left : (xs ys : List Item) (rest : List ℕ)
+    → HasKinds xs → HasKinds ys → length (written_items ys ++ [ 0 ]) < 2 ^ 32
+    → written_items xs ++ rest ≡ written_items ys ++ [ 0 ] → ItemOrEnd rest
+item-left [] [] rest _ _ _ same = inl same
+item-left [] (y ∷ ys) rest _ q small equal =
+    inr (y.kind, (y.name.now, y.value.now, written_items ys ++ [ 0 ], q.0,
+      grind only (lengths, small), grind only (lengths, small), equal ∙ parts y ys [ 0 ]))
+item-left (x ∷ xs) [] rest p _ _ equal = absurd (p.0 (head-eq_of_cons-eq equal))
+item-left (x ∷ xs) (y ∷ ys) rest p q small equal =
+    let bound : length (written_items (x ∷ xs)) < 2 ^ 32 =
+          grind only (lengths, small, ap length equal, p.0, q.0, tail-eq_of_cons-eq equal) in
+    let same = tail-eq_of_cons-eq (sym (parts x xs rest) ∙ equal ∙ parts y ys [ 0 ]) in
+    let later = (one-sized x.name.now y.name.now (sized x.value.now ++ (written_items xs ++ rest))
+          (sized y.value.now ++ (written_items ys ++ [ 0 ]))
+          (grind only (lengths, bound)) (grind only (lengths, small)) same).1 in
+    let tail = (one-sized x.value.now y.value.now (written_items xs ++ rest) (written_items ys ++ [ 0 ])
+          (grind only (lengths, bound)) (grind only (lengths, small)) later).1 in
+    item-left xs ys rest p.1 q.1 (grind only (lengths, small)) tail

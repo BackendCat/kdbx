@@ -11,3 +11,4 @@ pub mod Suffix
 pub mod XmlKey
 pub mod Composite
 pub mod Reading
+pub mod Items
