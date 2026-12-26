@@ -51,7 +51,9 @@ Each says how many checks it ran, and names what it skipped. Never put a real pa
 
 ## A release
 
-`tools/release.sh VERSION` builds the program with all proofs and packs it with its wrapper and all licences. It publishes nothing.
+A tag `vVERSION`, with the version of `MODULE.bazel`, starts [release.yml](.github/workflows/release.yml). It proves, builds and tests as
+for each push, packs the program with `tools/release.sh`, signs where the archive comes from and leaves a draft. A person publishes that.
+Started by hand on a branch, it signs nothing.
 
 ## Rules
 
