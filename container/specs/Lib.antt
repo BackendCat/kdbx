@@ -327,9 +327,6 @@ abbrev pub IsFilePart : {A : Type 0} (bytes_of : A → List ℕ) → Option A �
 IsFilePart _ none key = key ≡ []
 IsFilePart bytes_of (some file) key = (length key ≡ 32) × AreBytes key × IsKeyOf (bytes_of file) key
 
-abbrev pub UsesXml : Secret → Type 0
-UsesXml secret = (file : _) × (secret.key_file ≡ some file) × (contains (without_zeros file.now) START ≡ true)
-
 abbrev pub IsComposite : Secret → (key : List ℕ) → Type 0
 IsComposite secret key =
     (from_file : List ℕ)

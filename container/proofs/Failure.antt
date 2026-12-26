@@ -2,14 +2,15 @@ from RattleGenerated.Prelude use ThisTarget
 mod Failure ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌-◌, ◌^◌
 from Rattle.container.crate.needs use
-    open_container-returns-in_err-hash-clause-failure-goal,
-    open_container-returns-in_err-head_code-clause-failure-goal,
-    open_container-returns-then-not-eq-clause-failure-goal,
-    open_container-returns-in_err-settings-clause-failure-goal,
-    open_container-returns-then-not-eq-2-clause-failure-goal,
-    open_container-returns-in_err-text-clause-failure-goal,
-    open_container-returns-in_err-packed-clause-failure-goal,
-    open_container-returns-in_err-content-clause-failure-goal
+    open_container-returns-in_err-composite-clause-refuses_only_bad-goal,
+    open_container-returns-in_err-hash-clause-refuses_only_bad-goal,
+    open_container-returns-in_err-head_code-clause-refuses_only_bad-goal,
+    open_container-returns-then-not-eq-clause-refuses_only_bad-goal,
+    open_container-returns-in_err-settings-clause-refuses_only_bad-goal,
+    open_container-returns-then-not-eq-2-clause-refuses_only_bad-goal,
+    open_container-returns-in_err-text-clause-refuses_only_bad-goal,
+    open_container-returns-in_err-packed-clause-refuses_only_bad-goal,
+    open_container-returns-in_err-content-clause-refuses_only_bad-goal
 from Rattle.container.specs use
     IsCiphertext, IsPacked, Sets, cipher_key, code, codes_key, transformed
 from Rattle.container.specs.Lemmas.Alignment use align, payload
@@ -24,16 +25,16 @@ from native.List use length, lengths
 from std.List use ◌++◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-pub open_container-returns-in_err-hash-clause-failure {𝓁} : open_container-returns-in_err-hash-clause-failure-goal {𝓁}
-open_container-returns-in_err-hash-clause-failure known e a content failed (s, (d, y, text, packed, sets, cheap, possible, ends, small, own, (parts, blocks, cipher), compressed, size)) =
+pub open_container-returns-in_err-hash-clause-refuses_only_bad {𝓁} : open_container-returns-in_err-hash-clause-refuses_only_bad-goal {𝓁}
+open_container-returns-in_err-hash-clause-refuses_only_bad known e a content failed (s, (d, y, text, packed, sets, cheap, possible, ends, small, own, (parts, blocks, cipher), compressed, size)) =
     let codes = codes_key s.seed.now (transformed s.derivation d) in
     let (h, head, rest) = known.in_ok-header.field-0 in
     let read = known.read_header-header.ensures.value known.in_ok-header.field-0 known.in_ok-header.is in
     let (header, tail) = align known.args.file.now h a head.now rest.now codes y read ends small parts in
     grind (tail, lengths, digest-length head.now)
 
-pub open_container-returns-in_err-head_code-clause-failure {𝓁} : open_container-returns-in_err-head_code-clause-failure-goal {𝓁}
-open_container-returns-in_err-head_code-clause-failure known e a content failed (s, (d, y, text, packed, sets, cheap, possible, ends, small, own, (parts, blocks, cipher), compressed, size)) =
+pub open_container-returns-in_err-head_code-clause-refuses_only_bad {𝓁} : open_container-returns-in_err-head_code-clause-refuses_only_bad-goal {𝓁}
+open_container-returns-in_err-head_code-clause-refuses_only_bad known e a content failed (s, (d, y, text, packed, sets, cheap, possible, ends, small, own, (parts, blocks, cipher), compressed, size)) =
     let codes = codes_key s.seed.now (transformed s.derivation d) in
     let (h, head, rest) = known.in_ok-header.field-0 in
     let read = known.read_header-header.ensures.value known.in_ok-header.field-0 known.in_ok-header.is in
@@ -44,8 +45,8 @@ open_container-returns-in_err-head_code-clause-failure known e a content failed 
           (grind (digest-length head.now)) (sym first ∙ tail) in
     grind (later, lengths, mark-length codes head.now)
 
-pub open_container-returns-then-not-eq-clause-failure {𝓁} : open_container-returns-then-not-eq-clause-failure-goal {𝓁}
-open_container-returns-then-not-eq-clause-failure known e a content failed (s, (d, y, text, packed, sets, cheap, possible, ends, small, own, (parts, blocks, cipher), compressed, size)) =
+pub open_container-returns-then-not-eq-clause-refuses_only_bad {𝓁} : open_container-returns-then-not-eq-clause-refuses_only_bad-goal {𝓁}
+open_container-returns-then-not-eq-clause-refuses_only_bad known e a content failed (s, (d, y, text, packed, sets, cheap, possible, ends, small, own, (parts, blocks, cipher), compressed, size)) =
     let codes = codes_key s.seed.now (transformed s.derivation d) in
     let (h, head, rest) = known.in_ok-header.field-0 in
     let read = known.read_header-header.ensures.value known.in_ok-header.field-0 known.in_ok-header.is in
@@ -56,8 +57,8 @@ open_container-returns-then-not-eq-clause-failure known e a content failed (s, (
           (grind (digest-length head.now)) (sym first ∙ tail) in
     grind (digest, with_elements)
 
-pub open_container-returns-in_err-settings-clause-failure {𝓁} : open_container-returns-in_err-settings-clause-failure-goal {𝓁}
-open_container-returns-in_err-settings-clause-failure known e a content failed (s, (d, y, text, packed, sets, cheap, possible, ends, small, own, (parts, blocks, cipher), compressed, size)) =
+pub open_container-returns-in_err-settings-clause-refuses_only_bad {𝓁} : open_container-returns-in_err-settings-clause-refuses_only_bad-goal {𝓁}
+open_container-returns-in_err-settings-clause-refuses_only_bad known e a content failed (s, (d, y, text, packed, sets, cheap, possible, ends, small, own, (parts, blocks, cipher), compressed, size)) =
     let codes = codes_key s.seed.now (transformed s.derivation d) in
     let (h, head, rest) = known.in_ok-header.field-0 in
     let read = known.read_header-header.ensures.value known.in_ok-header.field-0 known.in_ok-header.is in
@@ -66,8 +67,8 @@ open_container-returns-in_err-settings-clause-failure known e a content failed (
     absurd (known.settings-settings.ensures.accepts known.in_err-settings.field-0 s known.in_err-settings.is
       (grind only (ends, fields)) (subst (λ xs. Sets xs s) (sym fields) sets) cheap possible)
 
-pub open_container-returns-then-not-eq-2-clause-failure {𝓁} : open_container-returns-then-not-eq-2-clause-failure-goal {𝓁}
-open_container-returns-then-not-eq-2-clause-failure known e a content failed holds =
+pub open_container-returns-then-not-eq-2-clause-refuses_only_bad {𝓁} : open_container-returns-then-not-eq-2-clause-refuses_only_bad-goal {𝓁}
+open_container-returns-then-not-eq-2-clause-refuses_only_bad known e a content failed holds =
     let (h, head, rest) = known.in_ok-header.field-0 in
     let read = known.read_header-header.ensures.value known.in_ok-header.field-0 known.in_ok-header.is in
     let (hash, after) = known.in_ok-hash.field-0 in
@@ -89,8 +90,8 @@ open_container-returns-then-not-eq-2-clause-failure known e a content failed hol
         (known.keys-keys.ensures.cipher ∙ ap (cipher_key s.seed.now) known.transformed-transformed.ensures.value) in
     grind (with_elements, correct)
 
-pub open_container-returns-in_err-text-clause-failure {𝓁} : open_container-returns-in_err-text-clause-failure-goal {𝓁}
-open_container-returns-in_err-text-clause-failure known e a content failed holds =
+pub open_container-returns-in_err-text-clause-refuses_only_bad {𝓁} : open_container-returns-in_err-text-clause-refuses_only_bad-goal {𝓁}
+open_container-returns-in_err-text-clause-refuses_only_bad known e a content failed holds =
     let (h, head, rest) = known.in_ok-header.field-0 in
     let read = known.read_header-header.ensures.value known.in_ok-header.field-0 known.in_ok-header.is in
     let (hash, after) = known.in_ok-hash.field-0 in
@@ -112,8 +113,8 @@ open_container-returns-in_err-text-clause-failure known e a content failed holds
         (known.keys-keys.ensures.cipher ∙ ap (cipher_key s.seed.now) known.transformed-transformed.ensures.value) in
     absurd (known.read_blocks-text.ensures.accepts known.in_err-text.field-0 text known.in_err-text.is blocks)
 
-pub open_container-returns-in_err-packed-clause-failure {𝓁} : open_container-returns-in_err-packed-clause-failure-goal {𝓁}
-open_container-returns-in_err-packed-clause-failure known e a content failed holds =
+pub open_container-returns-in_err-packed-clause-refuses_only_bad {𝓁} : open_container-returns-in_err-packed-clause-refuses_only_bad-goal {𝓁}
+open_container-returns-in_err-packed-clause-refuses_only_bad known e a content failed holds =
     let (h, head, rest) = known.in_ok-header.field-0 in
     let read = known.read_header-header.ensures.value known.in_ok-header.field-0 known.in_ok-header.is in
     let (hash, after) = known.in_ok-hash.field-0 in
@@ -140,8 +141,8 @@ open_container-returns-in_err-packed-clause-failure known e a content failed hol
     let expected = subst (IsCiphertext s.cipher key packed) (sym equal) cipher in
     absurd (known.decrypted-packed.ensures.accepts known.in_err-packed.field-0 packed known.in_err-packed.is expected)
 
-pub open_container-returns-in_err-content-clause-failure {𝓁} : open_container-returns-in_err-content-clause-failure-goal {𝓁}
-open_container-returns-in_err-content-clause-failure known e a content failed holds =
+pub open_container-returns-in_err-content-clause-refuses_only_bad {𝓁} : open_container-returns-in_err-content-clause-refuses_only_bad-goal {𝓁}
+open_container-returns-in_err-content-clause-refuses_only_bad known e a content failed holds =
     let (h, head, rest) = known.in_ok-header.field-0 in
     let read = known.read_header-header.ensures.value known.in_ok-header.field-0 known.in_ok-header.is in
     let (hash, after) = known.in_ok-hash.field-0 in
@@ -171,3 +172,8 @@ open_container-returns-in_err-content-clause-failure known e a content failed ho
           (known.decrypted-packed.ensures.value plain known.in_ok-packed.is) in
     absurd (known.unpacked-content.ensures.accepts known.in_err-content.field-0 content known.in_err-content.is
       (subst (λ it. IsPacked s.is_packed it content) same compressed) size)
+
+pub open_container-returns-in_err-composite-clause-refuses_only_bad {𝓁} : open_container-returns-in_err-composite-clause-refuses_only_bad-goal {𝓁}
+open_container-returns-in_err-composite-clause-refuses_only_bad known e a content failed
+    (_, (d, _, _, _, _, _, _, _, _, own, _, _, _)) =
+    known.composite.ensures.accepts known.in_err-composite.field-0 d known.in_err-composite.is own

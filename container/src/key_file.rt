@@ -16,7 +16,7 @@ const START: [u8; 8] = *b"<KeyFile";
 /// KeePass writes, version 1 or 2. Of any other file, 32 bytes are the key, 64 hexadecimal digits are its digits, and else
 /// the key is the file's SHA-256.
 pub fn key_of(file: &[u8]) -> Result<[u8; 32], Error>
-    ensures failure { (e : _) → result ≡ Err e → (e ≡ types.errors-Error.KeyFile) × (specs.contains (specs.without_zeros file.now) types.key_file-START ≡ true) }
+    ensures accepts { (e k : _) → result ≡ Err e → specs.KeyBytes k → specs.IsKeyOf file.now k → ⊥ }
     ensures value { (key : _) → result ≡ Ok key → specs.IsKeyOf file.now key }
 {
     if contains(&without_zeros(file), &START) {
