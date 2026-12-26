@@ -123,6 +123,30 @@ pub fn aes256_cbc_decrypt_owned(key: &[u8; 32], iv: &[u8; 16], text: Vec<u8>) ->
     Some(plain)
 }
 
+/// Split off RFC 5652 padding without copying the data.
+pub fn split_padding(text: &[u8]) -> Option<(&[u8], &[u8])>
+    ensures value {
+        (it : _) → result ≡ Some it → (text.now ≡ it.0.now ++ it.1.now)
+            × (it.1.now ≡ specs.chaining.padding (length it.0.now))
+    }
+    ensures accepts {
+        result ≡ None → (plain : List ℕ) → text.now ≡ plain ++ specs.chaining.padding (length plain) → ⊥
+    }
+{
+    if text.is_empty() || text.len() % 16 != 0 {
+        return None;
+    }
+    let count = text[text.len() - 1];
+    if count < 1 || count > 16 {
+        return None;
+    }
+    let (plain, tail) = text.split_at(text.len() - count as usize);
+    if !all_are(tail, count) {
+        return None;
+    }
+    Some((plain, tail))
+}
+
 fn all_are(bytes: &[u8], wanted: u8) -> bool
     ensures accepts { result ≡ false → bytes.now ≡ replicate (length bytes.now) wanted → ⊥ }
     ensures value { result ≡ true → bytes.now ≡ replicate (length bytes.now) wanted }

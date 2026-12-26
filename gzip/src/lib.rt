@@ -40,6 +40,21 @@ pub fn unpack(packed: &[u8], most: usize) -> Result<Vec<u8>, GzipError>
             → length content < 2 ^ 32 → length content ≤ most → ⊥
     }
 {
+    unpack_with_tail(packed, packed, &[], most)
+}
+
+/// A member followed by exactly `tail`. Give inflate the whole input so it must agree on where the stream ends.
+pub fn unpack_with_tail(packed: &[u8], full: &[u8], tail: &[u8], most: usize) -> Result<Vec<u8>, GzipError>
+    requires { full.now ≡ packed.now ++ tail.now }
+    ensures value {
+        (content : _) → result ≡ Ok content → specs.MemberBefore packed.now full.now tail.now content
+            × (length content ≤ most) × (length content < 2 ^ 32)
+    }
+    ensures accepts {
+        (e content : _) → result ≡ Err e → specs.MemberBefore packed.now full.now tail.now content
+            → length content < 2 ^ 32 → length content ≤ most → ⊥
+    }
+{
     if packed.len() < HEADER_BYTES + TRAILER_BYTES || packed[0] != 0x1f || packed[1] != 0x8b {
         return Err(GzipError::Damaged);
     }
@@ -55,11 +70,12 @@ pub fn unpack(packed: &[u8], most: usize) -> Result<Vec<u8>, GzipError>
     }
 
     let mut content = Vec::zeroed(length);
-    let body = &packed[HEADER_BYTES..];
+    let body = &full[HEADER_BYTES..];
     let Ok((written, read)) = inflate(body, &mut content) else {
         return Err(GzipError::Damaged)
     };
-    if written != length || &body[read..] != trailer(&content).as_slice() {
+    let (check, rest) = body[read..].split_first_chunk::<8>().ok_or(GzipError::Damaged)?;
+    if written != length || check != &trailer(&content) || rest != tail {
         return Err(GzipError::Damaged);
     }
     Ok(content)

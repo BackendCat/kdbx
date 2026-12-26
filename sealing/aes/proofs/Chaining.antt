@@ -3,6 +3,8 @@ from RattleGenerated.Prelude use ThisTarget
 mod Chaining ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.aes.crate.needs use
+    chaining-split_padding-returns-goal, chaining-split_padding-returns-then-count-gt16-clause-accepts-goal,
+    chaining-split_padding-returns-then-not-all_are-clause-accepts-goal,
     chaining-aes256_cbc_decrypt_owned-returns-then-not-all_are-clause-accepts-goal,
     chaining-aes256_cbc_decrypt_owned-returns-then-count-gt16-clause-accepts-goal,
     chaining-aes256_cbc_decrypt_owned-returns-then-len-ne0-clause-accepts-goal,
@@ -322,3 +324,28 @@ chaining-aes256_cbc_decrypt_owned-returns-then-not-all_are-clause-accepts known 
     let bytes = tail ∙ (λ i. drop (end i) (same i)) ∙ drop_left plain (padding (length plain)) in
     let width : length known.index.result.now ≡ missing plain = grind (with_elements, lengths, size) in
     known.all_are.ensures.accepts known.if-not-all_are.is (bytes ∙ (λ i. replicate (sym width i) (sym size i)))
+
+pub chaining-split_padding-returns-then-count-gt16-clause-accepts {𝓁} : chaining-split_padding-returns-then-count-gt16-clause-accepts-goal {𝓁}
+chaining-split_padding-returns-then-count-gt16-clause-accepts known _ plain same =
+    let size = last-count plain known.args.text.now known.element-text.value same (grind with_elements) in
+    grind size
+
+pub chaining-split_padding-returns-then-not-all_are-clause-accepts {𝓁} : chaining-split_padding-returns-then-not-all_are-clause-accepts-goal {𝓁}
+chaining-split_padding-returns-then-not-all_are-clause-accepts known _ plain same =
+    let text = known.args.text.now in
+    let count = known.element-text.value in
+    let tail = known.split_at-plain.result.1.now in
+    let size = last-count plain text count same (grind with_elements) in
+    let end : length text - count ≡ length plain = grind (size, ap length same, whole plain) in
+    let rest : tail ≡ drop (length text - count) text = grind with_elements in
+    let bytes = rest ∙ (λ i. drop (end i) (same i)) ∙ drop_left plain (padding (length plain)) in
+    let width : length tail ≡ missing plain = grind (with_elements, lengths, size) in
+    known.all_are.ensures.accepts known.if-not-all_are.is (bytes ∙ (λ i. replicate (sym width i) (sym size i)))
+
+pub chaining-split_padding-returns {𝓁} : chaining-split_padding-returns-goal {𝓁}
+chaining-split_padding-returns known it found =
+    let count = known.element-text.value in
+    let width : length it.1.now ≡ count = grind (with_elements, lengths) in
+    let size : 16 - length it.0.now % 16 ≡ count = grind (with_elements, lengths) in
+    let tail : it.1.now ≡ replicate (length it.1.now) count = grind (known.all_are.ensures.value known.if-not-all_are.is) in
+    (grind (with_elements, take-append-drop), tail ∙ λ i. replicate ((width ∙ sym size) i) (sym size i))

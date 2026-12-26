@@ -37,10 +37,14 @@ abbrev pub trailer : (content : List ℕ) → List ℕ
 trailer content = little_endian 4 (crc32 content) ++ little_endian 4 (length content % 2 ^ 32)
 
 -- The two bytes that name the format, deflate as its method, and no optional fields. The time, the extra flags and the
--- system in the other six bytes of the header can be anything. Behind the deflate stream there is the trailer and no more.
-abbrev pub IsMember : (packed content : List ℕ) → Type 0
-IsMember packed content =
+-- system in the other six bytes of the header can be anything. Decode on the full input, including any specified suffix.
+-- In both cases deflate must stop exactly eight bytes before the end of the member.
+abbrev pub MemberBefore : (packed full tail content : List ℕ) → Type 0
+MemberBefore packed full tail content =
     (take 4 packed ≡ [ 0x1f, 0x8b, 8, 0 ])
     × (18 ≤ length packed)
-    × (inflate (drop 10 packed) ≡ some (content, trailer content))
+    × (inflate (drop 10 full) ≡ some (content, trailer content ++ tail))
     × (drop (length packed - 4) packed ≡ little_endian 4 (length content % 2 ^ 32))
+
+abbrev pub IsMember : (packed content : List ℕ) → Type 0
+IsMember packed content = MemberBefore packed packed [] content

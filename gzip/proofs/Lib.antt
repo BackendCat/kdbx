@@ -5,12 +5,12 @@ from Rattle.common.specs.Claims use Inflates
 from Rattle.core.specs.Lemmas.Auto use with_elements
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_other, at_set_same, drop_next
 from Rattle.format.specs.Deflate use inflate
-from Rattle.gzip.crate.needs use shifts-loop-i-preserved-goal, pack-returns-goal, unpack-returns-goal, unpack-returns-then-not-eq-clause-accepts-goal
+from Rattle.gzip.crate.needs use shifts-loop-i-preserved-goal, pack-returns-goal, unpack_with_tail-returns-goal, unpack_with_tail-returns-then-not-eq-clause-accepts-goal
 from Rattle.core.specs.Numbers.Bits use little_endian
 from Rattle.gzip.specs use crc32, trailer
 from Rattle.gzip.specs.Lemmas.Steps use by_byte, crc_from-cons, crc_from-nil, shifted-next, shifted-zero
 from RattleGenerated.Prelude use Ok
-from native.List use drop, drop_left, length, length-append, take, take_of_length-le
+from native.List use take-append-drop, drop, drop_left, length, length-append, take, take_of_length-le
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Option use some, some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -19,28 +19,28 @@ pub ruleset default_tactic = (
   with_elements, by_byte, append-nil, append_assoc, crc_from-cons, crc_from-nil, shifted-next, shifted-zero
 )
 
-pub unpack-returns {𝓁} : unpack-returns-goal {𝓁}
-unpack-returns known content found =
+pub unpack_with_tail-returns {𝓁} : unpack_with_tail-returns-goal {𝓁}
+unpack_with_tail-returns known content found =
     let packed = known.args.packed.now in
     let body = known.index-body.result.now in
     let out = known.borrow-deref_mut.new in
     let counts = known.in-Ok.field-0 in
     let same : out ≡ content = grind in
     let start : take 4 packed ≡ [ 0x1f, 0x8b, 8, 0 ] = grind with_elements in
-    let is_body : body ≡ drop 10 packed = grind with_elements in
+    let is_body : body ≡ drop 10 known.args.full.now = grind with_elements in
     let is_out : known.deref_mut.result.new ≡ out = grind in
     let decoded : Inflates body known.deref_mut.result.new (Ok counts) =
       subst (Inflates body known.deref_mut.result.new) known.in-Ok.is known.inflate-written.ensures.value in
     let full : length out ≡ counts.0 = grind in
     let whole : take counts.0 out ≡ out = take_of_length-le out {i = counts.0} omega in
-    let behind : drop counts.1 body ≡ trailer out = grind with_elements in
+    let behind : drop counts.1 body ≡ trailer out ++ known.args.tail.now = grind (with_elements, take-append-drop) in
     let fits : length content ≤ known.args.most = grind in
     ((start, grind,
         ap inflate (sym is_body)
         ∙ decoded.0
         ∙ (λ i. some (take counts.0 (is_out i), behind i))
-        ∙ (λ i. some (whole i, trailer out))
-        ∙ ap (λ it. some (it, trailer it)) same, grind with_elements), fits, grind)
+        ∙ (λ i. some (whole i, trailer out ++ known.args.tail.now))
+        ∙ ap (λ it. some (it, trailer it ++ known.args.tail.now)) same, grind with_elements), fits, grind)
 
 size-at-end : (prefix content : List ℕ)
     → drop (length (prefix ++ trailer content) - 4) (prefix ++ trailer content)
@@ -61,20 +61,22 @@ pack-returns known =
     let head : prefix ≡ [ 31, 139, 8, 0, 0, 0, 0, 0, 0, 255 ] ++ stream = grind with_elements in
     let member = full ∙ ap (λ it. it ++ trailer content) head in
     (grind default_tactic, grind default_tactic,
-      ap (λ it. inflate (drop 10 it)) member ∙ known.deflate-length.ensures.value.0 (trailer content),
+      ap (λ it. inflate (drop 10 it)) member ∙ known.deflate-length.ensures.value.0 (trailer content)
+        ∙ ap (λ it. some (content, it)) (sym (append-nil (trailer content))),
       ap (λ it. drop (length it - 4) it) full ∙ size-at-end prefix content)
 
-pub unpack-returns-then-not-eq-clause-accepts {𝓁} : unpack-returns-then-not-eq-clause-accepts-goal {𝓁}
-unpack-returns-then-not-eq-clause-accepts known e content _ member small fits =
+pub unpack_with_tail-returns-then-not-eq-clause-accepts {𝓁} : unpack_with_tail-returns-then-not-eq-clause-accepts-goal {𝓁}
+unpack_with_tail-returns-then-not-eq-clause-accepts known e content _ member small fits =
     let body = known.index-body.result.now in
     let out = known.deref_mut.result.new in
     let counts = known.in-Ok.field-0 in
     let decoded : Inflates body out (Ok counts) = subst (Inflates body out) known.in-Ok.is known.inflate-written.ensures.value in
-    let is_body : body ≡ drop 10 known.args.packed.now = grind with_elements in
+    let is_body : body ≡ drop 10 known.args.full.now = grind with_elements in
     let pair = some-injective _ _ (sym decoded.0 ∙ ap inflate is_body ∙ member.2) in
     let full : take counts.0 out ≡ out = take_of_length-le out {i = counts.0} (grind with_elements) in
     let equal : out ≡ content = sym full ∙ ap (λ it. it.0) pair in
-    let behind : drop counts.1 body ≡ trailer out = ap (λ it. it.1) pair ∙ ap trailer (sym equal) in
+    let behind : drop counts.1 body ≡ trailer out ++ known.args.tail.now =
+          ap (λ it. it.1) pair ∙ ap (λ it. trailer it ++ known.args.tail.now) (sym equal) in
     grind (with_elements, behind)
 
 pub shifts-loop-i-preserved {𝓁} : shifts-loop-i-preserved-goal {𝓁}
