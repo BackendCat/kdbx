@@ -709,6 +709,27 @@ def no_way_to_be_sure():
     check("nothing changed there", (names(), FILE.read_bytes() == OLD), ([FILE.name], True))
 
 
+def new_file_after_the_exchange():
+    """A competing save can be larger than all the memory left to the reader."""
+    fresh_folder()
+    size = 96 << 20
+    synced = 0
+
+    def visit(_, call, __):
+        nonlocal synced
+        if call == "fsync":
+            synced += 1
+            if synced == 2:
+                path = FOLDER / "other"
+                with path.open("wb") as file:
+                    file.truncate(size)
+                path.rename(FILE)
+
+    status = tracing.trace([PROGRAM, *ADD], TYPED, WORK, visit, space=320 << 20)
+    check("a large file after the exchange", (status, FILE.stat().st_size, backups() == [OLD]), (4, size, True))
+    check("reports a large replacement", f"{FILE}: something else" in (WORK / "error").read_text(), True)
+
+
 def full_disk():
     fresh_folder()
     for limit in (0, 1, len(OLD) // 2, len(OLD) - 1):
@@ -826,6 +847,7 @@ failed_looks()
 what_status_4_tells()
 no_way_to_be_sure()
 full_disk()
+new_file_after_the_exchange()
 lost_report()
 every_call()
 report("saving")

@@ -3,6 +3,7 @@ For Linux on x86-64."""
 
 import ctypes
 import os
+import resource
 import signal
 
 TRACE_ME, GET_REGISTERS, SET_REGISTERS, GO_TO_CALL, SET_OPTIONS = 0, 12, 13, 24, 0x4200
@@ -22,7 +23,7 @@ def ptrace(request, process, address=None, data=None):
         raise OSError(ctypes.get_errno(), "ptrace")
 
 
-def start(arguments, typed, folder):
+def start(arguments, typed, folder, space=None):
     """The process, stopped before its first instruction. Its input is a pipe, and its outputs go to files."""
     reads, writes = os.pipe()
     os.write(writes, typed)
@@ -32,6 +33,8 @@ def start(arguments, typed, folder):
         os.dup2(reads, 0)
         for number, name in [(1, "output"), (2, "error")]:
             os.dup2(os.open(folder / name, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), number)
+        if space is not None:
+            resource.setrlimit(resource.RLIMIT_AS, (space, space))
         libc.ptrace(TRACE_ME, 0, None, None)
         os.execv(arguments[0], arguments)
     os.close(reads)
@@ -43,12 +46,12 @@ def start(arguments, typed, folder):
 KILL = -1
 
 
-def trace(arguments, typed, folder, visit):
+def trace(arguments, typed, folder, visit, space=None):
     """Runs the program, and asks `visit` before each of its system calls: with how many came before, the name of the call and
     what it is about, which is the flags of `renameat2`, and for others their first argument, often a file's number. After
     `None` the call is made, after an error it isn't and gives that error, and after `KILL` the program is gone. Gives the
     status, or `None` for a program that was killed."""
-    process = start([str(argument) for argument in arguments], typed, folder)
+    process = start([str(argument) for argument in arguments], typed, folder, space)
     registers = (ctypes.c_ulonglong * 27)()
     count, enters, error = 0, True, None
     ptrace(GO_TO_CALL, process)

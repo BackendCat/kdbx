@@ -12,7 +12,7 @@ use crate::shown::shown;
 use kdbx::new_id;
 use std::ffi::OsString;
 use std::fs::{self, File, Metadata, OpenOptions, TryLockError};
-use std::io::{self, ErrorKind, Write};
+use std::io::{self, ErrorKind, Read, Seek, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -98,7 +98,7 @@ impl Target {
         let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&made).map_err(|error| at(&made, &error))?;
         let own = identity(&file.metadata().map_err(|error| format!("{}. This empty file is left over", at(&made, &error)))?);
         let is_ready = write_whole(&mut file, new, &rights).map_err(|error| at(&made, &error)).and_then(|()| {
-            if fs::read(&made).map_err(|error| at(&made, &error))? != new {
+            if !File::open(&made).and_then(|copy| same_bytes(&copy, new)).map_err(|error| at(&made, &error))? {
                 return Err("the new file reads otherwise than it was written, so it was not used".to_string());
             }
             check(new)?;
@@ -139,7 +139,7 @@ impl Target {
     }
 
     fn still_current(&self) -> Result<(), String> {
-        if fs::read(&self.path).map_err(|error| at(&self.path, &error))? != self.old {
+        if !File::open(&self.path).and_then(|file| same_bytes(&file, &self.old)).map_err(|error| at(&self.path, &error))? {
             return Err(format!("{} changed meanwhile, so it was left as it is", shown_path(&self.path)));
         }
         Ok(())
@@ -189,10 +189,15 @@ impl Target {
     /// Reads all files of a save. Another program may have replaced one, or have written to one that it had open. Nobody can
     /// see what comes later than this look.
     fn look_again(&self, made: &Path, backup: Option<PathBuf>, new: &[u8], mut errors: Vec<String>) -> Result<PathBuf, Trouble> {
-        let found = |path: &Path| match fs::read(path) {
-            Ok(bytes) if bytes == new => THIS_CHANGE.to_string(),
-            Ok(bytes) if bytes == self.old => AS_OPENED.to_string(),
-            Ok(_) => "something else".to_string(),
+        // Keep the same open file for both comparisons. Each match
+        // requires every byte and EOF, even if a writer changed its size.
+        let found = |path: &Path| match File::open(path).and_then(|file| Ok((same_bytes(&file, new)?, file))) {
+            Ok((true, _)) => THIS_CHANGE.to_string(),
+            Ok((false, file)) => match same_bytes(&file, &self.old) {
+                Ok(true) => AS_OPENED.to_string(),
+                Ok(false) => "something else".to_string(),
+                Err(error) => format!("can't be read: {error}"),
+            },
             Err(error) if error.kind() == ErrorKind::NotFound => "nothing".to_string(),
             Err(error) => format!("can't be read: {error}"),
         };
@@ -323,4 +328,20 @@ fn at(path: &Path, error: &io::Error) -> String {
 
 pub fn shown_path(path: &Path) -> String {
     shown(path.as_os_str().as_bytes())
+}
+
+fn same_bytes(mut file: &File, bytes: &[u8]) -> io::Result<bool> {
+    if file.metadata()?.len() != bytes.len() as u64 {
+        return Ok(false);
+    }
+    file.rewind()?;
+    let mut buffer = [0; 32768];
+    for part in bytes.chunks(buffer.len()) {
+        let here = &mut buffer[..part.len()];
+        file.read_exact(here)?;
+        if here != part {
+            return Ok(false);
+        }
+    }
+    Ok(file.read(&mut buffer[..1])? == 0)
 }
