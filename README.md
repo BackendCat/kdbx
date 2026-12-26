@@ -121,7 +121,7 @@ Copy 1, entry 1, password at field 3: went back (check both), only in MERGED his
 ```
 
 Bank had the note and the old password. Keep A and B and [recover into a separate copy](docs/lost.md#recover-into-a-separate-copy).
-Status 5 means check now. Even an intended change gets 5 if an original value is no longer current.
+Status 5 means check now: a value is gone, or an older one is current again. 1 means look when you have a minute.
 At 1, review the choice of originals and any return to an older value already in every copy.
 **Even 0 says nothing about earlier merges.** Autosave can already have overwritten an original.
 

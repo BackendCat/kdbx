@@ -71,6 +71,13 @@ def run(*args, password=b"pass\n", output=subprocess.PIPE):
 ACTION = "Keep the copies. Use show FILE --number N for each reported entry. Recover into a separate copy of MERGED if needed."
 
 
+def quiet(count):
+    if not count:
+        return []
+    values, them = ("value was", "it") if count == 1 else ("values were", "them")
+    return [f"{count} older {values} replaced by later edits and stay in MERGED history. Use --all to list {them}."]
+
+
 def repeated_source(i):
     return f"Copies 1 and {i} are the same file. Check that you supplied both originals."
 
@@ -103,7 +110,9 @@ def lost(program, *args, covered=(), password=b"pass\n" * 3, status=0, output=su
     if earlier:
         assert lines.pop() == f"Missing values from earlier versions, counted once per copy and entry: {earlier}. Keep the originals."
     if status == 5 and "Short or pruned" not in lines[-1]:
-        assert lines.pop(-2) == ACTION
+        assert lines[-2] == ACTION
+    if ACTION in lines:
+        lines.remove(ACTION)
     if any("same file." in line or "same bytes as MERGED" in line or "has every entry version" in line for line in lines):
         assert lines.pop(-2) == "This check may be empty. Verify that you have both originals."
     for i in covered:
@@ -166,43 +175,53 @@ def timeline(path):
 
 WARNING = "This covers this merge only. If A or B was merged before, even by autosave, a value can be gone already."
 BACK = "went back (check both)"
-BOTH = "both changed or order unknown (check both)"
+OLDER = "an older edit won by date (check both)"
+LATER = "the later edit won by date (check both)"
+UNCLEAR = "the files cannot tell which edit is newer (check both)"
+
+
+def since(track):
+    # The date of the last run, and whether an earlier value before it is left.
+    dates = [date for date, _ in track]
+    if dates != sorted(set(dates)):
+        return None
+    values = [value for _, value in track]
+    others = [i for i, value in enumerate(values) if value != values[-1]]
+    return (dates[others[-1] + 1], True) if others else (dates[0], False)
 
 
 def reason(key, live, own, other):
     uid, kind, name, value = key
     result = next((k[3] for k in live if k[:3] == key[:3]), None)
     if result is None:
-        return BOTH
+        return UNCLEAR
 
     def track(db):
         return [(date, fields.get((kind, name))) for date, fields in db.get(uid, [])]
 
     left, right = track(own), track(other)
-    back = result in [v for _, v in left]
-    forward = right and right[-1][1] == result and value in [v for _, v in right]
-    if back:
-        return BOTH if forward else BACK
-    if forward:
-        for history in (left, right):
-            dates = [t for t, _ in history]
-            if dates != sorted(set(dates)):
-                return BOTH
-        seen = dict(left)
-        if any(t in seen and seen[t] != v for t, v in right):
-            return BOTH
-        # Identify each change with the first version of its run.
-        starts = [item for i, item in enumerate(left) if i == 0 or left[i - 1][1] != item[1]]
-        if starts[-1] in right[:-1]:
-            last = [date for i, (date, value) in enumerate(right) if not i or value != right[i - 1][1]][-1]
-            return last
-    return BOTH
+    if result in [v for _, v in left]:
+        return BACK
+    if not right or right[-1][1] != result:
+        return UNCLEAR
+    lost_since, won_since = since(left), since(right)
+    if not lost_since or not won_since:
+        return UNCLEAR
+    seen = dict(left)
+    if all(seen.get(t, v) == v for t, v in right) and (lost_since[0], value) in right[:-1]:
+        return won_since[0]
+    if lost_since[1] and won_since[0] < lost_since[0]:
+        return OLDER
+    if won_since[1] and won_since[0] > lost_since[0]:
+        return LATER
+    return UNCLEAR
 
 
 def judge(program, sources, timelines, counts, changed):
     live, older, rows, merged = read("M")
     expected, urgent, absent = [], [], []
     totals = Counter()
+    replaced = 0
     for copy, source in enumerate(sources, 1):
         for row, label, key in source:
             state = "current" if key in live else "in history" if key in older else "missing"
@@ -213,19 +232,20 @@ def judge(program, sources, timelines, counts, changed):
             why = ""
             if state != "current":
                 why = reason(key, live, timelines[copy - 1], timelines[2 - copy])
-                if why not in (BACK, BOTH):
+                if why not in (BACK, OLDER, LATER, UNCLEAR):
                     # Ground truth from the unpruned event log, independent of both readers.
                     assert (copy, key[1:3]) not in changed, (copy, label, changed)
                     winner = list(timelines[2 - copy]).index(key[0]) + 1
-                    why = f"check both (MERGED value in copy {3 - copy}, entry {winner}, {why:%Y-%m-%d %H:%M:%S} UTC)"
+                    why = f"replaced by a later edit (copy {3 - copy}, entry {winner}, {why:%Y-%m-%d %H:%M:%S} UTC)"
+                    replaced += state == "in history"
                 shown = f"{why}, {shown}"
             lines = absent if state == "missing" else expected
-            if why == BACK:
+            if why in (BACK, OLDER):
                 lines = urgent
             empty = "" if key[3] else " (empty)"
             lines.append(f"Copy {copy}, entry {row}, {label}{empty}: {shown} ({place})")
             totals[state] += 1
-            counts[label.split()[0], "went back" if why == BACK else "dated" if "MERGED value in copy" in why else state] += 1
+            counts[label.split()[0], {BACK: "went back", OLDER: "older", LATER: "later", UNCLEAR: state}.get(why, "dated" if why else state)] += 1
     missing, history = totals["missing"], totals["in history"]
     warnings = []
     result = timeline("M")
@@ -268,13 +288,14 @@ def judge(program, sources, timelines, counts, changed):
             if key not in seen:
                 known.append(f"Copy {copy}, entry {row}, earlier version {n}, {label}: missing from MERGED and its history")
                 seen.add(key)
-    status = 5 if missing or history or signs else 1 if warnings or known else 0
-    unclear = missing + history - len(urgent)
-    summary = f"{totals['current']} current, {len(urgent)} went back, {unclear} unclear."
-    if missing or history:
-        summary += f" Of those needing a check, {missing} missing, {history} only in history."
+    unclear = missing + history - replaced - len(urgent)
+    status = 5 if missing or urgent or signs else 1 if unclear or warnings or known else 0
+    counts["status", status] += 1
+    summary = f"{totals['current']} current, {len(urgent)} older again, {replaced} replaced, {unclear} unclear."
+    if urgent or unclear:
+        summary += f" Of those needing a check, {missing} missing, {history - replaced} only in history."
     got = lost(program, "--all", "A", "B", "M", status=status)
-    want = urgent + absent + signs + known + warnings + expected + [summary]
+    want = urgent + absent + signs + known + warnings + expected + quiet(replaced) + [summary]
     assert want == got, (want, got)
 
 
@@ -314,16 +335,18 @@ def prior_merge(program, source, latest, counts):
             if key in live:
                 assert line.startswith(prefix + "current")
                 continue
-            assert result.returncode == 5 and "check both" in line and WARNING in lines[-1]
-            assert "probably" not in line and "Nothing to do" not in result.stdout.decode()
+            assert WARNING in lines[-1]
+            is_quiet = "replaced by a later edit" in line and "only in MERGED history" in line
+            assert result.returncode or is_quiet
             wanted = latest.get(key[1:3])
             if wanted == key[3]:
                 counts["latest displaced"] += 1
+                counts[f"latest displaced, status {result.returncode}"] += 1
             elif (*key[:3], wanted) in live:
                 counts["latest kept, warned"] += 1
             else:
                 counts["neither latest"] += 1
-            if "MERGED value in copy" in line:
+            if is_quiet:
                 counts["dated"] += 1
                 if wanted == key[3]:
                     counts["dated latest displaced"] += 1
@@ -393,9 +416,11 @@ def signs(program):
         write("A", 1, [old, fresh, kept])
         write("B", 1, [old])
         write("M", 1, [old, fresh, kept])
-        lines = lost(program, "A", "B", "M", status=5, covered=(1,))
+        lines = lost(program, "A", "B", "M", status=1, covered=(1,))
         label = kind + (" at" if kind != "custom" else "") + " field 1"
-        assert lines[0] == f"Copy 2, entry 1, {label}: check both (MERGED value in copy 1, entry 1, 1997-05-23 16:01:50 UTC), only in MERGED history (merged entry 1)"
+        assert lines[0] == quiet(1)[0] and len(lines) == 2 and "0 older again, 1 replaced, 0 unclear." in lines[1], lines
+        line = f"Copy 2, entry 1, {label}: replaced by a later edit (copy 1, entry 1, 1997-05-23 16:01:50 UTC), only in MERGED history (merged entry 1)"
+        assert line not in lines and line in lost(program, "--all", "A", "B", "M", status=1, covered=(1,))
         write("M", 1, [old, fresh, (120, old[1]), (130, old[1])])
         assert alone(5) == [f"Entry 1, {label}: an older value is current again. Check the history."]
         write("B", 1, [old, fresh, (120, old[1]), (130, old[1])])
@@ -408,7 +433,7 @@ def signs(program):
                             " Check the history once."), lines
         # Another change that lost against it is still urgent.
         write("A", 1, [old, fresh, (120, old[1]), (125, fresh[1])])
-        assert any(BOTH in s for s in lost(program, "A", "B", "M", status=5, covered=(2,)))
+        assert any(BACK in s for s in lost(program, "A", "B", "M", status=5, covered=(2,)))
         # One original without it is enough for 5.
         write("A", 1, [fresh, (120, old[1]), (130, old[1])])
         assert "older value is current again" in lost(program, "A", "B", "M", status=5, covered=(2,))[0]
@@ -419,7 +444,7 @@ def signs(program):
         write("B", 1, [(120, old[1])])
         assert "went back" in lost(program, "A", "B", "M", status=5)[0]
         write("A", 1, [fresh])
-        assert "check both" in lost(program, "A", "B", "M", status=5)[0]
+        assert UNCLEAR in lost(program, "A", "B", "M", status=1)[0]
 
     old = Version()
     changed = replace(old, time=110, code="hidden-code2", data=b"hidden-bytes")
@@ -438,11 +463,11 @@ def known_limit(program):
     for path, version in (("B", Version(1400000000, "hidden-first")), ("A", Version(110, "hidden-last"))):
         Path(path).write_bytes(database([(1, [Version(), version])]))
     merge("A", "B", "M")
-    assert BOTH in lost(program, "A", "B", "M", status=5)[0]
+    assert LATER in lost(program, "A", "B", "M", status=1)[0]
     counts = Counter()
     prior_merge(program, "A", {("string", "Password"): b"hidden-last"}, counts)
     assert counts["dated latest displaced"] == 1
-    assert any("check both" in line for line in lost(program, "A", "M", "N", status=5))
+    assert quiet(1)[0] in lost(program, "A", "M", "N", status=1, covered=(2,))
 
 
 def ordered_merges(program, rounds, seed):
@@ -560,7 +585,7 @@ def terminal(program):
         os.close(slave)
 
 
-CLEAN = "8 current, 0 went back, 0 unclear."
+CLEAN = "8 current, 0 older again, 0 replaced, 0 unclear."
 
 
 def examples(program):
@@ -604,7 +629,7 @@ def examples(program):
     merged.write_bytes(database(one, deleted=[1]))
     assert len(lost(program, a, b, merged, status=1, covered=(1, 2))) == 1
     merged.write_bytes(database(one, bin_group=True))
-    lines = lost(program, a, b, merged, status=5, covered=(1, 2))
+    lines = lost(program, a, b, merged, status=1, covered=(1, 2))
     assert len(lines) == 4 and all("moved to the recycle bin" in s for s in lines[:2])
     assert lines[-2] == "Check the recycle bin before emptying it."
     a.write_bytes(database(one, bin_group=True))
@@ -696,10 +721,10 @@ def changes(program):
     save("B", [old])
     save("M", [fresh])  # All three old values were pruned.
     lines = lost(program, "A", "B", "M", status=5, covered=(1,))
-    assert lines[-1] == "5 current, 0 went back, 3 unclear. Of those needing a check, 3 missing, 0 only in history."
+    assert lines[-1] == "5 current, 0 older again, 0 replaced, 3 unclear. Of those needing a check, 3 missing, 0 only in history."
     assert len(lines) == 4 and all("copy 1, entry 1, 1997-05-23 16:01:50 UTC" in s for s in lines[:3])
     lines = lost(program, "--all", "A", "B", "M", status=5)
-    assert sum(": check both" in s and "missing" in s for s in lines) == 3
+    assert sum(": replaced by" in s and "missing" in s for s in lines) == 3
     save("M", [old])
     lines = lost(program, "--all", "B", "A", "M", status=5)
     assert all(s.startswith("Copy 2, entry 1") and BACK in s and "missing" in s for s in lines[:3])
@@ -715,14 +740,18 @@ def changes(program):
             save("A", [fresh])
         else:
             save("A", [old, fresh])
-        lines = lost(program, "A", "B", "M", status=5, covered=() if versions == [old] else (1,))
-        assert len(lines) == 4 and all(BOTH in s for s in lines[:3])
+        # B remembers the current value as an older one, or the dates prove nothing.
+        status = 5 if versions[0] == fresh else 1
+        lines = lost(program, "A", "B", "M", status=status, covered=() if versions == [old] else (1,))
+        why = BACK if status == 5 else LATER if versions[-1].time == fresh.time else UNCLEAR
+        assert len(lines) == 4 and all(why in s for s in lines[:3])
     # The last source can supply the evidence for earlier copies.
     save("A", [old])
     save("B", [old, fresh])
-    lines = lost(program, "A", "A", "B", "M", password=b"pass\n" * 4, status=5, covered=(3,))
-    assert lines[0] == repeated_source(2) and lines[-1] == "6 current, 0 went back, 6 unclear. Of those needing a check, 0 missing, 6 only in history."
-    assert len(lines) == 8 and all("copy 3, entry 1," in s for s in lines[1:-1])
+    lines = lost(program, "A", "A", "B", "M", password=b"pass\n" * 4, status=1, covered=(3,))
+    assert lines == [repeated_source(2), *quiet(6), "6 current, 0 older again, 6 replaced, 0 unclear."]
+    lines = lost(program, "--all", "A", "A", "B", "M", password=b"pass\n" * 4, status=1, covered=(3,))
+    assert sum("copy 3, entry 1," in s for s in lines) == 6
 
     for limit in (1, 10):
         # Real order is B's two changes, then A's two changes. A reuses
@@ -759,9 +788,9 @@ def metadata(program):
         save("B", changed)
         save("M", changed)
         if date == times(100):
-            assert "1 unclear" in lost(program, "A", "B", "M", status=5, covered=(2,))[-1]
+            assert "1 replaced" in lost(program, "A", "B", "M", status=1, covered=(2,))[-1]
         else:
-            assert "only in MERGED history" in lost(program, "A", "B", "M", status=5, covered=(2,))[0]
+            assert UNCLEAR in lost(program, "A", "B", "M", status=1, covered=(2,))[0]
     save("B", old, "<RecycleBinEnabled>yes</RecycleBinEnabled>")
     lost(program, "A", "B", "M", status=2, error=b"RecycleBinEnabled")
     save("B", old, deleted="<DeletedObjects><DeletedObject><UUID/></DeletedObject></DeletedObjects>")
@@ -777,7 +806,7 @@ def metadata(program):
     moved = group(21, group(22, old))
     save("B", moved, bin_id(21))
     save("M", group(20, "") + moved, bin_id(20))
-    assert "Copy 1, entry 1 moved to the recycle bin" in lost(program, "A", "B", "M", status=5, covered=(1, 2))[0]
+    assert "Copy 1, entry 1 moved to the recycle bin" in lost(program, "A", "B", "M", status=1, covered=(1, 2))[0]
     print("history UUID, clock, bin and deletion checks passed")
 
 
@@ -797,7 +826,7 @@ def restore(program):
     lines = lost(program, a, b, work, status=5)
     assert "version no source has" in lines[0] and "Copy 2" in lines[1] and "only in MERGED history" in lines[1]
     a.write_bytes(database([(1, [Version(), Version(101, "hidden-recovered")])]))
-    assert "1 unclear" in lost(program, a, b, work, status=5)[-1]
+    assert "1 replaced" in lost(program, a, b, work, status=5)[-1]
     print("password edit reopened and checked")
 
 
@@ -836,8 +865,8 @@ def repeated(program):
     lines = lost(program, "--all", "A", "B", "M", status=5, covered=(2,))
     assert len(lines) == 7
     assert "attachment 1: current" in lines[1]
-    assert "attachment 2: " + BOTH + ", only in MERGED history" in lines[2]
-    assert "attachment 3: " + BOTH + ", missing" in lines[0]
+    assert "attachment 2: " + UNCLEAR + ", only in MERGED history" in lines[2]
+    assert "attachment 3: " + UNCLEAR + ", missing" in lines[0]
 
 
 def malformed(program):

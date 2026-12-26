@@ -169,13 +169,17 @@ Supply one password per line for A and MERGED. A concurrent save can invalidate 
   `earlier.py` and `survival.py`. Check complete versions, reference targets
   and clock settings separately.
 - A bin entry can still match. A move into the result's bin or a source bin, including subgroups,
-  gives 5. Check both bins if two groups have that name. A deletion record cannot replace a value.
+  gives 1. Check both bins if two groups have that name. A deletion record cannot replace a value.
 - For a date to appear, the named source must have the displaced value in history, dated to
   the second when its last uninterrupted run began in the other source. Dates must increase and
   shared seconds must agree for that value. The displayed UTC date starts the winning run visible
   in that source. Later changes to other fields leave it alone. Conflicting histories call for a check.
-  The date gives no evidence of intent. An earlier merge can put the losing value in the
-  other file's history, just as a deliberate edit can. Both give 5, even with matching dates.
+  Such a value counts as replaced: 0 if MERGED keeps it in history, 5 if it is gone.
+  The date gives no evidence of intent. **An earlier merge can put the losing value in the
+  other file's history, just as a deliberate edit can.** The check of that earlier merge gives 1 or 5.
+  Without it, a repeat can give 0 while the last change is only in history.
+- If both copies changed a value, the dates where each change began decide: 5 if the older edit
+  is current, 1 if the later one is or the dates cannot tell. Clocks can be wrong.
   The choice of status and the labels are tested in `survival.py`, including `prior_merge`.
 - Tests check both signs of trouble. **No proof says what caused them.** A current value can precede a
   different one in its own history, even after an intentional restore. This is the only check with

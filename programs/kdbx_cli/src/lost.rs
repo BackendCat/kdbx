@@ -26,12 +26,14 @@ With no passwords to read, input stays untouched. Use -- before paths that start
 Compare every current field and attachment by UUID, name and bytes. Use --all for current matches too.
 Find earlier versions with show --history FILE --number N. Keep both originals.
 Use list --numbers on the unchanged files for entry numbers. Check reference targets and clocks separately.
-Exit 5: check both copies. A source value is no longer current, even after a deliberate edit, or an entry moved into a bin.
-Also check for a value put back in MERGED or an entry version no source has.
-Exit 1: missing values from source history, repeated sources, a copy holding
+Exit 5: check both copies. A current value is gone from MERGED and its history, an older value is current again,
+or MERGED has an entry version no source has.
+Exit 1: both copies changed a value that MERGED keeps in history, an entry moved into a bin,
+missing values from source history, repeated sources, a copy holding
 every MERGED version or a value put back in every copy before this merge. Exit 5 takes priority.
-Exit 0: current values remain current and earlier values survive somewhere in MERGED.
-This checks individual values. A whole earlier version can be gone. Earlier merges can hide a loss.
+Exit 0: each value is current, or in MERGED history after a later edit of the same value.
+Values are checked one by one, not as a pair: a password and its recovery code can end up in different versions.
+A whole earlier version can be gone. Earlier merges can hide a loss.
 Exit 3 for wrong credentials, 2 for other failures. Discard any partial output.";
 
 const REVIEW: u8 = 1;
@@ -62,6 +64,8 @@ struct Summary {
     checked: usize,
     history: usize,
     missing: usize,
+    // Kept in history, and the change is seen in another copy.
+    replaced: usize,
     moved: bool,
     possible_overwrite: bool,
     warned: bool,
@@ -375,7 +379,16 @@ struct Value<'a> {
     attachment: bool,
 }
 
-enum Change { Dated { copy: usize, entry: usize, time: u64 }, WentBack, Unclear }
+enum Change {
+    // The named copy has this value in history, before the current one.
+    Replaced { copy: usize, entry: usize, time: u64 },
+    // The source remembers the current value as an older one.
+    WentBack,
+    // Changed apart. The dates in the files say which edit came last, or do not.
+    OlderWon,
+    LaterWon,
+    Unclear,
+}
 
 fn field_kind(field: &kdbx::EntryField) -> &'static str {
     match field.name.as_slice() {
@@ -446,31 +459,48 @@ impl Value<'_> {
         true
     }
 
+    // When the current run of this value began. History can be cut, so the first
+    // version left gives only the latest possible date: then the flag is false.
+    fn since(&self, copy: &CopyView<'_>, index: usize, bytes: &[u8]) -> Option<(u64, bool)> {
+        if !copy.ordered(index) { return None; }
+        let first = self.start_of_run(copy, index, bytes);
+        let oldest = copy.history(index).next().unwrap_or(index);
+        Some((copy.stamps[first]?, first != oldest))
+    }
+
     fn change(&self, source: &CopyView<'_>, index: usize, result: Option<&[u8]>, copies: &[CopyView<'_>]) -> Change {
         let Some(current) = result else { return Change::Unclear };
         if self.at(source, index) != Some(self.bytes) {
             return Change::Unclear;
         }
-        let back = source.history(index).any(|i| self.at(source, i) == Some(current));
+        if source.history(index).any(|i| self.at(source, i) == Some(current)) {
+            return Change::WentBack;
+        }
         // Find the start of the last uninterrupted run. A notes edit keeps
         // that version. Changing away and back starts a different one.
         let first = self.start_of_run(source, index, self.bytes);
+        let mut winner: Option<(u64, bool)> = None;
         for (number, other) in copies.iter().enumerate() {
             let Some(row) = other.current.get(&source.items.ids[index]) else { continue };
             if self.at(other, row.index) != Some(current) { continue; }
             for j in other.history(row.index) {
                 if self.at(other, j) != Some(self.bytes) { continue; }
-                if back { return Change::Unclear; }
                 if source.stamps[first] == other.stamps[j] && self.compatible(source, index, other, row.index) {
                     // Date the start of the winning run, not a later unrelated edit.
                     let start = self.start_of_run(other, row.index, current);
                     if let Some(time) = other.stamps[start] {
-                        return Change::Dated { copy: number + 1, entry: row.number, time };
+                        return Change::Replaced { copy: number + 1, entry: row.number, time };
                     }
                 }
             }
+            let Some(since) = self.since(other, row.index, current) else { return Change::Unclear };
+            winner = Some(winner.map_or(since, |it| it.min(since)));
         }
-        if back { Change::WentBack } else { Change::Unclear }
+        match (self.since(source, index, self.bytes), winner) {
+            (Some((lost, true)), Some((won, _))) if won < lost => Change::OlderWon,
+            (Some((lost, _)), Some((won, true))) if won > lost => Change::LaterWon,
+            _ => Change::Unclear,
+        }
     }
 }
 
@@ -591,20 +621,25 @@ impl Summary {
                 let result = found.and_then(|target| value.at(merged, target.index));
                 let change = value.change(source, index, result, copies);
                 let why = match change {
-                    Change::Dated { copy, entry, time } => {
+                    Change::Replaced { copy, entry, time } => {
                         let date = crate::saving::version_date(time);
                         // A previous merge can produce exactly this history.
-                        format!("check both (MERGED value in copy {copy}, entry {entry}, {date})")
+                        format!("replaced by a later edit (copy {copy}, entry {entry}, {date})")
                     }
                     Change::WentBack => "went back (check both)".to_string(),
-                    Change::Unclear => "both changed or order unknown (check both)".to_string(),
+                    Change::OlderWon => "an older edit won by date (check both)".to_string(),
+                    Change::LaterWon => "the later edit won by date (check both)".to_string(),
+                    Change::Unclear => "the files cannot tell which edit is newer (check both)".to_string(),
                 };
                 let line = format!("{label}, {kind} {slot}{empty}: {why}, {state}{context}");
                 if verdict == Survival::Missing { self.missing += 1; } else { self.history += 1; }
-                if matches!(change, Change::WentBack) {
+                if matches!(change, Change::WentBack | Change::OlderWon) {
                     self.urgent.push(line);
                 } else if verdict == Survival::Missing {
                     self.absent.push(line);
+                } else if matches!(change, Change::Replaced { .. }) {
+                    self.replaced += 1;
+                    if self.all { self.lines.push(line); }
                 } else {
                     self.lines.push(line);
                 }
@@ -629,9 +664,10 @@ impl Summary {
 
     fn finish(mut self, single: bool) -> Result<u8, Failure> {
         let unresolved = self.missing + self.history;
-        let status = if unresolved > 0 || self.moved || !self.signs.is_empty() {
+        let unclear = self.history + self.missing - self.replaced - self.urgent.len();
+        let status = if self.missing > 0 || !self.urgent.is_empty() || !self.signs.is_empty() {
             CHECK
-        } else if self.possible_overwrite || !self.known.is_empty() || !self.earlier.is_empty() {
+        } else if unclear > 0 || self.moved || self.possible_overwrite || !self.known.is_empty() || !self.earlier.is_empty() {
             REVIEW
         } else {
             0
@@ -647,20 +683,23 @@ impl Summary {
             self.urgent.push("Check the recycle bin before emptying it.".to_string());
         }
         if !single {
+            if self.replaced > 0 {
+                let (values, them) = if self.replaced == 1 { ("value was", "it") } else { ("values were", "them") };
+                self.urgent.push(format!("{} older {values} replaced by later edits and stay in MERGED history. Use --all to list {them}.", self.replaced));
+            }
             if self.possible_overwrite {
                 self.urgent.push("This check may be empty. Verify that you have both originals.".to_string());
             }
-            if status == CHECK {
+            if status == CHECK || unclear > 0 {
                 self.urgent.push("Keep the copies. Use show FILE --number N for each reported entry. Recover into a separate copy of MERGED if needed.".to_string());
             }
             if self.checked == 0 {
                 self.urgent.push("No current fields or attachments to check.".to_string());
             } else {
                 let current = self.checked - unresolved;
-                let unclear = unresolved - back;
-                let mut totals = format!("{current} current, {back} went back, {unclear} unclear.");
-                if unresolved > 0 {
-                    totals.push_str(&format!(" Of those needing a check, {} missing, {} only in history.", self.missing, self.history));
+                let mut totals = format!("{current} current, {back} older again, {} replaced, {unclear} unclear.", self.replaced);
+                if back + unclear > 0 {
+                    totals.push_str(&format!(" Of those needing a check, {} missing, {} only in history.", self.missing, self.history - self.replaced));
                 }
                 self.urgent.push(totals);
             }

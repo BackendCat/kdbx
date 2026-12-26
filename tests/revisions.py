@@ -329,7 +329,7 @@ def future_history():
             check(f"old password wins into {target.name}, {slots} slots", passwords(MERGED)[0], BASE)
             status, output, error = run(PROGRAM, "lost", A, B, MERGED, typed=b"pass\n" * 3)
             state = "missing from MERGED" if slots == 1 else "only in MERGED history"
-            why = "both changed or order unknown (check both)" if slots == 1 else "went back (check both)"
+            why = "the files cannot tell which edit is newer (check both)" if slots == 1 else "went back (check both)"
             line = f"Copy 2, entry 2, password at field 2: {why}, {state}"
             check("find the displaced password", (status, line in output, error),
                   (5, True, ""))

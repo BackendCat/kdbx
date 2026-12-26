@@ -59,14 +59,12 @@ For entry 2 in copy 1, run `./kdbx.sh show result/A --number 2`. Use the number
 reported for each unchanged file. Inspect the entries and their histories
 in a trusted editor.
 
+- **Missing** means MERGED has the value neither in the entry nor in its
+  history. Only your copies still have it.
 - **Went back** means MERGED uses a value the named copy remembers
-  as old. Check which value you still need.
-- **Check both** means the order is unclear or a value is missing.
-  A date in UTC points to the first version in the named copy's
-  history or current entry from which the MERGED value stayed the same.
-  A previous merge can leave the same history as a deliberate change.
-  Even an expected change gives 5. Check deletions and
-  the recycle bin before emptying it.
+  as old. The newer one is out of use.
+- **An older edit won** means both copies changed the value, and by the
+  dates in the files the later change is the one that lost.
 - An old value may have returned after a different one. Check whether
   you restored it on purpose. A version no source has can mean you
   edited MERGED or supplied the wrong originals.
@@ -75,21 +73,34 @@ in a trusted editor.
   history is cut. **If you never checked it, check it now**: an
   earlier merge can have lost the newer value.
 
-**1 - Check the originals and any return already in every copy.**
-can be the only copy of a password. Keep the original. For example, to
-find earlier version 1 of entry 2 in copy 1, run
+**1 - Look when you have a minute. Keep the copies until then.**
+Every current value of your copies is still in MERGED or its history.
+
+- **The later edit won** or **the files cannot tell which edit is newer**:
+  two devices may have changed the same value. One is current, the other
+  is in history. Dates come from the clocks of the devices. Check that the
+  current one is right.
+- An entry **moved to the recycle bin**: look there before emptying it.
+- An **earlier version** is missing. It can be the only copy of an old
+  password. Keep the original.
+
+To find earlier version 1 of entry 2 in copy 1, run
 `./kdbx.sh show --history result/A --number 2`. Use a trusted editor to
 recover it. A history limit can account for a missing version.
 
 If the check may be empty, verify the originals. Two paths may lead
 to the same file, or one copy may already contain the whole result.
 
-**0 - No warning found.** With the originals, all checked current
-fields and attachments are still current. This includes notes, user
-names, addresses, titles and custom fields. Use `--all` to see matches.
-Each field and attachment from source history also occurs somewhere
-in the result, current or earlier. This checks values, not complete
-versions or the number of copies. The check does not follow references
+**0 - Nothing to do.** With the originals, all checked current fields
+and attachments are still current, or a later edit replaced them and
+they are in the history of MERGED. One line then counts the replaced
+values, and `--all` shows each with the date in UTC of the change.
+This includes notes, user names, addresses, titles and custom fields.
+Each value from source history also occurs somewhere in the result.
+
+**Values are checked one by one, not as a pair.** A password and its
+recovery code can end up in different versions of the entry. If you
+changed both, look at them together. The check does not follow references
 or test whether a login works.
 
 **This covers one merge only.** An earlier merge, even by autosave,
