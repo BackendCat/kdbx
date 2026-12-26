@@ -9,7 +9,8 @@ use deflate::{Kernels, deflate};
 use inflate::inflate;
 
 /// How much work goes into the search for repeats, from 0 to 10.
-const EFFORT: u8 = 6;
+// At 6 the search can push a 1000-entry save over four times the payload.
+const EFFORT: u8 = 5;
 
 const HEADER_BYTES: usize = 10;
 const TRAILER_BYTES: usize = 8;
