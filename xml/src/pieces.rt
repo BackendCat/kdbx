@@ -54,6 +54,8 @@ const MOST_ATTRIBUTES: usize = 1000;
 
 /// The pieces of a document that has one element at the top, whose tags match, and that declares no document type.
 pub fn read(text: &[u8]) -> Option<Vec<Piece<'_>>>
+    ensures parsed { (pieces : _) → result ≡ Some pieces → specs.Parses text.now false [] (2 ^ 64 - 1) pieces }
+    ensures missing { result ≡ None → (pieces : _) → specs.Parses text.now false [] (2 ^ 64 - 1) pieces → ⊥ }
     ensures all { (pieces : _) → result ≡ Some pieces → specs.written_all pieces ≡ text.now }
     ensures formed { (pieces : _) → result ≡ Some pieces → specs.AreFormed pieces }
     ensures nested { (pieces : _) → result ≡ Some pieces → specs.Nested false [] pieces }
@@ -64,6 +66,8 @@ pub fn read(text: &[u8]) -> Option<Vec<Piece<'_>>>
 /// The same for no more than `most` pieces, where each attribute counts as four. The pieces take far more memory than the
 /// text, so for a text by others this ends before they take too much.
 pub fn read_within(text: &[u8], most: usize) -> Result<Vec<Piece<'_>>, Unread>
+    ensures parsed { (pieces : _) → result ≡ Ok pieces → specs.Parses text.now false [] most pieces }
+    ensures missing { (e pieces : _) → result ≡ Err e → specs.Parses text.now false [] most pieces → ⊥ }
     ensures all { (pieces : _) → result ≡ Ok pieces → specs.written_all pieces ≡ text.now }
     ensures formed { (pieces : _) → result ≡ Ok pieces → specs.AreFormed pieces }
     ensures nested { (pieces : _) → result ≡ Ok pieces → specs.Nested false [] pieces }
@@ -110,7 +114,8 @@ fn weight(piece: &Piece<'_>) -> usize
 
 /// If the piece can stand here: `open` has the names of the elements around it, and `started` tells if there was one yet.
 fn fits(started: bool, open: &[&[u8]], piece: &Piece) -> bool
-    ensures { result ≡ true → specs.Fits started (map (λ name. name.now) open.now) piece.now }
+    ensures missing { result ≡ false → specs.Fits started (map (λ name. name.now) open.now) piece.now → ⊥ }
+    ensures value { result ≡ true → specs.Fits started (map (λ name. name.now) open.now) piece.now }
 {
     match piece {
         Piece::Open(_) | Piece::Empty(_) => !open.is_empty() || !started,

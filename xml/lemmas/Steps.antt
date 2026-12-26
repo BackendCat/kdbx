@@ -2,7 +2,7 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.xml.specs use
-    PieceAt, AttributesAt, TagAt, AttributeAt, First, scan, AllIn, AreAttributes, AreFormed, Fits, IsAttribute, IsFormed, Lacks, Nested, has_started, is_in,
+    Parses, PieceAt, AttributesAt, TagAt, AttributeAt, First, scan, AllIn, AreAttributes, AreFormed, Fits, IsAttribute, IsFormed, Lacks, Nested, has_started, is_in,
     open_after, weight, weight_of_all, written, written_all, written_attribute, written_attributes
 from Rattle.xml.types use
     cuts-Class as Class, pieces-Attribute as Attribute, pieces-Piece as Piece, pieces-Tag as Tag
@@ -241,3 +241,40 @@ one-piece text (Piece.Text a) (Piece.Raw b) x y p q = grind elements
 one-piece text (Piece.Text a) (Piece.Instruction b) x y p q = grind elements
 one-piece text (Piece.Text a) (Piece.Close b h) x y p q = grind elements
 one-piece text (Piece.Text a) (Piece.Text b) x y p q = grind elements
+
+pub next-piece : (text : List ℕ) (started : Bool) (around : List (List ℕ)) (left : ℕ)
+    (p : Piece) (xs : List ℕ) (pieces : List Piece)
+    → text ≢ [] → PieceAt text p xs → Parses text started around left pieces
+    → (later : List Piece) × (pieces ≡ p ∷ later) × Fits started around p × (weight p ≤ left)
+      × Parses xs (has_started started p) (open_after around p) (left - weight p) later
+next-piece text started around left p xs [] some_left found run = absurd (some_left run.0)
+next-piece text started around left p xs (q ∷ qs) _ found (ys, _, read, fits, short, more) =
+    let (same, tail) = one-piece text q p ys xs read found in
+    (qs, ap (λ it. it ∷ qs) same, subst (Fits started around) same fits,
+     subst (λ it. weight it ≤ left) same short,
+     subst (λ it. Parses xs (has_started started it) (open_after around it) (left - weight it) qs) same
+       (subst (λ it. Parses it (has_started started q) (open_after around q) (left - weight q) qs) tail more))
+
+pub one-parse : (text : List ℕ) (started : Bool) (around : List (List ℕ)) (left : ℕ)
+    (a b : List Piece) → Parses text started around left a → Parses text started around left b → a ≡ b
+one-parse text started around left [] [] _ _ = refl
+one-parse text started around left [] (_ ∷ _) done more = absurd (more.1 done.0)
+one-parse text started around left (p ∷ ps) bs (xs, any, part, _, _, more) valid =
+    let (later, eq, _, _, tail) = next-piece text started around left p xs bs any part valid in
+    ap (λ it. p ∷ it) (one-parse xs (has_started started p) (open_after around p) (left - weight p) ps later more tail)
+      ∙ sym eq
+
+pub empty-run : (text : List ℕ) (started : Bool) (around : List (List ℕ)) (left : ℕ)
+    (pieces : List Piece) → text ≡ [] → Parses text started around left pieces → (started ≡ true) × (around ≡ [])
+empty-run text started around left [] _ p = (p.1, p.2)
+empty-run text started around left (_ ∷ _) empty p = absurd (p.1 empty)
+
+pub any-piece : (text : List ℕ) (started : Bool) (around : List (List ℕ)) (left : ℕ)
+    (pieces : List Piece) → text ≢ [] → Parses text started around left pieces
+    → (p : Piece) × ((rest : List ℕ) × PieceAt text p rest)
+any-piece text started around left [] any run = absurd (any run.0)
+any-piece text started around left (p ∷ ps) any run = (p, (run.0, run.2))
+
+pub all-scanned : (text : List ℕ) → AllIn Class.Space text → scan Class.Space text ≡ (text, [])
+all-scanned text all =
+    ap (scan Class.Space) (sym (append-nil text)) ∙ scanned Class.Space text [] all (λ b at. absurd (grind only at))

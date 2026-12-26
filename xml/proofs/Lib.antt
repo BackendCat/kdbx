@@ -4,6 +4,13 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_drop, at_take, drop_next
 from Rattle.xml.crate.needs use
+    pieces-fits-returns-clause-missing-goal,
+    pieces-read_within-returns-in_err-left-clause-missing-goal,
+    pieces-read_within-returns-then-not-fits-clause-missing-goal,
+    pieces-read_within-returns-in_err-next-clause-missing-goal,
+    pieces-read_within-returns-clause-missing-goal,
+    pieces-read_within-returns-clause-parsed-goal,
+    pieces-read_within-loop-rest-init-goal,
     pieces-piece-returns-in_err-behind-clause-missing-goal, pieces-piece-returns-in_err-tag-clause-missing-goal,
     pieces-piece-returns-in_err-behind-2-clause-missing-goal,
     pieces-tag-returns-then-len-ge1000-clause-missing-goal, pieces-tag-returns-clause-exact-goal,
@@ -16,9 +23,9 @@ from Rattle.xml.crate.needs use
     pieces-read_within-loop-rest-smaller-goal, pieces-read_within-returns-clause-nested-goal,
     pieces-tag-loop-rest-preserved-goal
 from Rattle.xml.specs use
-    First, TagAt, AttributesAt, scan, AllIn, AreAttributes, AreFormed, Fits, IsAttribute, IsFormed, IsName, Lacks, Nested, has_started, is_in,
+    Parses, First, TagAt, AttributesAt, scan, AllIn, AreAttributes, AreFormed, Fits, IsAttribute, IsFormed, IsName, Lacks, Nested, has_started, is_in,
     open_after, weight, weight_of_all, written, written_all, written_attribute, written_attributes
-from Rattle.xml.specs.Lemmas.Steps use first-equal, one-tag, attr-left, scanned, attribute-is, attributes-next, each-next, get_elem?-map, lacks, pieces-next, sign-is, some-around, weights-next, written-some
+from Rattle.xml.specs.Lemmas.Steps use any-piece, all-scanned, next-piece, empty-run, first-equal, one-tag, attr-left, scanned, attribute-is, attributes-next, each-next, get_elem?-map, lacks, pieces-next, sign-is, some-around, weights-next, written-some
 from Rattle.xml.types use cuts-Class as Class, pieces-Attribute as Attribute, pieces-Piece as Piece
 from native.Bool use eqb
 from native.List use
@@ -129,9 +136,42 @@ pieces-read_within-loop-rest-preserved known =
     let done = known.loop-rest.pieces in
     let next = known.in_ok-next.field-0.0 in
     let left = known.in_ok-next.field-0.1 in
-    let (all, formed, nested, within) = known.loop-rest.invariant in
+    let (all, formed, nested, within, forward, backward) = known.loop-rest.invariant in
     let grown : known.borrow-push-2.new ≡ done ++ [ next ] = known.push-2.ensures.value in
     let is_piece : known.piece.result ≡ some known.in_ok-next.field-0 = grind in
+    let names = map (λ name. name.now) in
+    let around = names known.loop-rest.open in
+    let started = known.loop-rest.started in
+    let lent : known.deref.result.now ≡ known.loop-rest.open = grind in
+    let fits_here : Fits started around next =
+      subst (λ names. Fits started (map (λ name. name.now) names) next) lent
+        (known.fits.ensures.value known.if-not-fits.is) in
+    let moved : (has_started started next ≡ known.match-next.started)
+        × (open_after around next ≡ map (λ name. name.now) known.match-next.open) =
+      elim known.match-next.branch [
+        | inl way ↦ (ap (has_started started) way.in-Open.is ∙ sym way.started-is,
+            ap (open_after around) way.in-Open.is
+            ∙ sym (map-append (λ name. name.now) known.loop-rest.open [ way.in-Open.field-0.name ])
+            ∙ sym (ap names (way.open-is ∙ way.push.ensures.value)))
+        | inr (inl way) ↦ (ap (has_started started) way.in-Empty.is ∙ sym way.started-is,
+            ap (open_after around) way.in-Empty.is ∙ sym (ap names way.open-is))
+        | inr (inr (inl way)) ↦ (ap (has_started started) way.in-Close.is ∙ sym way.started-is,
+            ap (open_after around) way.in-Close.is
+            ∙ ap (λ n. take (n - 1) around) (length-map known.loop-rest.open (λ name. name.now))
+            ∙ sym (map-take (λ name. name.now) (length known.loop-rest.open - 1) known.loop-rest.open)
+            ∙ sym (ap names (way.open-is ∙ way.pop.ensures.rest)))
+        | inr (inr (inr way)) ↦
+            elim way.in_default.is [
+              | inl it ↦ (ap (has_started started) it.is ∙ sym way.started-is, ap (open_after around) it.is ∙ sym (ap names way.open-is))
+              | inr (inl it) ↦ (ap (has_started started) it.is ∙ sym way.started-is, ap (open_after around) it.is ∙ sym (ap names way.open-is))
+              | inr (inr (inl it)) ↦ (ap (has_started started) it.is ∙ sym way.started-is, ap (open_after around) it.is ∙ sym (ap names way.open-is))
+              | inr (inr (inr it)) ↦ (ap (has_started started) it.is ∙ sym way.started-is, ap (open_after around) it.is ∙ sym (ap names way.open-is))
+            ]
+      ] in
+    let nonempty : known.loop-rest.rest.now ≢ [] = grind lengths in
+    let part = known.piece.ensures.exact known.in_ok-next.field-0 is_piece in
+    let short : weight next ≤ known.loop-rest.left = grind in
+    let budget : known.loop-rest.left - weight next ≡ known.in_ok-left.field-0 = grind in
     (all
       ∙ ap (λ it. written_all done ++ it) (known.piece.ensures.all known.in_ok-next.field-0 is_piece)
       ∙ sym (append_assoc (written_all done) (written next) left.now)
@@ -139,35 +179,6 @@ pieces-read_within-loop-rest-preserved known =
       subst AreFormed (sym grown)
         (each-next IsFormed done next formed (known.piece.ensures.formed known.in_ok-next.field-0 is_piece)),
       λ later follows.
-        let names = map (λ name. name.now) in
-        let around = names known.loop-rest.open in
-        let started = known.loop-rest.started in
-        let lent : known.deref.result.now ≡ known.loop-rest.open = grind in
-        let fits_here : Fits started around next =
-          subst (λ names. Fits started (map (λ name. name.now) names) next) lent
-            (known.fits.ensures.value known.if-not-fits.is) in
-        let moved : (has_started started next ≡ known.match-next.started)
-            × (open_after around next ≡ map (λ name. name.now) known.match-next.open) =
-          elim known.match-next.branch [
-            | inl way ↦ (ap (has_started started) way.in-Open.is ∙ sym way.started-is, 
-                ap (open_after around) way.in-Open.is
-                ∙ sym (map-append (λ name. name.now) known.loop-rest.open [ way.in-Open.field-0.name ])
-                ∙ sym (ap names (way.open-is ∙ way.push.ensures.value)))
-            | inr (inl way) ↦ (ap (has_started started) way.in-Empty.is ∙ sym way.started-is, 
-                ap (open_after around) way.in-Empty.is ∙ sym (ap names way.open-is))
-            | inr (inr (inl way)) ↦ (ap (has_started started) way.in-Close.is ∙ sym way.started-is, 
-                ap (open_after around) way.in-Close.is
-                ∙ ap (λ n. take (n - 1) around) (length-map known.loop-rest.open (λ name. name.now))
-                ∙ sym (map-take (λ name. name.now) (length known.loop-rest.open - 1) known.loop-rest.open)
-                ∙ sym (ap names (way.open-is ∙ way.pop.ensures.rest)))
-            | inr (inr (inr way)) ↦ 
-                elim way.in_default.is [
-                  | inl it ↦ (ap (has_started started) it.is ∙ sym way.started-is, ap (open_after around) it.is ∙ sym (ap names way.open-is))
-                  | inr (inl it) ↦ (ap (has_started started) it.is ∙ sym way.started-is, ap (open_after around) it.is ∙ sym (ap names way.open-is))
-                  | inr (inr (inl it)) ↦ (ap (has_started started) it.is ∙ sym way.started-is, ap (open_after around) it.is ∙ sym (ap names way.open-is))
-                  | inr (inr (inr it)) ↦ (ap (has_started started) it.is ∙ sym way.started-is, ap (open_after around) it.is ∙ sym (ap names way.open-is))
-                ]
-          ] in
         let ahead : Nested (has_started started next) (open_after around next) later =
           subst (λ is_open. Nested (has_started started next) is_open later) (sym moved.1)
             (subst (λ is_started. Nested is_started (map (λ name. name.now) known.match-next.open) later) (sym moved.0)
@@ -176,7 +187,18 @@ pieces-read_within-loop-rest-preserved known =
           (nested (next ∷ later) (fits_here, ahead)),
       (let heavier : weight_of_all known.borrow-push-2.new ≡ weight_of_all done + weight next =
           ap weight_of_all grown ∙ weights-next done next in
-        grind (heavier, within)))
+        grind (heavier, within)),
+      λ later follows.
+        let more : Parses left.now (has_started started next) (open_after around next) (known.loop-rest.left - weight next) later =
+              grind only (moved, budget, follows) in
+        subst (Parses known.args.text.now false [] known.args.most)
+          (sym (ap (λ it. it ++ later) grown ∙ append_assoc done [ next ] later))
+          (forward (next ∷ later) (left.now, nonempty, part, fits_here, short, more)),
+      λ ps run.
+        let (bs, earlier) = backward ps run in
+        let (later, _, _, _, more) = next-piece known.loop-rest.rest.now started around known.loop-rest.left next left.now bs
+              nonempty part earlier in
+        (later, grind only (moved, budget, more)))
 
 pub pieces-read_within-returns-clause-nested {𝓁} : pieces-read_within-returns-clause-nested-goal {𝓁}
 pieces-read_within-returns-clause-nested known pieces found =
@@ -234,7 +256,7 @@ pieces-attribute-returns-clause-formed known read found =
       λ none. absurd (grind only (none, known.is_empty.ensures.value, known.if-is_empty.is)),
       known.split_while-gap.ensures.within,
       (λ none. absurd (grind only (none, known.is_empty-else-is_empty.ensures.value, known.if-is_empty-else-is_empty.is)), known.split_while-name.ensures.within),
-      (known.split_while-before.result.0.now, known.split_while-after.result.0.now, 
+      (known.split_while-before.result.0.now, known.split_while-after.result.0.now,
         known.index-sign.ensures.value ∙ cut.0,
         known.split_while-before.ensures.within, known.split_while-after.ensures.within),
       elim known.not-then-quote-ne34.branch [ inl way ↦ inl way.if-quote-ne34.is | inr way ↦ inr way.if-quote-ne39.is ],
@@ -403,3 +425,56 @@ pieces-piece-returns-in_err-behind-2-clause-missing known _ (Piece.Close a g) re
     grind with_elements
 pieces-piece-returns-in_err-behind-2-clause-missing known _ (Piece.Text a) rest valid =
     grind with_elements
+
+pub pieces-read_within-loop-rest-init {𝓁} : pieces-read_within-loop-rest-init-goal {𝓁}
+pieces-read_within-loop-rest-init known =
+    (grind (with_lists, append-nil), grind (with_elements, with_lists), grind with_lists, grind with_lists,
+      λ later run. grind with_lists, λ all run. (all, grind with_lists))
+
+pub pieces-read_within-returns-clause-parsed {𝓁} : pieces-read_within-returns-clause-parsed-goal {𝓁}
+pieces-read_within-returns-clause-parsed known pieces found =
+    let closed : known.loop-rest.open ≡ [] = grind (with_lists, lengths) in
+    let run = known.loop-rest.invariant.4 [] (grind lengths, grind, ap (map (λ name. name.now)) closed) in
+    grind (run, append-nil)
+
+pub pieces-read_within-returns-clause-missing {𝓁} : pieces-read_within-returns-clause-missing-goal {𝓁}
+pieces-read_within-returns-clause-missing known e pieces failed valid =
+    let (bs, run) = known.loop-rest.invariant.5 pieces valid in
+    let text = known.loop-rest.rest.now in
+    let around = map (λ name. name.now) known.loop-rest.open in
+    let closed = empty-run text known.loop-rest.started around known.loop-rest.left bs (grind lengths) run in
+    grind (with_lists, lengths, closed, length-map known.loop-rest.open (λ name. name.now))
+
+pub pieces-read_within-returns-in_err-next-clause-missing {𝓁} : pieces-read_within-returns-in_err-next-clause-missing-goal {𝓁}
+pieces-read_within-returns-in_err-next-clause-missing known e pieces failed valid =
+    let (bs, run) = known.loop-rest.invariant.5 pieces valid in
+    let text = known.loop-rest.rest.now in
+    let around = map (λ name. name.now) known.loop-rest.open in
+    let missing = known.piece.ensures.missing grind in
+    let (p, (rest, part)) = any-piece text known.loop-rest.started around known.loop-rest.left bs (grind lengths) run in
+    missing p rest part
+
+pub pieces-read_within-returns-then-not-fits-clause-missing {𝓁} : pieces-read_within-returns-then-not-fits-clause-missing-goal {𝓁}
+pieces-read_within-returns-then-not-fits-clause-missing known e pieces failed valid =
+    let (bs, run) = known.loop-rest.invariant.5 pieces valid in
+    let text = known.loop-rest.rest.now in
+    let around = map (λ name. name.now) known.loop-rest.open in
+    let (p, xs) = known.in_ok-next.field-0 in
+    let (_, _, fits, short, _) = next-piece text known.loop-rest.started around known.loop-rest.left p xs.now bs
+          (grind lengths) (known.piece.ensures.exact known.in_ok-next.field-0 grind) run in
+    known.fits.ensures.missing known.if-not-fits.is (grind (with_lists, fits))
+
+pub pieces-read_within-returns-in_err-left-clause-missing {𝓁} : pieces-read_within-returns-in_err-left-clause-missing-goal {𝓁}
+pieces-read_within-returns-in_err-left-clause-missing known e pieces failed valid =
+    let (bs, run) = known.loop-rest.invariant.5 pieces valid in
+    let text = known.loop-rest.rest.now in
+    let around = map (λ name. name.now) known.loop-rest.open in
+    let (p, xs) = known.in_ok-next.field-0 in
+    let (_, _, fits, short, _) = next-piece text known.loop-rest.started around known.loop-rest.left p xs.now bs
+          (grind lengths) (known.piece.ensures.exact known.in_ok-next.field-0 grind) run in
+    grind short
+
+pub pieces-fits-returns-clause-missing {𝓁} : pieces-fits-returns-clause-missing-goal {𝓁}
+pieces-fits-returns-clause-missing known failed fits =
+    let names = map (λ name. name.now) known.args.open.now in
+    grind (with_lists, with_elements, lengths, length-map known.args.open.now (λ name. name.now), get_elem?-map, all-scanned)

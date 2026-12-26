@@ -5,7 +5,7 @@ from Rattle.xml.crate.given use
     cuts-split_at-given, cuts-split_while-given, pieces-read_within-given, pieces-tag-given, text-meaning-given,
     text-number-given, writing-write-given, writing-write_tag-given
 from Rattle.xml.specs use
-    AttributesAt, AreAttributes, AreFormed, IsReadOn, Means, Nested, is_in, weight_of_all, written_all, written_attributes
+    Parses, AttributesAt, AreAttributes, AreFormed, IsReadOn, Means, Nested, is_in, weight_of_all, written_all, written_attributes
 from Rattle.xml.types use pieces-Attribute as Attribute, pieces-Piece as Piece
 from native.List use drop, get_elem?, length
 from std.Bool use false, true
@@ -48,7 +48,11 @@ pieces-read_within = record {
       × ((later : List Piece)
           → Nested now.started (map (λ name. name.now) now.open) later
           → Nested false [] (now.pieces ++ later))
-      × (now.left + weight_of_all now.pieces ≡ now.most);
+      × (now.left + weight_of_all now.pieces ≡ now.most)
+      × ((later : List Piece) → Parses now.rest.now now.started (map (λ name. name.now) now.open) now.left later
+          → Parses now.text.now false [] now.most (now.pieces ++ later))
+      × ((all : List Piece) → Parses now.text.now false [] now.most all
+          → (later : List Piece) × Parses now.rest.now now.started (map (λ name. name.now) now.open) now.left later);
   loop-rest-measure = λ now. length now.rest;
 }
 
