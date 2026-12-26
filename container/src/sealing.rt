@@ -39,7 +39,7 @@ pub fn seal_container(
     if settings.is_packed && content.len() >= 1 << 32 {
         return Err(Error::Unwritable);
     }
-    let transformed = transformed(&settings.derivation, &composite(secret)?);
+    let transformed = transformed(&settings.derivation, &composite(secret)?, limits);
     let keys = keys(settings.seed, &transformed);
     let text = encrypted(settings.cipher, &keys.cipher, &packed(settings.is_packed, content));
 

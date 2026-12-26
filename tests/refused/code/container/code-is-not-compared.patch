@@ -3,7 +3,7 @@ Refused: right after `code known.keys-keys.result.codes`, and the other has `0` 
 +++ b/src/lib.rt
 @@ -54,7 +54,7 @@
      let settings = settings(&header.fields, limits)?;
-     let transformed = transformed(&settings.derivation, &composite(secret)?);
+     let transformed = transformed(&settings.derivation, &composite(secret)?, limits);
      let keys = keys(settings.seed, &transformed);
 -    if &code(&keys.codes, u64::MAX, head) != head_code {
 +    if &code(&keys.codes, 0, head) != head_code {

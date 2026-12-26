@@ -59,7 +59,7 @@ pub fn open_container<'a>(file: &'a [u8], secret: &Secret, limits: &Limits) -> R
     }
 
     let settings = settings(&header.fields, limits)?;
-    let transformed = transformed(&settings.derivation, &composite(secret)?);
+    let transformed = transformed(&settings.derivation, &composite(secret)?, limits);
     let keys = keys(settings.seed, &transformed);
     if &code(&keys.codes, u64::MAX, head) != head_code {
         return Err(Error::WrongKey);

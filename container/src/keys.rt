@@ -2,7 +2,7 @@
 
 use super::errors::Error;
 use super::key_file::key_of;
-use super::settings::Derivation;
+use super::settings::{Derivation, Limits};
 use aes::aes256_repeated;
 use argon2::{Inputs, argon2};
 use kdf::hmac_sha256;
@@ -37,8 +37,11 @@ pub fn composite(secret: &Secret) -> Result<[u8; 32], Error>
     Ok(sha256(&parts))
 }
 
-pub fn transformed(derivation: &Derivation, composite: &[u8; 32]) -> [u8; 32]
-    requires { specs.IsPossible derivation.now }
+/// The only place that calls Argon2 and the repeated AES. `limits` is there for the contract alone: a caller proves that the
+/// cost is within them.
+pub fn transformed(derivation: &Derivation, composite: &[u8; 32], limits: &Limits) -> [u8; 32]
+    requires possible { specs.IsPossible derivation.now }
+    requires cheap { specs.IsWithin limits.now derivation.now }
     ensures { result ≡ specs.transformed derivation.now composite.now }
 {
     match *derivation {

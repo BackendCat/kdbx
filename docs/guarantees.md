@@ -60,7 +60,7 @@ Tests are in `tests/`, named as `file: function`.
 | Promise | Held by | Where |
 |---|---|---|
 | No input makes it panic or run for ever | proof, except where there is too little memory | `#![total]` in `src/lib.rt` and `container/src/lib.rt`; `compare.py: odd_contents` |
-| No key is derived whose cost is above the limits | proof | `open_container` (`IsWithin`); `compare.py: wrong_files` |
+| No key is derived whose cost is above the limits | proof that the one function which derives gets only costs within the limits that it is given; tests that these are the caller's | `transformed` (`IsWithin`); `compare.py: wrong_files` |
 | No document of more than 16,777,216 pieces is read, where an attribute counts as four. That bounds the memory: [below](#how-much-memory) | proof for the number, measured for the memory | `read_content` (`few`); `compare.py: most_pieces` |
 | A file has one reading: no other header or content fits the same file, secret and limits | proof | [one-reading](../container/specs/Lemmas/Reading.antt) |
 | What `seal` writes, `open` and `read_content` take again with the same secret and limits, and it is the same document | proof, tests | [opens-what-is-sealed](../specs/Lemmas/Saved.antt), [the calls](../src/round_trip.rt); `writing.py: every_kind` |

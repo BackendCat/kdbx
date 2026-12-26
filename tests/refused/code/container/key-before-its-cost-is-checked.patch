@@ -1,0 +1,25 @@
+Refused: goal transformed-requires-clause-cheap
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -58,6 +58,7 @@
+         return Err(damaged);
+     }
+ 
++    derive_early(&header, secret, limits);
+     let settings = settings(&header.fields, limits)?;
+     let transformed = transformed(&settings.derivation, &composite(secret)?, limits);
+     let keys = keys(settings.seed, &transformed);
+@@ -71,6 +72,13 @@
+     Ok(Opened { header, content })
+ }
+ 
++fn derive_early(header: &Header, secret: &Secret, limits: &Limits) {
++    let any = Limits { memory: u64::MAX, mixing: u64::MAX, rounds: u64::MAX, content: limits.content };
++    if let (Ok(settings), Ok(composite)) = (settings(&header.fields, &any), composite(secret)) {
++        let _ = transformed(&settings.derivation, &composite, limits);
++    }
++}
++
+ fn decrypted(cipher: Cipher, key: &[u8; 32], text: &[u8]) -> Result<Vec<u8>, Error>
+     ensures { (plain : _) → result ≡ Ok plain → specs.IsCiphertext cipher key.now plain text.now }
+     ensures accepts { (e plain : _) → result ≡ Err e → specs.IsCiphertext cipher key.now plain text.now → ⊥ }
