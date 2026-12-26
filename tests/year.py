@@ -13,6 +13,8 @@ FILE = WORK / "A.kdbx"
 PEER = WORK / "B.kdbx"
 MERGED = WORK / "merged.kdbx"
 KEY = b"pass\n"
+UNFINISHED = ("the new password can't be read: missing newline. Nothing was changed. "
+              "To end the line use printf '%s\\n' \"$new_password\"\n")
 WRONG_KEY = ("the password or the key file is wrong, or the file needs a hardware key too, which can't be used here. "
              "(Or somebody changed the start of the file so that it looks whole.)\n")
 
@@ -59,7 +61,7 @@ def year():
         password = opened(FILE).find_entries(title="Bank", first=True).password.encode()
         command, typed, expected = rng.choice([
             (edit, KEY + password + b"\r\n", (0, "already so, so nothing was written: Bank\n", "")),
-            (edit, KEY + b"part", (2, "", "the new password can't be read: end the line with Enter or a newline\n")),
+            (edit, KEY + b"part", (2, "", UNFINISHED)),
             (edit, KEY + b"\n", (2, "", "the new password is empty. Nothing was changed\n")),
             (["show", FILE, "Absent"], KEY, (1, "", "there is no such entry\n")),
             (["list", FILE], b"wrong\n", (3, "", WRONG_KEY)),

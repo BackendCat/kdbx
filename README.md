@@ -47,6 +47,20 @@ ENTRY is a title or path as `list` prints it, `--number N`, or both, which must 
 
 Give the file password first unless you use `--no-password`. It can end at EOF. For `add` and `edit --password`, end the new entry password with LF or CRLF. Spaces stay. An empty or unfinished line is refused. [kdbx.sh](programs/kdbx_cli/kdbx.sh) hides what you type. Press Enter both times. `--generate` reads no entry password.
 
+For a script, use the shell's built-in `printf` with single-line passwords. Keep tracing off and the variables private.
+
+```sh
+printf '%s\n%s\n' "$file_password" "$new_password" | ./kdbx.sh edit --password FILE ENTRY
+```
+
+If a program supplies the new password, wait for it to succeed before adding the newline. An unconditional `echo` could
+turn a failed program's partial output into your password. This works whether or not the program ends its answer with LF.
+
+```sh
+new_password=$(the-program) &&
+  printf '%s\n%s\n' "$file_password" "$new_password" | ./kdbx.sh edit --password FILE ENTRY
+```
+
 **After an edit**, check how many earlier versions the file removed and whether it kept the one you just replaced.
 If it removed that one, keep the named `.bak` for recovery. Setting a missing URL or user name to empty leaves it absent.
 With no change there is no new version, save or backup.

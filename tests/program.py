@@ -355,7 +355,7 @@ def new_password_in_a_terminal():
     another = [*asked[:2], (b"the same again: ", b"other\n")]
     empty = [asked[0], (b"new password for the entry: ", b"\n")]
     # A later newline must not complete an earlier partial read from a canonical terminal.
-    cut = b"the new password can't be read: end the line with Enter or a newline\n"
+    cut = b"the new password can't be read: press Enter to end the line. Nothing was changed\n"
     for name, answers, status, message in [
         ("Ctrl+D mid-line", [asked[0], (asked[1][0], b"new\x04\nnew\n")], NOT_DONE, cut),
         ("Ctrl+D at confirmation", [*asked[:2], (asked[2][0], b"new\x04\n")], NOT_DONE, cut),

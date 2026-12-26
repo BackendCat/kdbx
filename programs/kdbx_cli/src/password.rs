@@ -65,7 +65,10 @@ fn line(prompt: &str, needs_end: bool) -> io::Result<Vec<u8>> {
 
     match crate::line::before_lf(&line) {
         Some(text) => line.truncate(text.len()),
-        None if needs_end => return Err(io::Error::other("end the line with Enter or a newline")),
+        None if needs_end && is_terminal => return Err(io::Error::other("press Enter to end the line. Nothing was changed")),
+        None if needs_end => return Err(io::Error::other(
+            "missing newline. Nothing was changed. To end the line use printf '%s\\n' \"$new_password\"",
+        )),
         None if line.is_empty() => return Err(io::Error::other("the input is empty")),
         None => {}
     }
