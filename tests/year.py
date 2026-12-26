@@ -1,0 +1,96 @@
+"""A year of saves, retries and conflict copies. Run separately with keepassxc-cli installed."""
+
+import random
+import shutil
+import subprocess
+
+from checking import BUILT, ENVIRONMENT, WORK, check, opened, report, run, saved_by_keepassxc, skip
+from sealing import Stream, content, seal
+from trees import complete
+
+PROGRAM = BUILT / "kdbx_cli"
+FILE = WORK / "A.kdbx"
+PEER = WORK / "B.kdbx"
+MERGED = WORK / "merged.kdbx"
+KEY = b"pass\n"
+WRONG_KEY = ("the password or the key file is wrong, or the file needs a hardware key too, which can't be used here. "
+             "(Or somebody changed the start of the file so that it looks whole.)\n")
+
+
+def compare(day, path):
+    """Check every displayed field against that copy, including history in file order."""
+    entries = opened(path).tree.findall("Root/Group/Entry")
+    [bank] = [entry for entry in entries if entry.findtext("String[Key='Title']/Value") == "Bank"]
+    lines = ["Bank"]
+    for number, entry in enumerate([bank, *bank.findall("History/Entry")]):
+        if number:
+            lines.append(f"earlier version {number}")
+        for field in entry.findall("String"):
+            lines.append(f"  {field.findtext('Key')}: {field.findtext('Value')}")
+    shown = run(PROGRAM, "show", "--history", "--reveal", path, "Bank", typed=KEY)
+    check(f"{day} {path.name} history", shown, (0, "\n".join(lines) + "\n", ""))
+    current = run("keepassxc-cli", "show", "-q", "-s", "-a", "Password", path, "Bank", typed=KEY)
+    check(f"{day} {path.name} current", current, (0, bank.findtext("String[Key='Password']/Value") + "\n", ""))
+
+
+def fork(day):
+    PEER.write_bytes(FILE.read_bytes())
+    for path in FILE, PEER:
+        password = f"{day}-{path.stem}"
+        status, _, error = saved_by_keepassxc("edit", "-p", path, "Bank", typed=KEY + password.encode() + b"\n")
+        check(f"{day} edit {path.name}: {error}", (status, opened(path).find_entries(title="Bank", first=True).password), (0, password))
+
+    MERGED.write_bytes(FILE.read_bytes())
+    status, _, error = saved_by_keepassxc("merge", "-s", MERGED, PEER, typed=KEY)
+    check(f"{day} merge: {error}", status, 0)
+    for path in PEER, MERGED:
+        compare(day, path)
+
+
+def year():
+    rng = random.Random(2612)
+    FILE.write_bytes(seal(content(complete(Stream(b"i" * 64)), [b"attached"])))
+    edit = ["edit", "--password", FILE, "Bank"]
+    for day in range(1, 366):
+        if day % 30 == 0:
+            fork(day)
+        before = FILE.read_bytes()
+        backups = set(WORK.glob("*.bak"))
+        password = opened(FILE).find_entries(title="Bank", first=True).password.encode()
+        command, typed, expected = rng.choice([
+            (edit, KEY + password + b"\r\n", (0, "already so, so nothing was written: Bank\n", "")),
+            (edit, KEY + b"part", (2, "", "the new password can't be read: end the line with Enter or a newline\n")),
+            (edit, KEY + b"\n", (2, "", "the new password is empty. Nothing was changed\n")),
+            (["show", FILE, "Absent"], KEY, (1, "", "there is no such entry\n")),
+            (["list", FILE], b"wrong\n", (3, "", WRONG_KEY)),
+            (["add", "--generate", FILE, f"Card-{day}"], KEY, None),
+        ])
+        if expected is None:
+            add(day, command, before, backups)
+        else:
+            check(f"{day} reply", run(PROGRAM, *command, typed=typed), expected)
+            check(f"{day} unchanged", (FILE.read_bytes() == before, set(WORK.glob("*.bak"))), (True, backups))
+        compare(day, FILE)
+
+
+def add(day, command, before, backups):
+    title = command[-1]
+    with open("/dev/full", "wb") as full:
+        output = full if day % 2 else subprocess.PIPE
+        done = subprocess.run([PROGRAM, *command], input=KEY, stdout=output, stderr=output, env=ENVIRONMENT, timeout=30)
+
+    [backup] = set(WORK.glob("*.bak")) - backups
+    check(f"{day} predecessor", backup.read_bytes() == before, True)
+    check(f"{day} saved once", len(opened(FILE).find_entries(title=title)), 1)
+    if output == subprocess.PIPE:
+        receipt = f"the entry was added: {title}\nthe file as it was: {backup}\n"
+        check(f"{day} receipt", (done.returncode, done.stdout.decode(), done.stderr), (0, receipt, b""))
+    else:
+        check(f"{day} lost report", done.returncode, 4)
+
+
+if shutil.which("keepassxc-cli"):
+    year()
+else:
+    skip("a year with KeePassXC", "keepassxc-cli is not here")
+report("365 days, seed 2612")
