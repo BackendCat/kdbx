@@ -30,7 +30,7 @@ use blocks::read_blocks;
 use kdbx_chacha20::chacha20_in_place;
 use gzip::GzipError;
 use header::read_header;
-use keys::{code, is_same, composite, keys, transformed};
+use keys::{code, composite, is_same, keys, transformed};
 use settings::{Cipher, settings};
 use sha256::sha256;
 
