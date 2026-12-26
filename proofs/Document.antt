@@ -7,7 +7,7 @@ from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_drop, drop_next
 from Rattle.kdbx.crate.needs use
     document-are_alike-loop-i-preserved-goal, document-are_alike-returns-goal, document-impl-Document-a-seal-returns-goal, document-impl-Document-a-view-returns-goal
-from Rattle.kdbx.specs use AreOpened, Each, IsBinary, IsContent, Reads, binary_values
+from Rattle.kdbx.specs use AreOpened, Each, IsBinary, IsContent, Reads, flat, binary_values
 from Rattle.kdbx.specs.Document use IsDocument, IsRestreamed, IsViewOf, rekeyed
 from RattleGenerated.Prelude use Some
 from native.List use length, drop, get_elem?
@@ -27,25 +27,22 @@ pub document-impl-Document-a-view-returns {𝓁} : document-impl-Document-a-view
 document-impl-Document-a-view-returns known vault found =
     let document = known.args.self.now in
     let pieces = known.in_ok-pieces.field-0 in
-    let events = known.in_ok-events.field-0.0 in
-    let opened = known.in_ok-events.field-0.1 in
+    let opened = known.in_ok-opened.field-0 in
     let binaries = known.in_ok-binaries.field-0 in
     let groups = known.in_ok-groups.field-0.0 in
     let entries = known.in_ok-groups.field-0.1 in
-    let (nodes, is_flat, shows) = known.read_document-groups.ensures.value known.in_ok-groups.field-0 known.in_ok-groups.is in
+    let (nodes, reads, shows) = known.read_document-groups.ensures.value known.in_ok-groups.field-0 known.in_ok-groups.is in
     let is_read : known.tape.result ≡ Some pieces = grind only (known.ok_or-pieces.ensures.value, known.in_ok-pieces.is) in
     let is_text : known.deref-2.result.now ≡ document.text = grind with_elements in
     let is_fields : known.deref.result.now ≡ document.fields = grind with_elements in
-    let is_events : known.deref-3.result.now ≡ events = grind with_elements in
+    let is_values : known.deref-3.result.now ≡ opened = grind with_elements in
     let is_opened : known.deref-4.result.now ≡ opened = grind with_elements in
-    let reads : Reads 0 pieces events opened =
-        (known.read_events-events.ensures.value known.in_ok-events.field-0 known.in_ok-events.is) in
     let same : record { groups = groups; entries = entries; binaries = binaries } ≡ vault = grind only found in
     let is_there : groups ≢ [] = grind with_elements in
     subst (λ it. IsViewOf document it) same
       (pieces, (nodes, (opened,
         (sym (known.tape.ensures.all pieces is_read ∙ is_text), known.tape.ensures.formed pieces is_read, known.tape.ensures.nested pieces is_read),
-        subst (λ it. Reads 0 pieces it opened) (sym is_events ∙ is_flat) reads,
+        subst (Reads 0 pieces (flat nodes)) is_values reads,
         subst (λ it. Each IsBinary (binary_values it) (map (λ it. it.now) binaries)) is_fields
           (known.binaries-binaries.ensures.value binaries known.in_ok-binaries.is),
         rw (sym is_opened, sym known.len.ensures.value) shows,

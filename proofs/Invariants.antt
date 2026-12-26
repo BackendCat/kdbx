@@ -7,7 +7,7 @@ from Rattle.kdbx.crate.given use
     expected-below_new-given, expected-copied-given, expected-copied_fields-given, expected-in_new-given, expected-version_count-given,
     expected-with_value-given, expected-with_values-given,
     document-are_alike-given, document-with_key-given, document-with_values-given,
-    events-attribute-given, events-is_blank-given, events-read_events-given, events-same_events-given, events-protected-given, vault-binaries-given, vault-pair-given,
+    events-attribute-given, events-is_blank-given, events-same_events-given, events-protected-given, vault-binaries-given, vault-pair-given,
     edits-has_no_other-given, edits-spaceless-given, standing-is_among-given, standing-placed-given, standing-standing_behind-given, standing-text_there-given,
     steps-is_whole-given, steps-marked-given, vault-read_document-given, vault-skip-given, writing-entry-given, writing-escaped-given
 from Rattle.kdbx.specs use Each, IsBinary, IsBlank, Nodes, Reads, Selects, binary_values, elements, flat, held, leaves
@@ -31,14 +31,6 @@ from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
-abbrev pub events-read_events {𝓁} : events-read_events-given {𝓁, _}
-events-read_events = record {
-  loop-rest = λ now. (events : List Event) (sealed : List ℕ)
-      → Reads (length now.sealed) now.rest events sealed
-      → Reads 0 now.pieces.now (now.events ++ events) (now.sealed ++ sealed);
-  loop-rest-measure = λ now. length now.rest;
-}
-
 abbrev pub events-attribute {𝓁} : events-attribute-given {𝓁, _}
 events-attribute = record {
   loop-it = λ now. (values : List (List ℕ))
@@ -55,27 +47,6 @@ abbrev pub held_leaf : {A : Type 0} (leaf_of_it : A → Leaf) → Option A → L
 held_leaf _ none = []
 held_leaf leaf_of_it (some it) = [ leaf_of_it it ]
 
-abbrev pub vault-read_document {𝓁} : vault-read_document-given {𝓁, _}
-vault-read_document = record {
-  loop-rest = λ now.
-      IsSound now.reader
-      × (now.reader.opened ≡ now.opened)
-      × (now.reader.binaries ≡ now.binaries)
-      × ((all : List Group) (all_entries : List Entry)
-          → Completes now.opened.now now.binaries (reverse now.reader.around) now.reader.place now.rest.now now.reader.groups
-              now.reader.entries all all_entries
-          → Completes now.opened.now now.binaries [] Place.Top now.events.now [] [] all all_entries);
-  loop-rest-measure = λ now. length now.rest;
-}
-
-abbrev pub vault-binaries {𝓁} : vault-binaries-given {𝓁, _}
-vault-binaries = record {
-  loop-field = λ now. (later : List (List ℕ))
-      → Each IsBinary (binary_values now.field-iterator) later
-      → Each IsBinary (binary_values now.fields.now) (map (λ it. it.now) now.binaries ++ later);
-}
-
--- What is left of an element, and what was found in it before.
 abbrev pub vault-pair {𝓁} : vault-pair-given {𝓁, _}
 vault-pair = record {
   loop-rest = λ now. (nodes : Nodes) (behind : List Event)
@@ -267,4 +238,25 @@ abbrev pub events-protected {𝓁} : events-protected-given {𝓁, _}
 events-protected = record {
   loop-rest = λ now. Unit {0};
   loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub vault-read_document {𝓁} : vault-read_document-given {𝓁, _}
+vault-read_document = record {
+  loop-rest = λ now.
+      (seen : List Event) × SeenSoFar now.pieces.now now.rest seen now.sealed
+      × IsSound now.reader
+      × (now.reader.opened ≡ now.opened)
+      × (now.reader.binaries ≡ now.binaries)
+      × ((tail : List Event) (all : List Group) (all_entries : List Entry)
+          → Completes now.opened.now now.binaries (reverse now.reader.around) now.reader.place (now.pending ++ tail) now.reader.groups
+              now.reader.entries all all_entries
+          → Completes now.opened.now now.binaries [] Place.Top (seen ++ tail) [] [] all all_entries);
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub vault-binaries {𝓁} : vault-binaries-given {𝓁, _}
+vault-binaries = record {
+  loop-field = λ now. (later : List (List ℕ))
+      → Each IsBinary (binary_values now.field-iterator) later
+      → Each IsBinary (binary_values now.fields.now) (map (λ it. it.now) now.binaries ++ later);
 }

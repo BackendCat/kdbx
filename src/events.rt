@@ -29,21 +29,8 @@ pub enum Value {
     Protected { start: usize, end: usize },
 }
 
-/// The events, and the encrypted bytes of all protected values, one behind the other.
-pub fn read_events<'a>(pieces: &Tape<'a>) -> Result<(Vec<Event<'a>>, Vec<u8>), Error>
-    ensures { (it : _) → result ≡ Ok it → specs.Reads 0 pieces.now it.0 it.1 }
-{
-    let mut events = Vec::new();
-    let mut sealed = Vec::new();
-    let mut rest = pieces.cursor();
-    while !rest.is_empty() {
-        rest = next(rest, &mut events, &mut sealed)?;
-    }
-    Ok((events, sealed))
-}
-
 /// Adds what the front of `pieces` is, and gives what is behind that front.
-fn next<'t, 'a>(pieces: Cursor<'t, 'a>, events: &mut Vec<Event<'a>>, sealed: &mut Vec<u8>) -> Result<Cursor<'t, 'a>, Error>
+pub fn next<'t, 'a>(pieces: Cursor<'t, 'a>, events: &mut Vec<Event<'a>>, sealed: &mut Vec<u8>) -> Result<Cursor<'t, 'a>, Error>
     requires { 0 < length pieces }
     ensures {
         (rest : _) → result ≡ Ok rest

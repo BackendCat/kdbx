@@ -12,7 +12,7 @@ from Rattle.kdbx.crate.needs use
     events-attribute-loop-it-preserved-goal, events-attribute-returns-goal, events-next-returns-goal,
     events-next-returns-in-Some-goal, events-only_text-returns-clause-some-goal,
     events-only_text-returns-in-Close-clause-some-goal,
-    events-read_events-returns-goal, vault-protected_values-returns-goal, vault-streamed-returns-goal
+    vault-protected_values-returns-goal, vault-streamed-returns-goal
 from Rattle.kdbx.specs use
     AreOpened, HasMore, IsOnlyText, Reads, Says, Selects, Steps, empty_leaf, finish, held, leaf, none_left, nothing, other, passed, start,
     this
@@ -27,17 +27,6 @@ from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌≢◌
 from std.Option use none, some, some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
-
-pub events-read_events-returns {𝓁} : events-read_events-returns-goal {𝓁}
-events-read_events-returns known it found =
-    let pieces = known.args.pieces.now in
-    let none_left : known.loop-rest.rest ≡ [] = grind (lengths, known.loop-rest-test.is, known.is_empty.ensures.value) in
-    let same : (known.loop-rest.events, known.loop-rest.sealed) ≡ it = grind only found in
-    let all : Reads 0 pieces (known.loop-rest.events ++ []) (known.loop-rest.sealed ++ []) =
-      known.loop-rest.invariant [] []
-        (subst (λ rest. Reads (length known.loop-rest.sealed) rest [] []) (sym none_left)
-          (nothing (length known.loop-rest.sealed))) in
-    subst (λ it. Reads 0 pieces it.0 it.1) ((λ i. (append-nil known.loop-rest.events i, append-nil known.loop-rest.sealed i)) ∙ same) all
 
 pub events-only_text-returns-in-Close-clause-some {𝓁} : events-only_text-returns-in-Close-clause-some-goal {𝓁}
 events-only_text-returns-in-Close-clause-some known it found =

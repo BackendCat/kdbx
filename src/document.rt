@@ -7,7 +7,7 @@ ghost { from Rattle.kdbx.specs.Document use AreAlike, IsOpenedAs, IsRestreamed, 
 ghost { from std.List use map };
 
 use super::content::{Content, read_content};
-use super::events::{is_protected, only_text, protected, read_events, same_events};
+use super::events::{is_protected, only_text, protected, same_events};
 use super::vault::{STREAM_KEY, Vault, binaries, protected_values, read_document, streamed};
 use container::{Error, Field, Fresh, Header, Limits, Place, Secret, seal_container, write_fields};
 use encoding::{from_base64, to_base64};
@@ -40,8 +40,8 @@ impl<'a> Document<'a> {
     {
         let binaries = binaries(&self.fields)?;
         let pieces = xml::tape(&self.text).ok_or(DAMAGED)?;
-        let (events, opened) = read_events(&pieces)?;
-        let (groups, entries) = read_document(&events, &opened, binaries.len())?;
+        let opened = protected(&pieces)?;
+        let (groups, entries) = read_document(&pieces, &opened, &opened, binaries.len())?;
         if groups.is_empty() {
             return Err(DAMAGED);
         }

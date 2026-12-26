@@ -7,12 +7,12 @@ ghost { from std.List use map };
 ghost { from Rattle.kdbx.specs.Reading use Closes, IsSound, Moves, change, entered, grown, name_at, renamed };
 
 use super::content::Content;
-use super::events::{Event, Leaf, Value, attribute, read_events};
+use super::events::{Event, Leaf, Value, attribute, next, protected};
 use super::places::{KEY, Kind, Place, REFERENCE, VALUE, kind, same};
 use kdbx_chacha20::chacha20;
 use container::{Error, Feature, Field, Place as Damage, only};
 use sha512::sha512;
-use xml::number;
+use xml::{Tape, number};
 
 #[derive(Drop, PartialEq, Eq)]
 pub struct Vault<'a> {
@@ -67,9 +67,9 @@ pub fn read_vault<'a>(content: &Content<'a>) -> Result<Vault<'a>, Error>
     ensures { (vault : _) → result ≡ Ok vault → specs.IsVault content.now vault }
 {
     let binaries = binaries(&content.fields)?;
-    let (events, sealed) = read_events(&content.pieces)?;
+    let sealed = protected(&content.pieces)?;
     let opened = protected_values(content, &sealed)?;
-    let (groups, entries) = read_document(&events, &opened, binaries.len())?;
+    let (groups, entries) = read_document(&content.pieces, &sealed, &opened, binaries.len())?;
     if groups.is_empty() {
         return Err(DAMAGED);
     }
@@ -133,10 +133,10 @@ struct Reader<'a> {
     entries: Vec<Entry>,
 }
 
-pub fn read_document(events: &[Event<'_>], opened: &[u8], binaries: usize) -> Result<(Vec<Group>, Vec<Entry>), Error>
+pub fn read_document(pieces: &Tape<'_>, expected: &[u8], opened: &[u8], binaries: usize) -> Result<(Vec<Group>, Vec<Entry>), Error>
     ensures {
         (it : _) → result ≡ Ok it
-            → (nodes : _) × (events.now ≡ specs.flat nodes)
+            → (nodes : _) × specs.Reads 0 pieces.now (specs.flat nodes) expected.now
                 × specs.Shows opened.now binaries types.places-Place.Top 0 0 nodes it.0 it.1
     }
 {
@@ -148,9 +148,17 @@ pub fn read_document(events: &[Event<'_>], opened: &[u8], binaries: usize) -> Re
         groups: Vec::new(),
         entries: Vec::new(),
     };
-    let mut rest = events;
+    let mut rest = pieces.cursor();
+    let mut pending = Vec::new();
+    let mut sealed = Vec::new();
+    let mut depth = 0;
     while !rest.is_empty() {
-        rest = reader.step(rest)?;
+        let count = pending.len();
+        rest = next(rest, &mut pending, &mut sealed)?;
+        reader.feed(&mut pending, count, &mut depth)?;
+    }
+    if !pending.is_empty() || sealed != expected {
+        return Err(DAMAGED);
     }
     if !reader.around.is_empty() {
         return Err(DAMAGED);
@@ -160,13 +168,43 @@ pub fn read_document(events: &[Event<'_>], opened: &[u8], binaries: usize) -> Re
 }
 
 impl Reader<'_> {
+    /// A field, a binary reference and an element to skip are each one reader step.
+    /// Hold just that step until its end, then forget it.
+    fn feed(&mut self, pending: &mut Vec<Event<'_>>, previous: usize, depth: &mut usize) -> Result<(), Error>
+        requires { IsSound self.old }
+        ensures {
+            result ≡ Ok tt → (tail : List _) → Moves self.old self.new (pending.old ++ tail) (pending.new ++ tail)
+        }
+    {
+        if previous == pending.len() || pending.is_empty() {
+            return Ok(());
+        }
+        match &pending[pending.len() - 1] {
+            Event::Start(name) => {
+                if *depth != 0 || matches!(kind(self.place, name), Kind::Field | Kind::Attachment | Kind::Other | Kind::Name) {
+                    *depth = depth.checked_add(1).ok_or(DAMAGED)?;
+                }
+            }
+            Event::End => *depth = depth.saturating_sub(1),
+            Event::Leaf(_) => {}
+        }
+        if *depth != 0 {
+            return Ok(());
+        }
+        if !self.step(pending)?.is_empty() {
+            return Err(DAMAGED);
+        }
+        pending.clear();
+        Ok(())
+    }
+
     /// Takes in the first event, or more of them, and gives the rest.
     fn step<'e>(&mut self, events: &'e [Event<'e>]) -> Result<&'e [Event<'e>], Error>
         requires some { 0 < length events.now }
         requires sound { IsSound self.old }
         ensures {
             (rest : _) → result ≡ Ok rest
-                → (length rest.now < length events.now) × Moves self.old self.new events.now rest.now
+                → (length rest.now < length events.now) × ((tail : List _) → Moves self.old self.new (events.now ++ tail) (rest.now ++ tail))
         }
     {
         let rest = &events[1..];
@@ -207,7 +245,7 @@ impl Reader<'_> {
         ensures {
             (after : _) → result ≡ Ok after
                 → (length after.now ≤ length rest.now)
-                    × Moves self.old self.new (types.events-Event.Start name ∷ rest.now) after.now
+                    × ((tail : List _) → Moves self.old self.new (types.events-Event.Start name ∷ (rest.now ++ tail)) (after.now ++ tail))
         }
     {
         match kind(self.place, name) {
@@ -252,7 +290,7 @@ impl Reader<'_> {
         ensures {
             (after : _) → result ≡ Ok after
                 → (length after.now ≤ length rest.now)
-                    × Moves self.old self.new (types.events-Event.Start name ∷ rest.now) after.now
+                    × ((tail : List _) → Moves self.old self.new (types.events-Event.Start name ∷ (rest.now ++ tail)) (after.now ++ tail))
         }
     {
         let Place::Entry { index, .. } = self.place else { return Err(DAMAGED) };
@@ -272,7 +310,7 @@ impl Reader<'_> {
         ensures {
             (after : _) → result ≡ Ok after
                 → (length after.now ≤ length rest.now)
-                    × Moves self.old self.new (types.events-Event.Start name ∷ rest.now) after.now
+                    × ((tail : List _) → Moves self.old self.new (types.events-Event.Start name ∷ (rest.now ++ tail)) (after.now ++ tail))
         }
     {
         let Place::Entry { index, .. } = self.place else { return Err(DAMAGED) };
