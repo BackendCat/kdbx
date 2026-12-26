@@ -29,7 +29,7 @@ use std::time::{Duration, SystemTime};
 use words::in_words;
 
 /// That of `MODULE.bazel`.
-const VERSION: &str = "0.3.0";
+const VERSION: &str = "0.4.0";
 
 /// Linux's number for the setting that says whether a crash of this process may leave a file of its memory.
 const SET_DUMPABLE: u32 = 4;
@@ -145,7 +145,7 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
     let vault = document.view()?;
     let rows = rows(&vault);
 
-    let (changed, message, time) = match task {
+    let (changed, message, time, history) = match task {
         Task::Add { group, title, values } => {
             let group = match group {
                 Some(path) => the_group(&vault, path)?,
@@ -160,26 +160,30 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
             }
             let path = path(&vault, group, &fields);
             let clock = now()?;
-            (document.add_entry(group, fields, &new()?, clock)?, format!("the entry was added: {path}"), clock)
+            (document.add_entry(group, fields, &new()?, clock)?, format!("the entry was added: {path}"), clock, None)
         }
         Task::Edit { entry, title, values } => {
             let row = the_row(&vault, rows, entry)?;
             let has = &vault.entries[row.index].fields;
             let path = printed_path(&vault, &vault.entries[row.index]);
             let fields = new_fields(&document, has, title.as_ref(), values)?;
-            let Some(edit) = document.set_fields(row.index, fields, &document.history_limits()?, now()?)? else {
-                return report::report(format!("already so, so nothing was written: {path}"), None, target.unchanged()?);
+            let clock = now()?;
+            let Some(edit) = document.set_fields(row.index, fields, &document.history_limits()?, clock)? else {
+                return report::report(format!("already so, so nothing was written: {path}"), None, None, target.unchanged()?);
             };
             let kept = if edit.replaced_dropped { "removed" } else { "kept" };
             let versions = format!("earlier versions removed: {}. The version just replaced was {kept}.", edit.dropped);
-            (edit.document, format!("the entry was changed: {path}\n{versions}"), edit.modified)
+            let history = document.future_history(&vault, row.index, clock);
+            (edit.document, format!("the entry was changed: {path}\n{versions}"), edit.modified, history)
         }
         Task::Remove(entry) => {
             let row = the_row(&vault, rows, entry)?;
             let clock = now()?;
             let time = document.move_time(row.index, clock)?;
             let changed = document.recycle(row.index, b"Recycle Bin", &new()?, opened.header.minor, clock)?;
-            (changed, format!("the entry was moved to the recycle bin: {}", printed_path(&vault, &vault.entries[row.index])), time)
+            let history = document.future_history(&vault, row.index, clock);
+            let path = printed_path(&vault, &vault.entries[row.index]);
+            (changed, format!("the entry was moved to the recycle bin: {path}"), time, history)
         }
         _ => return Ok(()),
     };
@@ -188,13 +192,23 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
 
     let fresh = Fresh::draw().map_err(|_| no_randomness())?;
     let file = changed.seal(&opened.header, secret, &Limits::USUAL, fresh)?;
-    let message = message + &wait_for(time)?;
+    let ahead = wait_for(time)?;
+    let warning = if ahead.is_empty() { history.map(history_warning) } else { None };
+    let message = message + &ahead;
     let saved = target.replace(&file, now()?, |written| check(written, &changed, secret)).map_err(|trouble| match trouble {
         // Only the old file may have the old password, so nobody should delete it unwarned.
-        Trouble::Unclear(names) => Trouble::Unclear(format!("{names}\nif FILE has this change:\n{message}")),
+        Trouble::Unclear(names) => {
+            let extra = warning.as_ref().map(|line| format!("\n{line}")).unwrap_or_default();
+            Trouble::Unclear(format!("{names}\nif FILE has this change:\n{message}{extra}"))
+        }
         not_done => not_done,
     })?;
-    report::report(message, Some(&saved.backup), saved.left_over)
+    report::report(message, Some(&saved.backup), warning.as_deref(), saved.left_over)
+}
+
+fn history_warning(time: u64) -> String {
+    format!("history is ahead of the clock ({} UTC). A copy with that version still current can win a merge and bring back the old password.\n\
+        Merge into a third file. Compare it with both originals from before the merge. If the old password won, set the right one on a fresh copy of MERGED with KeePassXC. Check it and replace all working copies without merging again.", stamp(time))
 }
 
 /// Waits for a time that is just ahead, as after two changes in one second. For one further ahead it gives a line instead.

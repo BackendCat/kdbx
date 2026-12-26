@@ -8,13 +8,19 @@ use std::path::{Path, PathBuf};
 const OUTPUT: u32 = 1;
 const ERROR: u32 = 2;
 
-pub fn report(mut message: String, backup: Option<&Path>, left_over: io::Result<Vec<PathBuf>>) -> Result<(), Failure> {
+pub fn report(
+    mut message: String,
+    backup: Option<&Path>,
+    warning: Option<&str>,
+    left_over: io::Result<Vec<PathBuf>>,
+) -> Result<(), Failure> {
     if let Some(path) = backup {
         message.push_str(&format!("\nthe file as it was: {}", shown_path(path)));
     }
 
-    // Try both even if the first fails.
+    // Try all reports even if one fails.
     let printed = output(message.clone());
+    let clock = match warning { Some(line) => note(line), None => Ok(()) };
     let warned = match left_over {
         Ok(paths) => paths.iter().try_for_each(|path| {
             let path = shown_path(path);
@@ -22,7 +28,7 @@ pub fn report(mut message: String, backup: Option<&Path>, left_over: io::Result<
         }),
         Err(error) => note(&format!("whether an earlier save left a hidden file can't be seen: {error}")),
     };
-    printed.and(warned).map_err(|error| {
+    printed.and(clock).and(warned).map_err(|error| {
         let prefix = if backup.is_some() { "the file is changed, but " } else { "" };
         Failure { message: format!("{prefix}the report can't be written: {error}\n{message}"), status: failure_status(backup.is_some()) }
     })

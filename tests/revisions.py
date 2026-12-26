@@ -1,5 +1,6 @@
 """Reopen both merge orders. A winning password alone says nothing about the history or its files."""
 
+from copy import deepcopy
 import shutil
 import time
 
@@ -258,16 +259,104 @@ def limited():
     for target in both():
         print("after a future time into", target.name, passwords(MERGED))
 
+
+def history_warning(status, output, error):
+    check("saved with a warning on stderr", (status, "ahead" in output, len(error.splitlines())), (0, False, 2))
+    for word in ("20400101-000000 UTC", "still current", "old password", "third file",
+                 "Compare it", "both originals", "KeePassXC", "replace all working copies"):
+        check(f"warning includes {word}", word in error, True)
+    check("no wait for history", "wait" in error.lower(), False)
+
+
+def history_dates():
+    for command, *args in (["edit", "--url", "new"], ["remove"]):
+        end = 253_402_300_799  # Last second of 9999
+        fixture(end)
+        status, output, error = run(PROGRAM, command, *args, A, "Bank", typed=b"pass\n")
+        check("five digit year", (status, "10000-01-01 00:00:00 UTC" in output, error), (0, True, ""))
+
+        for old in ("unreadable", "2020-01-01T00:00:00Z", "AAAAAA==", "twice", stamp(100), stamp(end), stamp(2_208_988_800)):
+            fixture()
+            vault = opened(A)
+            bank = vault.find_entries(title="Bank", first=True)
+            bank.save_history()
+            version = bank.history[0]._element
+            if old == "twice":
+                version.append(deepcopy(version.find("Times")))
+            else:
+                version.find("Times/LastModificationTime").text = old
+            vault.save()
+            result = run(PROGRAM, command, *args, A, "Bank", typed=b"pass\n")
+            if old == stamp(2_208_988_800):
+                history_warning(*result)
+            elif old == stamp(end):
+                check("history in year 9999", (result[0], "99991231-235959 UTC" in result[2]), (0, True))
+            else:
+                check(f"{command} with {old} in history", (result[0], result[2]), (0, ""))
+            check(f"{command} dated by the clock", versions(A)[0].mtime.timestamp() <= time.time(), True)
+
+        fixture()
+        vault = opened(A)
+        bank = vault.find_entries(title="Bank", first=True)
+        for date in (stamp(FUTURE), stamp(2_208_988_800), "unreadable"):
+            bank.save_history()
+            bank.history[-1]._element.find("Times/LastModificationTime").text = date
+        vault.save()
+        history_warning(*run(PROGRAM, command, *args, A, "Bank", typed=b"pass\n"))
+        bank._element.find("Times/LastModificationTime").text = stamp(FUTURE)
+        vault.save()
+        status, output, error = run(PROGRAM, command, *args, A, "Server", typed=b"pass\n")
+        check(f"{command} ignores another entry", (status, error), (0, ""))
+        status, output, error = run(PROGRAM, command, *args, A, "Bank", typed=b"pass\n")
+        check(f"{command} warns only for the entry", (status, "20360718-132001 UTC" in output, error), (0, True, ""))
+
+
+def future_history():
+    future = 2_208_988_800  # 2040-01-01 UTC
     for slots in (1, 10):
-        fixture(FUTURE, max_items=slots)
-        edit(A, "future")
+        fixture(future, max_items=slots)
         shutil.copyfile(A, B)
         xc("edit", "-p", B, "Bank", typed=b"later\n")
-        later_than(B)
-        check(f"a later edit here has no warning, {slots} slots", "ahead" in edit(B, "last"), False)
+        current, *history = versions(B)
+        check("KeePassXC reset the time", current.mtime.timestamp() < future, True)
+        check("the future time remains in history", history[-1].mtime.timestamp(), future)
+        synced = B.read_bytes()
+        history_warning(*run(PROGRAM, "edit", "--password", B, "Bank", typed=b"pass\nlast\n"))
+        check("history did not advance the clock", versions(B)[0].mtime.timestamp() <= time.time(), True)
+
+        # A still has the 2040 version as its current entry.
         for target in both():
-            found = passwords(MERGED)
-            check(f"and does not help into {target.name}, {slots} slots", (found[0], slots == 1 and "later" in found), ("future", False))
+            check(f"old password wins into {target.name}, {slots} slots", passwords(MERGED)[0], BASE)
+            check("displaced password in history", "last" in passwords(MERGED)[1:], slots == 10)
+            original = MERGED.read_bytes()
+            output = edit(MERGED, "last")
+            check("only the current date warns", "Wait until after 20400101-000001 UTC." in output, True)
+            check("recovered", (passwords(MERGED)[0], versions(MERGED)[0].mtime.timestamp()), ("last", future + 1))
+
+            # KeePassXC can instead put the entry back on the clock. Replace both working copies.
+            MERGED.write_bytes(original)
+            xc("edit", "-p", MERGED, "Bank", typed=b"last\n")
+            restored = versions(MERGED)[0]
+            check("recovered on today's clock", (restored.password, restored.mtime.timestamp() < future), ("last", True))
+            left, right = WORK / "left.kdbx", WORK / "right.kdbx"
+            for path in (left, right):
+                shutil.copyfile(MERGED, path)
+            later_than(left)
+            xc("edit", "-p", right, "Bank", typed=b"next\n")
+            for first, second in [(left, right), (right, left)]:
+                shutil.copyfile(first, MERGED)
+                xc("merge", "-s", MERGED, second)
+                check("next password survives recovery", passwords(MERGED)[0], "next")
+
+        # Both copies now agree. A later change by KeePassXC must survive in either order.
+        A.write_bytes(synced)
+        B.write_bytes(synced)
+        history_warning(*run(PROGRAM, "edit", "--password", A, "Bank", typed=b"pass\nfirst-change\n"))
+        shutil.copyfile(A, B)
+        later_than(A)
+        xc("edit", "-p", B, "Bank", typed=b"latest\n")
+        for target in both():
+            check(f"after sync into {target.name}, {slots} slots", passwords(MERGED)[0], "latest")
 
 
 def different_fields():
@@ -284,6 +373,7 @@ def different_fields():
 
 
 ahead()
+history_dates()
 if shutil.which("keepassxc-cli"):
     different_fields()
     rollback()
@@ -294,6 +384,7 @@ if shutil.which("keepassxc-cli"):
     restored()
     growth()
     limited()
+    future_history()
 else:
     skip("merge histories", "keepassxc-cli is not here")
 report("revisions")

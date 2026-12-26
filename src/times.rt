@@ -9,7 +9,8 @@ ghost { from Rattle.xml.specs use Means };
 
 use super::document::Document;
 use super::places::{MODIFIED, MOVED};
-use super::standing::{Within, text_in_place};
+use super::standing::{Standing, Within, placed, text_in_place};
+use super::vault::Vault;
 use super::writing::YEAR_1970;
 use container::{Error, Feature, Place};
 use encoding::from_base64;
@@ -23,6 +24,25 @@ impl<'a> Document<'a> {
         let times = Within::Times(entry);
         let modified = self.later(times, &MODIFIED, now)?;
         self.later(times, &MOVED, modified)
+    }
+
+    /// Latest readable modification in this entry's history after the clock, in seconds since 1970.
+    /// Use the view of this document before pruning. This is a warning only, never an input to an edit.
+    pub fn future_history(&self, view: &Vault<'_>, entry: usize, clock: u64) -> Option<u64> {
+        let pieces = self.pieces().ok()?;
+        let mut latest = clock;
+        for stamp in &placed(Standing::new(), &pieces, &MODIFIED)? {
+            let Within::Times(i) = stamp.within else { continue };
+            if view.entries.get(i).is_some_and(|row| row.version_of == Some(entry)) {
+                let Some(text) = stamp.text else { continue };
+                let Ok(old) = seconds(text) else { continue };
+                let time = old.saturating_sub(YEAR_1970);
+                if time > latest {
+                    latest = time;
+                }
+            }
+        }
+        if latest > clock { Some(latest) } else { None }
     }
 
     pub(crate) fn later(&self, place: Within, name: &[u8], now: u64) -> Result<u64, Error>

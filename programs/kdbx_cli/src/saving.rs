@@ -295,6 +295,9 @@ pub fn stamp(seconds: u64) -> String {
         days -= length;
         month += 1;
     }
+    if year > 9999 {
+        return format!("{year}-{month:02}-{:02} {:02}:{:02}:{:02}", days + 1, time / 3600, time / 60 % 60, time % 60);
+    }
     format!("{year:04}{month:02}{:02}-{:02}{:02}{:02}", days + 1, time / 3600, time / 60 % 60, time % 60)
 }
 

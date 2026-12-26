@@ -58,9 +58,12 @@ def fork(day):
 def edited_twice(day):
     """Within one second, or after a day with a clock years ahead, each change is later and nothing gets lost."""
     for password in (f"{day}-1", f"{day}-2"):
-        old = bank(FILE).mtime
+        entry = bank(FILE)
+        old = entry.mtime
+        history = old < AHEAD and any(version.mtime >= AHEAD for version in entry.history)
         status, output, error = run(PROGRAM, "edit", "--password", FILE, "Bank", typed=KEY + password.encode() + b"\n")
-        check(f"{day} edit to {password}", (status, "ahead of the clock" in output, error), (0, old >= AHEAD, ""))
+        check(f"{day} edit to {password}", (status, "ahead of the clock" in output), (0, old >= AHEAD))
+        check(f"{day} history warning", error.startswith("note: history is ahead") if history else error == "", True)
         check(f"{day} later", bank(FILE).mtime > old, True)
     check(f"{day} both", [bank(FILE).history[-1].password, bank(FILE).password], [f"{day}-1", f"{day}-2"])
 

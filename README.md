@@ -14,13 +14,27 @@ Not made or endorsed by KeePass or KeePassXC.
 
 ## The program
 
+Start in an empty folder on x86-64 Linux with AVX2. The archive includes `example.kdbx`. Everything in it is invented, including the attachment. Its password is `demo-only`. Never put real passwords in commands.
+
+<!-- script -->
+```sh
+(
+if test -e kdbx-0.4.0-linux-x86_64; then
+  echo "kdbx-0.4.0-linux-x86_64 already exists. Start in an empty folder." >&2
+  exit 1
+fi
+curl -fLO --fail-early "https://github.com/BackendCat/kdbx/releases/download/v0.4.0/kdbx-0.4.0-linux-x86_64.tar.gz{,.sha256}" &&
+sha256sum --quiet -c kdbx-0.4.0-linux-x86_64.tar.gz.sha256 &&
+tar -xf kdbx-0.4.0-linux-x86_64.tar.gz &&
+cd kdbx-0.4.0-linux-x86_64 &&
+printf 'demo-only\n' | ./kdbx_cli list example.kdbx &&
+printf 'demo-only\n' | ./kdbx_cli show example.kdbx Work/Mail
+)
+```
+<!-- output -->
 ```text
-$ ./kdbx.sh list passwords.kdbx
-password:
 1  Bank
 2  Work/Mail
-$ ./kdbx.sh show passwords.kdbx Work/Mail
-password:
 Work/Mail
   Title: Mail
   UserName: me
@@ -40,7 +54,7 @@ earlier versions: 1, which `--history` prints
 
 ENTRY is a title or path as `list` prints it, `--number N`, or both, which must fit. List again after any change or sync, as a number can be another entry then. `--help` has the rest.
 
-Passwords come from the input: that of the file, then a new one on a line of its own. If that is empty or has no newline at its end, it is refused, as a program that broke off looks the same. [kdbx.sh](programs/kdbx_cli/kdbx.sh) hides what is typed.
+Passwords come from standard input. To set an entry password, give it on its own line after the file password. If that is empty or has no newline at its end, it is refused, as a program that broke off looks the same. [kdbx.sh](programs/kdbx_cli/kdbx.sh) hides what is typed.
 
 In scripts, `add`, `edit` and `remove` wait for EOF after the last password and refuse extra input. With no password to read, they leave input alone. Take only the first line of `pass show` so a note cannot become the new password. Keep both `&&` checks.
 
@@ -50,13 +64,15 @@ file_password=$(pass show NAME | head -n 1) &&
   printf '%s\n%s\n' "$file_password" "$new_password" | ./kdbx.sh edit --password FILE ENTRY
 ```
 
-**Going back to 0.2?** Keep edits on 0.3. Both 0.2 versions can remove the password just replaced from the history without saying so when the file's limits require it. Keep the `.bak`. Saving with 0.2.0 also drops the file's access list and can give the group new rights. If you did that, check the rights of the file and its copies.
+**Before updating**, keep a backup outside sync. Once kdbx 0.3 or later has saved a file, do not let a pre-0.3 version write it. Both 0.2 releases can silently drop the previous password when history is limited. Keep the `.bak`. Version 0.2.0 also drops the access list and can give the group new rights. Check the file and its copies if you used it.
 
 **Three things can cost you a password:**
 
 1. **Another editor or a sync at the same time.** Close and pause them first. Two simultaneous saves can go unseen, even with status 0.
 2. **A `.bak` deleted too early.** `edit` says how many earlier versions the limits of the file removed, and if the one just replaced is among them. Then only the `.bak` has the old password. With an attachment above the limit in bytes, usually 6 MiB, that is so at every edit of the entry.
-3. **A merge of copies from two computers.** KeePassXC can lose a password in it without a word, also with right clocks. Keep both copies until you have [compared them](docs/guarantees.md#two-computers). If `edit` or `remove` says that an entry is ahead of the clock, change it nowhere else before that time.
+3. **A merge of copies from two computers.** Even with correct clocks, KeePassXC can silently lose a password. Keep both originals outside sync. Merge into a new file. [Compare every changed entry and its history in all three files](docs/guarantees.md#two-computers).
+
+If an entry is ahead of the clock, wait as directed before changing it elsewhere. A **date in history** is different. Another copy with that version current can bring the old password back. If it wins, [recover on a separate copy](docs/guarantees.md#two-computers) with KeePassXC. Check it, then replace all working copies without merging again.
 
 **A save** writes the new file beside the old one, reads it back from the disk, opens it and compares. Then they exchange names, and the old file becomes `FILE.20261225-062001.bak`, by UTC. Where a file system can't exchange names, FILE is missing for a moment. No other file is replaced or removed. Owner, group, mode and access list stay, other attributes get lost. An edit that changes nothing writes nothing.
 
@@ -95,24 +111,14 @@ fn with_password(file: &[u8], secret: &Secret, title: &[u8], new: &[u8], now: u6
 - `read_vault` and `Document::view` show it as `groups`, `entries` and `binaries`. An `Entry` has its `group`, `fields` and `attachments`, and an earlier version has the index of its entry in `version_of`.
 - `Document` can be changed: `set_fields`, `add_entry`, `move_entry`, `recycle`, `add_group`, `rename_group`. Each takes the time in seconds since 1970 and gives a new document. New entries and groups need an id from `new_id`.
 - **An index counts all `entries`, earlier versions too.** Leave those out only after counting, as above, or you change another entry. The index of an earlier version is an error. An edit can move the others, so look again after it.
-- An entry that changes gets a later time than it had, which can be ahead of the clock: `modified` of an `Edit`, and `move_time` before `move_entry` and `recycle`. Wait for it before you share the file.
+- An edit uses the clock or one second after the current modification time, whichever is later. A move also has to be later than the last move. The result can be ahead of the clock. History does not set the time. Check `modified` of an `Edit`, and `move_time` before `move_entry` and `recycle`. Wait for it before you share the file.
 - `set_fields` gives `None` if nothing changes. An `Edit` has the `document`, how many earlier versions were `dropped`, and whether the one just replaced is among them (`replaced_dropped`).
 - `seal` makes the file, under the header and secret that you give it. Its random parts are new: `Fresh::draw` gets them from the system, for one file.
 - A crash can leave a core file with passwords. Call `prctl_set_dumpable(4, 0)` first, as `kdbx_cli` does.
 
 ## Install
 
-You need x86-64 Linux with AVX2.
-
-```sh
-curl -LO "https://github.com/BackendCat/kdbx/releases/download/v0.3.0/kdbx-0.3.0-linux-x86_64.tar.gz{,.sha256}"
-gh attestation verify kdbx-0.3.0-linux-x86_64.tar.gz --repo BackendCat/kdbx \
-  --signer-workflow BackendCat/kdbx/.github/workflows/release.yml --source-ref refs/tags/v0.3.0 && \
-tar -xf kdbx-0.3.0-linux-x86_64.tar.gz
-cd kdbx-0.3.0-linux-x86_64
-```
-
-The second command shows that [our workflow](.github/workflows/release.yml) on GitHub built the archive from this tag, not that it is right. Without [gh](https://cli.github.com) 2.68 or later and `gh auth login`, `sha256sum -c kdbx-0.3.0-linux-x86_64.tar.gz.sha256` shows only that it arrived whole.
+The [example](#the-program) checks the download against the supplied checksum. This alone cannot tell who built it. To check [the build](.github/workflows/release.yml) before unpacking, use [gh](https://cli.github.com) 2.68 or later with `gh auth login` and `gh attestation verify kdbx-0.4.0-linux-x86_64.tar.gz --repo BackendCat/kdbx --signer-workflow BackendCat/kdbx/.github/workflows/release.yml --source-ref refs/tags/v0.4.0`.
 
 Or build and prove it:
 
@@ -127,7 +133,7 @@ bazel_dep(name = "kdbx")
 git_override(
     module_name = "kdbx",
     remote = "https://github.com/BackendCat/kdbx.git",
-    tag = "v0.3.0",
+    tag = "v0.4.0",
 )
 
 bazel_dep(name = "passhash")
@@ -174,7 +180,7 @@ AnTT checks these theorems, without axioms or gaps. [container/specs](container/
 - **`read_vault`:** all groups, entries, versions, fields and attachments of the document are there, in order, each value in its own field and entry.
 - **`seal`:** the file is, as `open` defines it, one with this secret and all fields and pieces of the document in their order. Only the protected values are encrypted anew, and open to the same bytes. All header fields but the random ones are the old ones. `open` and `read_content` take the file again, and it is the same document.
 - **Edits:** each has the steps of [Edits](specs/Edits.antt), in this order, and a step keeps all pieces before and behind its place. The view afterwards is the one before with exactly this edit.
-  - An edit or move of an entry gives it a later time of its last change than it had.
+  - An edit or move dates the entry later than its own modification time. A move also advances the time of the last move.
   - A value goes into the field with its key. A name, time or setting goes into the only element for it, or a new one if there is none.
   - After a change of fields, the earlier versions are the end of the old list and one copy of the entry as it was, without its history. The limits can leave none, and `Edit` says so. How many a limit in bytes leaves is only tested.
   - The bin is the group whose id the settings have, if they want one, and the entry isn't in it. It is made only if there is none. From 4.1 on, the entry says where it was.
@@ -186,7 +192,7 @@ AnTT checks these theorems, without axioms or gaps. [container/specs](container/
 - What the terminal program does, but for two small decisions. [Tests](docs/guarantees.md#promises) kill it before each system call, let each fail, and simulate a full disk.
 - That an error is the right one, that every good file of another program is read, or that random is random.
 - That the definitions are those of the standards and of KeePass. Tests compare with [pykeepass](https://github.com/libkeepass/pykeepass) and KeePassXC.
-- Time and access to memory: Argon2 reads it by the password. Nothing is wiped.
+- Time and access to memory: Argon2 reads it by the password. The library can leave passwords in memory.
 
 ## License
 

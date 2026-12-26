@@ -131,6 +131,17 @@ def clocks():
            ("move", 3, 0), ("recycle", 3))
 
     last = 2**64 - 1 - 62_135_596_800
+    def history(old):
+        whole = complete(Stream(b"i" * 64), max_items=1)
+        start = whole.index(b"<History>")
+        first = b"<LastModificationTime>" + moment(1).encode() + b"</LastModificationTime>"
+        return content(whole[:start] + whole[start:].replace(first, dated("LastModificationTime", old), 1), [b"attached"])
+
+    change = ("set", 0, [("Title", "new", False)])
+    for operation in [change, ("move", 0, 1), ("recycle", 0)]:
+        edited("future time in the first version", history(NOW + 50), operation)
+        edited("last second in history", history(last), operation, by_keepassxc=False)
+    edited("a different entry has a future version", history(NOW + 50), ("set", 3, change[2]))
     for tag, operation in [("LastModificationTime", ("rename", 0, "Home")), ("RecycleBinChanged", ("recycle", 3))]:
         refused(f"last second of {tag}", fixture(tag, last), "unwritable", operation)
     for tag, operation in [("LastModificationTime", ("set", 0, [("Title", "new", False)])), ("LocationChanged", ("move", 0, 0))]:

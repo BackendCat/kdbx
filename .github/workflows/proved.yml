@@ -108,7 +108,9 @@ jobs:
         run: |
           (cd .scratch/release && sha256sum -c ./*.sha256)
           tar -xf .scratch/release/*.tar.gz -C "$RUNNER_TEMP"
-          KDBX_PROGRAM="$RUNNER_TEMP/kdbx-$VERSION-linux-x86_64/kdbx_cli" tests/run.sh .scratch/keepass/tests/resources
+          export KDBX_PROGRAM="$RUNNER_TEMP/kdbx-$VERSION-linux-x86_64/kdbx_cli"
+          python tests/readme.py "$KDBX_PROGRAM"
+          tests/run.sh .scratch/keepass/tests/resources
 
       - name: Disk and memory
         if: always()

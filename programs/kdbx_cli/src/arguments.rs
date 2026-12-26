@@ -59,9 +59,12 @@ or a second `add` makes a second entry. If FILE is gone, give a copy of the righ
 changes nothing, name such files and leave them there: delete them when you have what you need.
 
 A merge in KeePassXC can lose a password, an earlier version or an attachment without a word, also with right clocks. So keep
-both copies until you have compared every changed entry in them and in the merged file, by `show --history --reveal`. An entry
-that changes gets a later time than it had. If `edit` or `remove` says that it is ahead of the clock, a change of this entry
-in another program can be lost in a merge until then.
+both originals outside sync. Compare every changed entry and its history in all three files. An edit advances the entry's
+own modification time. A move also advances its last move time. If the entry itself is ahead of the clock, a change in
+another program can lose until then. History does not set the time.
+If `edit` or `remove` warns about history, a copy with that version current can bring back the old password.
+If it wins, set the desired password on a fresh copy of the result with KeePassXC. Check the copy and use it
+to replace all working files without another merge.
 
 Control characters are printed as \\u{...}, bytes that are no UTF-8 as \\x{...}, and then a backslash as two. In paths and
 names a backslash is always printed as two, in values only behind the word `escaped`.

@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
+- On a save, `edit` and `remove` warn on standard error about a future date in the entry's history
+  unless they already warn about the current entry. Edits and moves keep the timing of 0.3.
+  A copy with that version current can [bring back the old password](docs/guarantees.md#two-computers).
+- The Linux archive includes a made-up database. The README shows how to try it.
 - KDBX and vintage can share a binary. The label `//sealing/chacha20` stays.
   If you imported that crate directly, change `use chacha20::` to `use kdbx_chacha20::`
   and `Rattle.chacha20` to `Rattle.kdbx_chacha20` in AnTT.

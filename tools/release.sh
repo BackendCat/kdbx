@@ -33,7 +33,7 @@ mkdir -p "$out/$name"
 install -m 755 "$program" "$out/$name/kdbx_cli"
 install -m 755 programs/kdbx_cli/kdbx.sh "$out/$name/"
 tools/licenses.sh "${PASSHASH:-.cache/passhash}" > "$out/$name/LICENSES-OF-OTHERS.txt"
-install -m 644 LICENSE "$out/$name/"
+install -m 644 LICENSE examples/example.kdbx "$out/$name/"
 
 committed=$(git log -1 --format=%ct)
 
