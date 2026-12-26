@@ -2,8 +2,7 @@
 
 Reads and writes the password files of [KeePass](https://keepass.info), KeePassXC and their relatives, format KDBX 4, in [Rattle](https://github.com/anthropics/rattle), with a small terminal program. **Each edit has a fixed list of steps, and every other piece of the opened document stays exactly as it was. That is proved,** even for elements that this library has never heard of.
 
-If two devices changed the file, save both originals outside the synced folder before a sync.
-`MERGED` alone cannot show what is missing.
+Save both originals before a sync, since `MERGED` alone cannot show what is missing.
 [Check one merge](docs/lost.md) with `./kdbx.sh lost A B MERGED`.
 It reports entry numbers without printing passwords.
 
@@ -25,14 +24,14 @@ Start in an empty folder. The archive includes `example.kdbx`. Everything in it 
 <!-- script -->
 ```sh
 (
-if test -e kdbx-0.8.1-linux-x86_64; then
-  echo "kdbx-0.8.1-linux-x86_64 already exists. Start in an empty folder." >&2
+if test -e kdbx-0.8.2-linux-x86_64; then
+  echo "kdbx-0.8.2-linux-x86_64 already exists. Start in an empty folder." >&2
   exit 1
 fi
-curl -fLO --fail-early "https://github.com/BackendCat/kdbx/releases/download/v0.8.1/kdbx-0.8.1-linux-x86_64.tar.gz{,.sha256}" &&
-sha256sum --quiet -c kdbx-0.8.1-linux-x86_64.tar.gz.sha256 &&
-tar -xf kdbx-0.8.1-linux-x86_64.tar.gz &&
-cd kdbx-0.8.1-linux-x86_64 &&
+curl -fLO --fail-early "https://github.com/BackendCat/kdbx/releases/download/v0.8.2/kdbx-0.8.2-linux-x86_64.tar.gz{,.sha256}" &&
+sha256sum --quiet -c kdbx-0.8.2-linux-x86_64.tar.gz.sha256 &&
+tar -xf kdbx-0.8.2-linux-x86_64.tar.gz &&
+cd kdbx-0.8.2-linux-x86_64 &&
 printf 'demo-only\n' | ./kdbx_cli list example.kdbx &&
 printf 'demo-only\n' | ./kdbx_cli show example.kdbx Work/Mail
 )
@@ -56,8 +55,7 @@ Merge into a third file named MERGED. Before editing it, run `./kdbx.sh lost A B
 For password-only files, give all three passwords in order, even if identical.
 
 Run `./lost-demo.sh` in the unpacked folder to try three sample files.
-The Bank password changed in A. A note on Bank changed later in B.
-The merge kept the note and put the old password back. The first warning locates the new password.
+The Bank password changed in A and a note was added later in B. The merge kept the note and put the old password back.
 
 <!-- lost -->
 ```text
@@ -76,7 +74,7 @@ Anyone who gets a copy knows how to open it. In KeePassXC create a database with
 choose KDBX 4 in the encryption settings and close it. If you saved it as `Passwords.kdbx` in your home folder,
 run these commands from the folder where you unpacked the release. Use a terminal so the script hides what you type.
 
-    cd kdbx-0.8.1-linux-x86_64
+    cd kdbx-0.8.2-linux-x86_64
     ./kdbx.sh add "$HOME/Passwords.kdbx" Backup
     ./kdbx.sh list "$HOME/Passwords.kdbx"
 
@@ -94,7 +92,7 @@ Start in the folder where you unpacked the release. Put a test copy named
 Enter the file password at each prompt.
 
 ```sh
-cd kdbx-0.8.1-linux-x86_64
+cd kdbx-0.8.2-linux-x86_64
 ./kdbx.sh list "../Phone copy.kdbx"
 ./kdbx.sh show "../Phone copy.kdbx" --number 1
 ```
@@ -217,7 +215,7 @@ fn with_password(file: &[u8], secret: &Secret, title: &[u8], new: &[u8], now: u6
 
 ## Install
 
-The [example](#the-program) checks the download against the supplied checksum. This alone cannot tell who built it. To check [the build](.github/workflows/release.yml) before unpacking, use [gh](https://cli.github.com) 2.68 or later with `gh auth login` and `gh attestation verify kdbx-0.8.1-linux-x86_64.tar.gz --repo BackendCat/kdbx --signer-workflow BackendCat/kdbx/.github/workflows/release.yml --source-ref refs/tags/v0.8.1`.
+The [example](#the-program) checks the download against the supplied checksum. This alone cannot tell who built it. To check [the build](.github/workflows/release.yml) before unpacking, use [gh](https://cli.github.com) 2.68 or later with `gh auth login` and `gh attestation verify kdbx-0.8.2-linux-x86_64.tar.gz --repo BackendCat/kdbx --signer-workflow BackendCat/kdbx/.github/workflows/release.yml --source-ref refs/tags/v0.8.2`.
 
 Or build and prove it:
 
@@ -232,7 +230,7 @@ bazel_dep(name = "kdbx")
 git_override(
     module_name = "kdbx",
     remote = "https://github.com/BackendCat/kdbx.git",
-    tag = "v0.8.1",
+    tag = "v0.8.2",
 )
 
 bazel_dep(name = "passhash")

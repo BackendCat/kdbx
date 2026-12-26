@@ -1,6 +1,6 @@
 # What kdbx promises
 
-The rows are about version 0.8.1. *Proof*: AnTT checked the contract of the function that is named, for every input. Most contracts say what holds
+The rows are about version 0.8.2. *Proof*: AnTT checked the contract of the function that is named, for every input. Most contracts say what holds
 **if** something comes out. That `open` and `read_content` refuse no file that fits the definitions in `specs` is proved too, given enough memory. That
 `Document::from_content`, `view` and `read_vault` then take it is only tested, also for what `seal` wrote. Of the terminal program two small
 decisions are proved, and the rest of what it does with files, screen and input rests on tests. **Nothing**: we mean it, and no check of ours holds it.
@@ -377,7 +377,7 @@ Each successful change leaves the previous file as a full backup.
 
 ## Using another release
 
-The [caller](first-use.md) pins v0.8.1. Within 0.x, public types, error cases
+The [caller](first-use.md) pins v0.8.2. Within 0.x, public types, error cases
 and proof imports may change between minor releases. Rebuild the caller
 and its proofs before upgrading. Check any file compatibility promises
 separately.
