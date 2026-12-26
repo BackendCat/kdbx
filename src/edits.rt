@@ -90,6 +90,7 @@ impl<'a> Document<'a> {
         let kept = self.with_history(entry, left)?;
         let written = kept.with_fields(entry, &fields)?;
         let timed = written.with_times(entry, false, next)?;
+        std::alloc::release_kept();
         timed.check_time(entry, &MODIFIED, next)?;
         let (expected, dropped, replaced_dropped) = with_set(before, entry, fields, limits, left).ok_or(Error::NotThere)?;
         let document = checked(timed, &expected)?;
@@ -144,6 +145,7 @@ impl<'a> Document<'a> {
         drop(self);
         std::alloc::release_kept();
         let timed = said.with_times(entry, true, now)?;
+        std::alloc::release_kept();
 
         let pieces = timed.pieces()?;
         let elements = outline(&pieces, Within::Top)?;
@@ -154,6 +156,7 @@ impl<'a> Document<'a> {
         drop(elements);
         drop(pieces);
         drop(timed);
+        std::alloc::release_kept();
         let expected = with_filed(before, entry, group, at).ok_or(Error::NotThere)?;
         moved.check_time(at, &MODIFIED, now)?;
         moved.check_time(at, &MOVED, now)?;

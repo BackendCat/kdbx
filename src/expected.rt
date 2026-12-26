@@ -171,7 +171,7 @@ fn below_new(new: usize, groups: Vec<Group>) -> Option<Vec<Group>>
 fn in_new(new: usize, entries: Vec<Entry>) -> Option<Vec<Entry>>
     ensures { (moved : _) → result ≡ Some moved → moved ≡ map (in_new new) entries }
 {
-    let mut moved = Vec::new();
+    let mut moved = Vec::with_capacity(entries.len());
     for entry in entries {
         let mut entry = entry;
         entry.group = behind_new(new, entry.group)?;
@@ -268,7 +268,7 @@ fn copied(entry: &Entry) -> Entry
 fn all_filed(group: usize, index: usize, entries: Vec<Entry>) -> Vec<Entry>
     ensures { result ≡ map (filed group index) entries }
 {
-    let mut moved = Vec::new();
+    let mut moved = Vec::with_capacity(entries.len());
     for entry in entries {
         let mut entry = entry;
         entry.group = group;
@@ -321,7 +321,7 @@ fn with_value(fields: Vec<EntryField>, new: EntryField) -> Vec<EntryField>
 pub fn all_moved(before: usize, now: usize, entries: Vec<Entry>) -> Option<Vec<Entry>>
     ensures { (moved : _) → result ≡ Some moved → moved ≡ all_moved before now entries }
 {
-    let mut moved = Vec::new();
+    let mut moved = Vec::with_capacity(entries.len());
     for entry in entries {
         let mut entry = entry;
         if let Some(index) = entry.version_of {
