@@ -23,7 +23,7 @@ pub fn seal_container(
     ensures {
         (file : _) → result ≡ Ok file
             → (renewed : _) × specs.IsRenewed fresh header.now renewed
-                × specs.Holds file secret.now limits.now renewed content.now
+                × specs.Writes file secret.now limits.now renewed content.now
     }
 {
     seal(header, Content::Slice(content), secret, limits, fresh)
@@ -36,7 +36,7 @@ pub fn seal_owned(
     ensures {
         (file : _) → result ≡ Ok file
             → (renewed : _) × specs.IsRenewed fresh header.now renewed
-                × specs.Holds file secret.now limits.now renewed content
+                × specs.Writes file secret.now limits.now renewed content
     }
 {
     seal(header, Content::Bytes(content), secret, limits, fresh)
@@ -71,7 +71,7 @@ fn seal(
     ensures {
         (file : _) → result ≡ Ok file
             → (renewed : _) × specs.IsRenewed fresh header.now renewed
-                × specs.Holds file secret.now limits.now renewed content
+                × specs.Writes file secret.now limits.now renewed content
     }
 {
     if content.len() > limits.content {

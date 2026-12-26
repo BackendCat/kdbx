@@ -3,6 +3,7 @@ mod Opening ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌^◌, ◌≤◌
 from Rattle.container.crate.needs use
     decrypted-returns-clause-accepts-goal,
+    blocks-allowed_end-returns-goal, blocks-allowed_end-returns-clause-accepts-goal,
     blocks-read_blocks-returns-then-is_empty-clause-accepts-goal,
     blocks-read_blocks-returns-then-not-eq-clause-accepts-goal,
     blocks-read_blocks-returns-in_err-block-clause-accepts-goal,
@@ -87,7 +88,7 @@ blocks-read_blocks-returns-then-is_empty known text found =
     let rest = known.blocks.rest.now in
     let (mark, after) = known.in_ok-found.field-0 in
     let (content, behind) = known.in_ok-block.field-0 in
-    elim known.if-is_empty-then-is_empty.branch [
+    elim known.if-allowed_end.branch [
       | inl way ↦
           let parts : rest ≡ mark.now ++ after.now = whole 32 rest mark.now after.now grind grind in
           let more : after.now ≡ sized content.now ++ behind.now =
@@ -95,8 +96,7 @@ blocks-read_blocks-returns-then-is_empty known text found =
           let is_code : mark.now ≡ block_code codes known.blocks.number content.now =
             sym (grind with_elements) ∙ known.block_code.ensures.value in
           let none : content.now ≡ [] = grind (lengths, known.is_empty.ensures.value, known.if-is_empty.is) in
-          let no_more : behind.now ≡ [] =
-            grind (lengths, known.is_empty-then-is_empty.ensures.value, way.if-is_empty-then-is_empty.is) in
+          let no_more = known.allowed_end.ensures.value way.if-allowed_end.is in
           let same : known.blocks.text ≡ text = grind only (way.value-is, found) in
           subst (IsSealed codes 0 known.args.sealed.now) (append-nil known.blocks.text ∙ same)
             (known.blocks.invariant.1 []
@@ -232,7 +232,10 @@ blocks-read_blocks-returns-then-is_empty-clause-accepts known e text failed vali
           (parts ∙ ap (λ it. mark.now ++ it) more) in
     let empty : content.now ≡ [] = grind lengths in
     let last = step.1.0 empty in
-    grind (lengths, last)
+    elim known.if-allowed_end.branch [
+      | inl way ↦ absurd (grind only (way.value-is, failed))
+      | inr way ↦ known.allowed_end.ensures.accepts way.if-allowed_end.is last
+    ]
 
 pub decrypted-returns-clause-accepts {𝓁} : decrypted-returns-clause-accepts-goal {𝓁}
 decrypted-returns-clause-accepts known e plain failed encrypted =
@@ -244,3 +247,12 @@ decrypted-returns-clause-accepts known e plain failed encrypted =
             plain (from-bytes plain valid.4) valid.0
       | inr way ↦ absurd (grind only (failed, way.value-is))
     ]
+
+pub blocks-allowed_end-returns {𝓁} : blocks-allowed_end-returns-goal {𝓁}
+unfolding native.List.replicate
+blocks-allowed_end-returns known valid = inr (refl, grind with_elements)
+
+pub blocks-allowed_end-returns-clause-accepts {𝓁} : blocks-allowed_end-returns-clause-accepts-goal {𝓁}
+unfolding native.List.replicate
+blocks-allowed_end-returns-clause-accepts known invalid (inl empty) = absurd (grind (lengths, empty))
+blocks-allowed_end-returns-clause-accepts known invalid (inr extra) = absurd (grind (with_elements, extra.1))

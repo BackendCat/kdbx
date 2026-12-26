@@ -1,8 +1,9 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌
 from Rattle.container.specs use
-    Fits, IsEnded, IsSealed, NoneIsLast, Selects, block, block_code, last, sized, values_of, written_fields, written_items
+    End, Fits, IsEnded, IsSealed, NoneIsLast, Selects, block, block_code, last, sized, values_of, written_fields, written_items
 from Rattle.container.types use dictionary-Item as Item, fields-Field as Field
 from native.List use drop, length, length-append, take, take-append-drop
+from std.Bool use false
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌≢◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -88,14 +89,14 @@ pub last_block : (codes : List ℕ) (number : ℕ) (sealed found content behind 
     → sealed ≡ found ++ (sized content ++ behind)
     → found ≡ block_code codes number content
     → content ≡ []
-    → behind ≡ []
+    → End false behind
     → IsSealed codes number sealed []
 last_block codes number sealed found content behind parts is_code none no_more =
-    let same : sealed ≡ block_code codes number [] ++ sized [] =
+    let same : sealed ≡ block_code codes number [] ++ sized [] ++ behind =
       parts
-      ∙ (λ i. (is_code ∙ ap (block_code codes number) none) i ++ (sized (none i) ++ no_more i))
-      ∙ ap (λ it. block_code codes number [] ++ it) (append-nil (sized [])) in
-    subst (λ it. IsSealed codes number it []) (sym same) (last number)
+      ∙ (λ i. (is_code ∙ ap (block_code codes number) none) i ++ (sized (none i) ++ behind))
+      ∙ sym (append_assoc (block_code codes number []) (sized []) behind) in
+    subst (λ it. IsSealed codes number it []) (sym same) (last number behind no_more)
 
 pub next_block : (codes : List ℕ) (number : ℕ) (sealed found content behind later : List ℕ)
     → sealed ≡ found ++ (sized content ++ behind)

@@ -21,7 +21,7 @@ from Rattle.sha512.specs use sha512
 from Rattle.xml.specs use AreFormed, Nested, Parses, is_space, written_all
 from Rattle.xml.types use pieces-Attribute as Attribute, pieces-Piece as Piece, pieces-Tag as Tag
 from native.Bool use eqb
-from native.List use drop, get_elem?, length, take
+from native.List use drop, get_elem?, length, replicate, take
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌, ◌⊎◌
@@ -352,14 +352,24 @@ code codes number message = hmac (sha512 (little_endian 8 number ++ codes)) mess
 abbrev pub block_code : (codes : List ℕ) (number : ℕ) (block : List ℕ) → List ℕ
 block_code codes number block = code codes number (little_endian 8 number ++ sized block)
 
--- `sealed` is `text` cut into blocks, from this number on, and an empty block ends it. Nothing is behind that.
-pub data IsSealed (codes : List ℕ) : (number : ℕ) (sealed text : List ℕ) → Type 0 where
-  last : (number : ℕ) → IsSealed codes number (block_code codes number [] ++ sized []) []
+-- After the authenticated empty block gokeepasslib writes 36 zero bytes.
+-- The writer here always stops at the empty block.
+abbrev pub End : Bool → List ℕ → Type 0
+End strict tail = (tail ≡ []) ⊎ ((strict ≡ false) × (tail ≡ replicate 36 0))
+
+pub data Blocks (strict : Bool) (codes : List ℕ) : (number : ℕ) (sealed text : List ℕ) → Type 0 where
+  last : (number : ℕ) (tail : List ℕ) → End strict tail
+      → Blocks strict codes number (block_code codes number [] ++ sized [] ++ tail) []
   block : (number : ℕ) (block sealed text : List ℕ)
       → block ≢ []
       → length block < 2 ^ 32
-      → IsSealed codes (number + 1) sealed text
-      → IsSealed codes number (block_code codes number block ++ sized block ++ sealed) (block ++ text)
+      → Blocks strict codes (number + 1) sealed text
+      → Blocks strict codes number (block_code codes number block ++ sized block ++ sealed) (block ++ text)
+
+abbrev pub IsSealed : List ℕ → ℕ → List ℕ → List ℕ → Type 0
+IsSealed = Blocks false
+abbrev pub WrittenBlocks : List ℕ → ℕ → List ℕ → List ℕ → Type 0
+WrittenBlocks = Blocks true
 
 -- ---- The whole
 
@@ -375,8 +385,8 @@ IsPacked false packed content = packed ≡ content
 IsPacked true packed content = IsMember packed content × (length content < 2 ^ 32)
 
 -- `file` is this header and this content under this secret, and nothing else is in it. What it asks for is within the limits.
-abbrev pub Holds : (file : List ℕ) → Secret → Limits → Header → (content : List ℕ) → Type 0
-Holds file secret limits header content =
+abbrev pub Container : Bool → (file : List ℕ) → Secret → Limits → Header → (content : List ℕ) → Type 0
+Container strict file secret limits header content =
     (settings : Settings) × ((composite sealed text packed : List ℕ)
       × Sets header.fields settings
       × IsWithin limits settings.derivation
@@ -389,10 +399,15 @@ Holds file secret limits header content =
           let key = transformed settings.derivation composite in
           let codes = codes_key seed key in
           (file ≡ head ++ sha256 head ++ code codes (2 ^ 64 - 1) head ++ sealed)
-          × IsSealed codes 0 sealed text
+          × Blocks strict codes 0 sealed text
           × IsCiphertext settings.cipher (cipher_key seed key) packed text)
       × IsPacked settings.is_packed packed content
       × (length content ≤ limits.content))
+
+abbrev pub Holds : List ℕ → Secret → Limits → Header → List ℕ → Type 0
+Holds = Container false
+abbrev pub Writes : List ℕ → Secret → Limits → Header → List ℕ → Type 0
+Writes = Container true
 
 -- KDBX 4. A four-byte little-endian length precedes the end marker.
 end-marker : sized [ 13, 10, 13, 10 ] ≡ [ 4, 0, 0, 0, 13, 10, 13, 10 ]

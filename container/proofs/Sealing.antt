@@ -12,7 +12,7 @@ from Rattle.container.crate.needs use
     sealing-encrypted-returns-goal, sealing-renewed-loop-field-preserved-goal,
     sealing-renewed-returns-goal, sealing-seal-returns-goal
 from Rattle.container.specs use
-    Holds, IsCiphertext, IsEnded, IsRenewed, IsSealed, NoneIsLast, Sets, values_of, block, block_code, cipher_key, code, codes_key, last,
+    Holds, IsCiphertext, IsEnded, IsRenewed, WrittenBlocks, NoneIsLast, Sets, values_of, block, block_code, cipher_key, code, codes_key, last,
     renewed, same, salted, sized, transformed, written_fields, written_header, written_items
 from Rattle.container.specs.Lemmas.Equal use equal_bytes
 from Rattle.container.specs.Lemmas.Steps use ended, whole, written_items-append
@@ -177,9 +177,9 @@ blocks-write_blocks-loop-rest-preserved known =
     (omega (known.loop-rest.invariant.0, sum, long, known.number.is),
       λ later behind.
         let (all, complete, holds) = known.loop-rest.invariant.1 (one ++ sized here.now ++ later)
-            (subst (IsSealed codes number (one ++ sized here.now ++ later)) (sym parts)
+            (subst (WrittenBlocks codes number (one ++ sized here.now ++ later)) (sym parts)
               (block number here.now later after.now some_left small
-                (subst (λ n. IsSealed codes n later after.now) known.number.is behind))) in
+                (subst (λ n. WrittenBlocks codes n later after.now) known.number.is behind))) in
         (all, ap (λ it. it ++ later) added ∙ simp append_assoc ∙ complete, holds))
 
 pub blocks-write_blocks-returns {𝓁} : blocks-write_blocks-returns-goal {𝓁}
@@ -196,7 +196,7 @@ blocks-write_blocks-returns known =
             grown ∙ ap (λ it. sealed ++ it) known.block_code-2.ensures.value)
       ∙ append_assoc sealed one (sized []) in
     let (all, complete, holds) = known.loop-rest.invariant.1 (one ++ sized [])
-          (subst (IsSealed codes number (one ++ sized [])) (sym none) (last number)) in
+          (subst (WrittenBlocks codes number (one ++ sized [])) (sym none) (subst (λ it. WrittenBlocks codes number it []) (append-nil (one ++ sized [])) (last number [] (inl refl)))) in
     (all, added ∙ complete, holds)
 
 pub sealing-seal-returns {𝓁} : sealing-seal-returns-goal {𝓁}
@@ -261,9 +261,9 @@ sealing-seal-returns known file found =
         known.if-minor-gt1.is,
         known.composite.ensures.value composite known.in_ok-composite.is,
         (parts,
-          (λ (it : IsSealed known.keys-keys.result.codes 0 sealed known.deref-8.result.now).
-            subst (λ codes. IsSealed codes 0 sealed text) is_codes
-              (subst (IsSealed known.keys-keys.result.codes 0 sealed) is_text it)) holds,
+          (λ (it : WrittenBlocks known.keys-keys.result.codes 0 sealed known.deref-8.result.now).
+            subst (λ codes. WrittenBlocks codes 0 sealed text) is_codes
+              (subst (WrittenBlocks known.keys-keys.result.codes 0 sealed) is_text it)) holds,
           subst (λ key. IsCiphertext settings.cipher key packed text) is_cipher
             known.encrypted-text.ensures.value),
         known.packed-packed.ensures.value,

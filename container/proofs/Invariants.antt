@@ -7,7 +7,7 @@ from Rattle.container.crate.given use
     fields-read_fields-given, key_file-contains-given, key_file-lowered-given,
     key_file-attribute-given, key_file-next-given, key_file-without_spaces-given, key_file-without_zeros-given
 from Rattle.container.specs use
-    Skipped, HasKinds, IsSealed, NoneIsLast, Selects, contains, held, lowered, renewed, salted, typed, values_of, without_blanks, without_spaces, without_zeros,
+    Skipped, HasKinds, IsSealed, WrittenBlocks, NoneIsLast, Selects, contains, held, lowered, renewed, salted, typed, values_of, without_blanks, without_spaces, without_zeros,
     written_fields, written_items
 from native.List use drop, length, take
 from std.List use List, [], map, ◌++◌, ◌∷◌
@@ -106,8 +106,8 @@ blocks-write_blocks = record {
   loop-rest = λ now.
       (now.number + length now.rest.now ≤ length now.text.now)
       × ((later : List ℕ)
-          → IsSealed now.codes.now now.number later now.rest.now
-          → (all : _) × (now.sealed ++ later ≡ now.args.prefix ++ all) × IsSealed now.codes.now 0 all now.text.now);
+          → WrittenBlocks now.codes.now now.number later now.rest.now
+          → (all : _) × (now.sealed ++ later ≡ now.args.prefix ++ all) × WrittenBlocks now.codes.now 0 all now.text.now);
   loop-rest-measure = λ now. length now.rest;
 }
 

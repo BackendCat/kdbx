@@ -291,6 +291,8 @@ def wrong_files():
                                                           for kind, other, value in items]}, "damaged-header")
           for items in (argon2_items(ARGON2D), aes_items()) for _, name, _ in items),
         ("something behind", {"tail": b"\0"}, "damaged-end"),
+        *((f"{n} extra zeros", {"tail": bytes(n)}, "damaged-end") for n in (35, 37, 72)),
+        ("one bit set after the end", {"tail": bytes(17) + b"\x04" + bytes(18)}, "damaged-end"),
         ("no gzip", {"pack": lambda text: text}, "damaged-packing"),
         ("gzip cut", {"pack": lambda text: gzip.compress(text)[:-1]}, "damaged-packing"),
         ("gzip with a flag", {"pack": lambda text: (lambda member: member[:3] + b"\1" + member[4:])(gzip.compress(text))},

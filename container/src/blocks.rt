@@ -20,12 +20,22 @@ pub fn read_blocks(sealed: &[u8], codes: &[u8; 64]) -> Result<Vec<u8>, Error>
             return Err(damaged);
         }
         if block.is_empty() {
-            return if after.is_empty() { Ok(text) } else { Err(Error::Damaged(Place::End)) };
+            return if allowed_end(after) { Ok(text) } else { Err(Error::Damaged(Place::End)) };
         }
         text.extend_from_slice(block);
         rest = after;
         number += 1;
     }
+}
+
+fn allowed_end(after: &[u8]) -> bool
+    ensures value { result ≡ true → specs.End false after.now }
+    ensures accepts { result ≡ false → specs.End false after.now → ⊥ }
+{
+    if after.is_empty() {
+        return true;
+    }
+    after == [0; 36].as_slice()
 }
 
 fn block_code(codes: &[u8; 64], number: u64, block: &[u8]) -> [u8; 32]
@@ -43,7 +53,7 @@ const BLOCK_BYTES: usize = 1 << 20;
 
 /// The text cut into blocks, each behind its code, and the empty one that ends them.
 pub fn write_blocks(prefix: Vec<u8>, text: &[u8], codes: &[u8; 64]) -> Vec<u8>
-    ensures { (sealed : _) × (result ≡ prefix ++ sealed) × specs.IsSealed codes.now 0 sealed text.now }
+    ensures { (sealed : _) × (result ≡ prefix ++ sealed) × specs.WrittenBlocks codes.now 0 sealed text.now }
 {
     let mut sealed = prefix;
     // A size and a code per block, including the final empty one.

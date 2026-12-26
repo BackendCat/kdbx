@@ -2,7 +2,7 @@
 -- this file too.
 
 from Prim.Native.Nat use suc, ℕ
-from Rattle.container.specs use Holds, IsRenewed
+from Rattle.container.specs use Writes, IsRenewed
 from Rattle.container.types use
     fields-Field as Field, fresh-Fresh as Fresh, header-Header as Header, keys-Secret as Secret, settings-Limits as Limits
 from Rattle.kdbx.specs use EventList, AreOpened, Each, IsBinary, IsContent, Nodes, Reads, Says, Shows, binary_values, flat
@@ -91,6 +91,6 @@ abbrev pub IsSavedAs : Document → Header → Secret → Limits → Fresh → (
 IsSavedAs document header secret limits fresh file =
     (renewed : Header) × ((text : List ℕ) × ((content : Content)
       × IsRenewed fresh header renewed
-      × Holds file secret limits renewed text
+      × Writes file secret limits renewed text
       × IsContent text content
       × IsSealedAs document fresh.stream_key content))

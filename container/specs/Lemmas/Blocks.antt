@@ -1,13 +1,14 @@
 -- Fixed-size authentication codes can be skipped when comparing the framing.
 -- No injectivity property of an authentication code is needed.
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
-from Rattle.container.specs use IsSealed, block, block_code, last, sized
+from Rattle.container.specs use End, IsSealed, WrittenBlocks, block, block_code, last, sized
 from Rattle.container.specs.Lemmas.Prefixes use one-sized, split
 from Rattle.kdf.specs.Hmac use hmac
 from Rattle.sha256.specs use bytes_of_words, compress, hash_blocks, initial, padding, sha256
 from native.List use drop, length, take
+from std.Bool use false
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
-from std.Logic use ◌≢◌
+from std.Logic use inl, inr, ◌≢◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 words : (state : List ℕ) → length (bytes_of_words state) ≡ 4 * length state
@@ -50,27 +51,25 @@ one-block codes keys n m a b x y small other same =
 pub one-sealed : (codes keys : List ℕ) (n m : ℕ) (left right a b : List ℕ)
     → IsSealed codes n left a → IsSealed keys m right b → left ≡ right → a ≡ b
 unfolding framed
-one-sealed codes keys _ _ _ _ _ _ (last n) (last m) same = refl
-one-sealed codes keys _ _ _ _ _ _ (last n) (block m b y rest nonempty small more) same =
-    absurd (nonempty (one-block keys codes m n b [] y [] small omega
-      (sym same ∙ sym (append-nil (block_code codes n [] ++ sized [])))).0)
-one-sealed codes keys _ _ _ _ _ _ (block n a x rest nonempty small more) (last m) same =
-    absurd (nonempty (one-block codes keys n m a [] x [] small omega
-      (same ∙ sym (append-nil (block_code keys m [] ++ sized [])))).0)
+one-sealed codes keys _ _ _ _ _ _ (last n x1 end1) (last m y1 end2) same = refl
+one-sealed codes keys _ _ _ _ _ _ (last n x1 end1) (block m b y rest nonempty small more) same =
+    absurd (nonempty (one-block keys codes m n b [] y x1 small omega (sym same)).0)
+one-sealed codes keys _ _ _ _ _ _ (block n a x rest nonempty small more) (last m y1 end2) same =
+    absurd (nonempty (one-block codes keys n m a [] x y1 small omega same).0)
 one-sealed codes keys _ _ _ _ _ _ (block n a x rest _ small more) (block m b y later _ other next) same =
     let (first, behind) = one-block codes keys n m a b x y small other same in
     let tail = one-sealed codes keys (n + 1) (m + 1) x y rest later more next behind in
     λ i. first i ++ tail i
 
 abbrev Next : (codes : List ℕ) (n : ℕ) (a rest : List ℕ) → Type 0
-Next codes n a rest = (a ≡ [] → rest ≡ []) × (a ≢ [] → (t : List ℕ) × IsSealed codes (n + 1) rest t)
+Next codes n a rest = (a ≡ [] → End false rest) × (a ≢ [] → (t : List ℕ) × IsSealed codes (n + 1) rest t)
 
 pub first-block : (codes : List ℕ) (n : ℕ) (sealed text : List ℕ) → IsSealed codes n sealed text
     → (a rest : List ℕ) × (length a < 2 ^ 32) × (length (block_code codes n a) ≡ 32)
       × (sealed ≡ block_code codes n a ++ (sized a ++ rest)) × Next codes n a rest
-first-block codes _ _ _ (last n) =
-    ([], [], omega, code-length _ _, ap (λ it. block_code codes n [] ++ it) (sym (append-nil (sized []))),
-      (λ _. refl, λ nonempty. absurd (nonempty refl)))
+first-block codes _ _ _ (last n x1 end1) =
+    ([], x1, omega, code-length _ _, append_assoc (block_code codes n []) (sized []) x1,
+      (λ _. end1, λ nonempty. absurd (nonempty refl)))
 first-block codes _ _ _ (block n a rest t nonempty small later) =
     (a, rest, small, code-length _ _, append_assoc (block_code codes n a) (sized a) rest,
       (λ empty. absurd (nonempty empty), λ _. (t, later)))
@@ -85,7 +84,14 @@ read-block codes n sealed text mark a rest valid width small parts =
           (width ∙ sym size) (sym parts ∙ same) in
     let (equal, later) = one-sized a b rest tail small fits body in
     (tag ∙ ap (block_code codes n) (sym equal),
-      (λ empty. later ∙ more.0 (sym equal ∙ empty),
+      (λ empty. subst (End false) (sym later) (more.0 (sym equal ∙ empty)),
         λ nonempty.
           let (t, ok) = more.1 (λ empty. nonempty (equal ∙ empty)) in
           (t, subst (λ it. IsSealed codes (n + 1) it t) (sym later) ok)))
+
+pub readable : (codes : List ℕ) (n : ℕ) (sealed text : List ℕ)
+    → WrittenBlocks codes n sealed text → IsSealed codes n sealed text
+readable codes _ _ _ (last n tail (inl empty)) = last n tail (inl empty)
+readable codes _ _ _ (last n tail (inr extra)) = absurd (grind only extra.0)
+readable codes _ _ _ (block n a rest t some small next) =
+    block n a rest t some small (readable codes (n + 1) rest t next)

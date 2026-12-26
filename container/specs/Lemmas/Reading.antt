@@ -2,8 +2,8 @@
 -- uncompressed byte string, including the inner header.
 from Prim.Native.Nat use ℕ, ◌-◌, ◌^◌, ◌≤◌
 from Rattle.container.specs use
-    AreBounded, Holds, IsCiphertext, IsEnded, IsPacked, Sets, cipher_key, code, codes_key, transformed, written_header
-from Rattle.container.specs.Lemmas.Blocks use code-length, digest-length, one-sealed
+    AreBounded, Holds, Writes, IsCiphertext, IsEnded, IsPacked, Sets, cipher_key, code, codes_key, transformed, written_header
+from Rattle.container.specs.Lemmas.Blocks use code-length, digest-length, one-sealed, readable
 from Rattle.container.specs.Lemmas.Composite use one-composite
 from Rattle.container.specs.Lemmas.Payload use one-ciphertext, one-packed
 from Rattle.container.specs.Lemmas.Prefixes use one-header, split
@@ -42,6 +42,13 @@ key s k = cipher_key s.seed.now (transformed s.derivation k)
 
 abbrev codes : Settings → List ℕ → List ℕ
 codes s k = codes_key s.seed.now (transformed s.derivation k)
+
+pub written-holds : (file : List ℕ) (secret : Secret) (limits : Limits) (h : Header) (u : List ℕ)
+    → Writes file secret limits h u → Holds file secret limits h u
+written-holds file secret limits h u
+    (s, (c, x, m, p, sets, fits, possible, ends, small, first, (left, blocks, cipher), packed, size)) =
+    (s, (c, x, m, p, sets, fits, possible, ends, small, first,
+      (left, readable (codes s c) 0 x m blocks, cipher), packed, size))
 
 pub one-reading : (file : List ℕ) (secret : Secret) (limits : Limits)
     {a b : Header} {u v : List ℕ}

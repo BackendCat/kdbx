@@ -2,7 +2,7 @@
 -- document meaning of the bytes, independently of reader success.
 from Prim.Native.Nat use suc, zero, ℕ
 from Rattle.container.specs use AreBounded, Holds, IsRenewed
-from Rattle.container.specs.Lemmas.Reading use one-reading
+from Rattle.container.specs.Lemmas.Reading use one-reading, written-holds
 from Rattle.container.types use
     Opened, errors-Error as Error, fields-Field as Field, fresh-Fresh as Fresh, header-Header as Header, keys-Secret as Secret, settings-Limits as Limits
 from Rattle.kdbx.specs use IsContent
@@ -67,7 +67,7 @@ pub saved-reading : (doc : Document) (old : Header) (secret : Secret) (limits : 
       × ((content : Content) × ((other : Document) × IsContent text content × IsOpenedAs content other × IsSameAs doc other))
 saved-reading doc old secret limits fresh file header text bounded
     (new, (bytes, (content, renewed, saved, parsed, sealed))) read =
-    let (head, same) = one-reading file secret limits {a = new} {b = header} {u = bytes} {v = text} bounded saved read in
+    let (head, same) = one-reading file secret limits {a = new} {b = header} {u = bytes} {v = text} bounded (written-holds file secret limits new bytes saved) read in
     let (other, opens, alike) = opens-as doc fresh.stream_key content sealed in
     (subst (IsRenewed fresh old) head renewed, (content, (other, subst (λ it. IsContent it content) same parsed, opens, alike)))
 
@@ -86,7 +86,7 @@ opens-what-is-sealed doc old secret limits fresh file bounded saved (Ok it) valu
     (it, refl, renewed, witness)
 opens-what-is-sealed doc old secret limits fresh file bounded
     (new, (bytes, (content, renewed, witness, parsed, sealed))) (Err e) value refuses =
-    absurd (refuses e new bytes refl witness)
+    absurd (refuses e new bytes refl (written-holds file secret limits new bytes witness))
 
 pub reads-saved-content : (doc : Document) (text : List ℕ)
     → ((content : Content) × ((other : Document) × IsContent text content × IsOpenedAs content other × IsSameAs doc other))
