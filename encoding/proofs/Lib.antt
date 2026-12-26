@@ -58,7 +58,7 @@ from_hex-returns-clause-refused known none bytes all same =
 -- ---- Base64
 
 pub from_base64-loop-rest-init {𝓁} : from_base64-loop-rest-init-goal {𝓁}
-from_base64-loop-rest-init known = rw (known.new-bytes.ensures.value, to_base64-nil) (refl, refl)
+from_base64-loop-rest-init known = rw (known.with_capacity-bytes.ensures.value, to_base64-nil) (refl, refl)
 
 pub from_base64-returns-in_err-base64_value-clause-refused {𝓁} :
     from_base64-returns-in_err-base64_value-clause-refused-goal {𝓁}
@@ -271,7 +271,7 @@ to_base64-returns known =
           let a = way.element-rest.value in
           let b = way.element-rest-2.value in
           let split : rest ≡ [ a, b ] =
-            just_two rest a b (sym known.len.ensures.value ∙ way.if-len-eq2.is) way.element-rest.is way.element-rest-2.is in
+            just_two rest a b (sym known.len-2.ensures.value ∙ way.if-len-eq2.is) way.element-rest.is way.element-rest-2.is in
           let longer : way.borrow-extend_from_slice-then-len-eq2.new
                 ≡ text ++ [ base64_symbol (a / 4), base64_symbol (a % 4 * 16 + b / 16), base64_symbol (b % 16 * 4), 61 ] =
             grind with_lists in
@@ -291,7 +291,7 @@ to_base64-returns known =
               ∙ known.loop-rest.invariant
           | inr way ↦
               let split : rest ≡ [] =
-                none_left rest (grind only (known.len.ensures.value, not_two.if-len-eq2.is))
+                none_left rest (grind only (known.len-2.ensures.value, not_two.if-len-eq2.is))
                   (grind only (not_two.len-else-len-eq2.ensures.value, way.if-len-eq1.is)) short in
               not_two.text-is ∙ way.text-is ∙ sym (append-nil text)
               ∙ ap (λ it. text ++ it) (sym to_base64-nil)
