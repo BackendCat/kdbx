@@ -10,6 +10,8 @@
   if every original already shows it, and 5 if any original does not. A 5 takes priority.
 - The `new_password` example refuses to overwrite an existing file. Choose a fresh output name.
 - The build and caller examples now use passhash v1.0.0. Pin it once in the root module and rebuild.
+- **A failed save could delete a file of another program.** If that program put its own file at the hidden name of the new one
+  just as the save failed, the cleanup removed it. Now a failed save removes nothing. It leaves its hidden `.FILE.saving-...` and names it.
 
 ## 0.7.0
 

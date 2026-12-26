@@ -130,7 +130,7 @@ If an entry is ahead of the clock, wait as directed before changing it elsewhere
 
 **A save** writes the new file beside the old one, reads it back from the disk, opens it and compares. Then they exchange names, and the old file becomes `FILE.20261225-062001.bak`, by UTC. Where a file system can't exchange names, [FILE can be absent](docs/guarantees.md#if-the-file-system-cannot-exchange-names) between renames or after an interruption. Pause sync first. No other file is replaced or removed. Owner, group, mode and access list stay, other attributes get lost. An edit that changes nothing writes nothing.
 
-- Status 2 means that FILE was not saved. **Status 4 means that names changed, and then the save or its report failed.** After it or a killed save, first copy FILE, its `.bak` files and each hidden `.FILE.saving-...`, and look into them before you try again: a second `add` makes a second entry.
+- Status 2 means that FILE was not saved. If the save had begun, the hidden new file stays and is named: delete it once you have looked at it. **Status 4 means that names changed, and then the save or its report failed.** After it or a killed save, first copy FILE, its `.bak` files and each hidden `.FILE.saving-...`, and look into them before you try again: a second `add` makes a second entry.
 - Each save leaves a full backup. It opens with the password that FILE had then. Leave room for the entire new file, which can be larger after compression.
 - Refused: beside a lock file of KeePassXC or KeePass, for a read-only FILE or one with a second hard link, and on NFS and older FUSE. If the other program crashed, open and close FILE there once, so that its lock file goes.
 

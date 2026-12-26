@@ -76,6 +76,12 @@ def others():
     return [name for name in names() if name != FILE.name and not re.fullmatch(BACKUP_NAME, name)]
 
 
+def not_named(told):
+    """What a failed save left although it may not, or without a word. It may leave one hidden file."""
+    left = others()
+    return left if len(left) > 1 else [name for name in left if not re.fullmatch(HIDDEN_NAME, name) or name not in told]
+
+
 def refused(name, arguments, message, typed=None, status=2):
     before = {path.name: path.lstat().st_mtime_ns for path in FOLDER.iterdir()}
     result = program(*arguments, typed=typed)
@@ -390,8 +396,8 @@ def rights():
             fresh_folder()
             os.setxattr(FILE, ACCESS, named)
             status = tracing.trace([PROGRAM, *ADD], TYPED, WORK, lambda _, it, __: error if it == call else None)
-            check(f"{errno.errorcode[error]} of {call}: nothing changed", (status, names(), FILE.read_bytes() == OLD, list_of(FILE) == named),
-                  (2, [FILE.name], True, True))
+            check(f"{errno.errorcode[error]} of {call}: nothing changed", (status, not_named((WORK / "error").read_text()), FILE.read_bytes() == OLD, list_of(FILE) == named),
+                  (2, [], True, True))
     fresh_folder()
     without = lambda _, call, __: errno.EOPNOTSUPP if call in ("fgetxattr", "fremovexattr") else None
     check("a file system without lists", (tracing.trace([PROGRAM, *ADD], TYPED, WORK, without), backups() == [OLD]), (0, True))
@@ -403,8 +409,9 @@ def rights():
     fresh_folder()
     FILE.chmod(0o640)
     status = tracing.trace([PROGRAM, *ADD], TYPED, WORK, closed_meanwhile)
-    check("closed to the group meanwhile", (status, names(), FILE.read_bytes() == OLD, "others may do another thing" in (WORK / "error").read_text()),
-          (2, [FILE.name], True, True))
+    told = (WORK / "error").read_text()
+    check("closed to the group meanwhile", (status, not_named(told), FILE.read_bytes() == OLD, "others may do another thing" in told),
+          (2, [], True, True))
 
 
 def group():
@@ -512,7 +519,7 @@ def without_exchange():
 
         status = tracing.trace([PROGRAM, *ADD], TYPED, WORK, visit)
         if fail == 1:
-            check("folder sync unavailable", (status, names(), FILE.read_bytes() == OLD), (2, [FILE.name], True))
+            check("folder sync unavailable", (status, not_named((WORK / "error").read_text()), FILE.read_bytes() == OLD), (2, [], True))
             continue
         check(f"backup after sync failure {fail}", backups(), [OLD])
         if fail == 2:
@@ -612,7 +619,7 @@ def another_save_at_any_moment():
             elif status == 0:
                 check(f"{name}: the change was made to that file", (backups() == [THEIRS], told, others()), (True, "", []))
             else:
-                check(f"{name}: refused", (status, "meanwhile" in told, names()), (2, True, [FILE.name]))
+                check(f"{name}: refused", (status, "meanwhile" in told, FILE.exists(), not_named(told)), (2, True, True, []))
             place += 1
         check(f"a save is seen until the end, exchange {has_exchange}", place - late < 8, True)
 
@@ -674,7 +681,7 @@ def nothing_removed_after_the_first_name():
 
 
 def another_file_at_the_hidden_name():
-    """Before any name is changed, only the file that the program made is removed."""
+    """Before any name is changed, a file that takes the hidden name stays, and is named."""
     fresh_folder()
     is_there = False
 
@@ -692,6 +699,32 @@ def another_file_at_the_hidden_name():
     told = (WORK / "error").read_text()
     check("a replaced hidden file stays", (status, (FOLDER / made).read_bytes() == THEIRS, FILE.read_bytes() == OLD, made in told),
           (2, True, True, True))
+
+
+def nothing_removed_after_a_failure():
+    """Between a look at the hidden name and its removal, another program can put its own file there. So nothing is removed."""
+    fresh_folder()
+    failed = False
+    removed = []
+
+    def visit(_, call, __):
+        nonlocal failed
+        if call == "fsync":
+            failed = True
+            return errno.EIO
+        if failed and call in ("unlink", "unlinkat", "close"):
+            failed = False
+            [made] = FOLDER.glob(".*.saving-*")
+            other = FOLDER / "other"
+            other.write_bytes(THEIRS)
+            other.rename(made)
+        if call in ("unlink", "unlinkat"):
+            removed.append(call)
+
+    status = tracing.trace([PROGRAM, *ADD], TYPED, WORK, visit)
+    check("a file that takes the hidden name stays",
+          (status, FILE.read_bytes() == OLD, [p.read_bytes() == THEIRS for p in FOLDER.glob(".*.saving-*")], removed),
+          (2, True, [True], []))
 
 
 def failed_looks():
@@ -754,7 +787,7 @@ def no_way_to_be_sure():
     fresh_folder()
     status = tracing.trace([PROGRAM, *ADD], TYPED, WORK, lambda _, call, __: errno.EINVAL if call == "renameat2" else None)
     check("no rename without replacing", (status, "no rename is sure" in (WORK / "error").read_text()), (2, True))
-    check("nothing changed there", (names(), FILE.read_bytes() == OLD), ([FILE.name], True))
+    check("nothing changed there", (not_named((WORK / "error").read_text()), FILE.read_bytes() == OLD), ([], True))
 
 
 def new_file_after_the_exchange():
@@ -792,7 +825,7 @@ def full_disk():
                   (2, True) if is_told else (-signal.SIGXFSZ, False))
             check("the file is the old one", (FILE.read_bytes() == OLD, backups()), (True, []))
             if is_told:
-                check("nothing is left", names(), [FILE.name])
+                check("what is left is named", not_named(done.stderr.decode()), [])
             for left in FOLDER.glob(".*"):
                 left.unlink()
 
@@ -892,6 +925,7 @@ another_save_at_any_moment()
 writers_in_progress()
 nothing_removed_after_the_first_name()
 another_file_at_the_hidden_name()
+nothing_removed_after_a_failure()
 failed_looks()
 what_status_4_tells()
 no_way_to_be_sure()

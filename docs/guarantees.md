@@ -115,7 +115,7 @@ Recovery after a power cut depends on the file system and disk honoring renames 
 | A file that KeePassXC wrote, with history, attachments and custom data, can be changed here, and KeePassXC gives the attachment back | tests | `whole.py: written_by_keepassxc` |
 | After an edit here, a merge in KeePassXC 2.8.0 with the file as it was keeps the edit, in either order | tests | `revisions.py: linear`, `rollback` |
 | Two copies with changes of **different** entries: KeePassXC merged both changes, in either order. For one entry changed twice see [below](#two-computers) | tests of one example | `whole.py: merged` |
-| A save, and an edit that changes nothing, name each hidden file that a killed save left, or say that they can't look. They leave it there | tests | `saving.py: every_call`, `left_over`, `retry` |
+| A save, and an edit that changes nothing, name each hidden file that a killed or failed save left, or say that they can't look. They leave it there. A save that fails with status 2 after it made its hidden file names it and leaves it too, since another program can have put its own file there | tests | `saving.py: every_call`, `left_over`, `retry`, `nothing_removed_after_a_failure` |
 
 ## Before the next sync
 Pause sync and close the editors. Start with a known good FILE. Choose a new

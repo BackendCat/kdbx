@@ -91,10 +91,12 @@ impl Target {
         let digits: String = id.iter().map(|byte| format!("{byte:02x}")).collect();
         let made = beside(&self.path, ".", &format!("{SAVING}{digits}"));
 
+        // The hidden file stays after a failure, so refuse what can be seen before there is one.
         self.changeable()?;
+        self.refuse_if_open()?;
+        self.still_current()?;
         let rights = self.rights()?;
         let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&made).map_err(|error| at(&made, &error))?;
-        let own = identity(&file.metadata().map_err(|error| format!("{}. This empty file is left over", at(&made, &error)))?);
         let is_ready = write_whole(&mut file, new, &rights).map_err(|error| at(&made, &error)).and_then(|()| {
             if !File::open(&made).and_then(|copy| same_bytes(&copy, new)).map_err(|error| at(&made, &error))? {
                 return Err("the new file reads otherwise than it was written, so it was not used".to_string());
@@ -109,16 +111,16 @@ impl Target {
             }
             exchange(&made, &self.path).map_err(|error| failed("the exchange of the two files", &self.path, &error))
         });
-        let is_exchanged = is_ready.map_err(|reason| reason + &removed(&made, own))?;
+        let is_exchanged = is_ready.map_err(|reason| reason + &stays(&made))?;
 
         if !is_exchanged {
             // Find out whether this folder can be synced while the original still has its name.
-            folder.sync_all().map_err(|error| failed("waiting for the disk", &self.folder, &error) + &removed(&made, own))?;
+            folder.sync_all().map_err(|error| failed("waiting for the disk", &self.folder, &error) + &stays(&made))?;
         }
         let mut errors = Vec::new();
         let backup = match self.back_up(if is_exchanged { &made } else { &self.path }, &stamp(now)) {
             Ok(backup) => Some(backup),
-            Err(reason) if !is_exchanged => return Err(Trouble::NotDone(reason + &removed(&made, own))),
+            Err(reason) if !is_exchanged => return Err(Trouble::NotDone(reason + &stays(&made))),
             Err(reason) => {
                 errors.push(reason);
                 None
@@ -268,15 +270,9 @@ fn beside(path: &Path, before: &str, after: &str) -> PathBuf {
     path.with_file_name(name)
 }
 
-/// Removes the file that this program made, if the name still stands for that. The text is empty, or says what is left.
-fn removed(made: &Path, own: (u64, u64)) -> String {
-    let is_removed = fs::symlink_metadata(made).and_then(|status| {
-        if identity(&status) == own { fs::remove_file(made) } else { Err(io::Error::other("it is another file now")) }
-    });
-    match is_removed {
-        Ok(()) => String::new(),
-        Err(error) => format!(". {} was not removed: {error}", shown_path(made)),
-    }
+/// Linux can only remove a name, not the file that this program made. Another program can take the name after any check, so it stays.
+fn stays(made: &Path) -> String {
+    format!(". {} is left there and can be incomplete. Look at it before you delete it", shown_path(made))
 }
 
 fn or_taken(renamed: Renamed) -> io::Result<()> {
