@@ -27,7 +27,8 @@ def bank(path):
 
 def compare(day, path):
     """Check every displayed field against that copy, including history in file order."""
-    entries = opened(path).tree.findall("Root/Group/Entry")
+    tree = opened(path).tree
+    entries = tree.findall("Root/Group/Entry")
     [bank] = [entry for entry in entries if entry.findtext("String[Key='Title']/Value") == "Bank"]
     lines = ["Bank"]
     for number, entry in enumerate([bank, *bank.findall("History/Entry")]):
@@ -38,7 +39,11 @@ def compare(day, path):
     shown = run(PROGRAM, "show", "--history", "--reveal", path, "Bank", typed=KEY)
     check(f"{day} {path.name} history", shown, (0, "\n".join(lines) + "\n", ""))
     current = run("keepassxc-cli", "show", "-q", "-s", "-a", "Password", path, "Bank", typed=KEY)
-    check(f"{day} {path.name} current", current, (0, bank.findtext("String[Key='Password']/Value") + "\n", ""))
+    # Some KeePassXC builds report each unknown element in the fixture, even with -q.
+    # After KeePassXC writes the file, these elements are gone.
+    skipped = "".join(f'KdbxXmlReader::skipCurrentElement: skip element "{node.tag}"\n'
+                      for node in tree.iter() if node.tag in ("UnknownOfFile", "UnknownOfGroup", "Unknown"))
+    check(f"{day} {path.name} current", current, (0, bank.findtext("String[Key='Password']/Value") + "\n", skipped if current[2] else ""))
 
 
 def fork(day):
