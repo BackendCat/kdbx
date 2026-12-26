@@ -113,6 +113,10 @@ impl Target {
         });
         let is_exchanged = is_ready.map_err(|reason| reason + &removed(&made, own))?;
 
+        if !is_exchanged {
+            // Find out whether this folder can be synced while the original still has its name.
+            folder.sync_all().map_err(|error| failed("waiting for the disk", &self.folder, &error) + &removed(&made, own))?;
+        }
         let mut errors = Vec::new();
         let backup = match self.back_up(if is_exchanged { &made } else { &self.path }, &stamp(now)) {
             Ok(backup) => Some(backup),
@@ -123,8 +127,12 @@ impl Target {
             }
         };
         if !is_exchanged {
-            // For a moment nothing has the name.
-            errors.extend(rename_new(&made, &self.path).and_then(or_taken).err().map(|error| failed("naming the new file", &self.path, &error)));
+            // FILE is absent. Wait for the backup name before giving the new file its final name.
+            if let Err(error) = folder.sync_all() {
+                errors.push(failed("waiting for the backup", &self.folder, &error));
+            } else if let Err(error) = rename_new(&made, &self.path).and_then(or_taken) {
+                errors.push(failed("naming the new file", &self.path, &error));
+            }
         }
         errors.extend(folder.sync_all().err().map(|error| failed("waiting for the disk", &self.folder, &error)));
         let backup = self.look_again(&made, backup, new, errors)?;

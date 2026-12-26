@@ -53,13 +53,30 @@ Tests are in `tests/`, named as `file: function`.
 |---|---|---|
 | Before FILE gets its new content, that was read back from the disk, opened, and found to be the document that was meant | proof for the comparison, tests for the order | `Document::read_back` (`IsOpenedAs`, `IsSameAs`), `saving.py: every_call`, `another_save_at_any_moment`, `new_file_after_the_exchange` |
 | Wherever a save is killed, the old file is there, byte for byte, as FILE or beside it | tests | `saving.py: every_call` |
-| The same at a power cut | tests that the calls which wait for the disk come in the right order; no test cuts the power | `saving.py: order_for_the_disk` |
+| The program syncs the new file before renaming and the folder before reporting success. Without exchange it also syncs the folder before each rename | tests of call order and errors | `saving.py: order_for_the_disk`, `without_exchange` |
 | If the new file cannot be written in full, FILE keeps its old contents. A later disk error can leave a change in place | tests | `saving.py: full_disk`, `every_call`, `failed_looks` |
 | No save replaces or removes a `.bak` or any other file, also with many saves in one second | tests | `saving.py: what_a_save_could_harm`, `nothing_removed_after_the_first_name` |
 | Status 2 means that this command did not save FILE. Status 4 means that names changed, and then the save or its report failed. That holds even if neither output works. If standard error works, it also has what the change did to the history, and whether the entry is ahead of the clock | proof for the choice between the two when a report fails, tests for the rest | `failure_status`; `saving.py: every_call`, `report_is_true`, `lost_report`, `left_over`, `what_status_4_tells` |
 | Nobody who could not read or write FILE before can do so after a save, or at any moment of it: the new file and the `.bak` have its mode and its access list (`setfacl`), and none if FILE has none | tests | `saving.py: rights` |
 | Owner and group stay, or the save is refused | tests for the group; the owner goes by the same call, and a test of it would need root | `saving.py: group` |
 | A link stays a link. A second hard link or a read-only FILE is refused | tests | `saving.py: kinds_of_files`, `what_a_save_could_harm` |
+
+**If the file system cannot exchange names**
+
+The program asks for renames that refuse an occupied name. If the first rename is unsupported,
+or the folder cannot be synced before it, FILE stays in place. Otherwise FILE moves to a dated
+`.bak`. Until the second rename, **FILE is absent**. A sync program could pass on that deletion.
+Keep sync paused. The program waits for the folder sync after the first rename before it gives
+the new file its final name. A failed wait stops the save with status 4.
+
+After a kill in that gap the backup holds the original and the hidden `.FILE.saving-...` holds
+the checked change. After the second rename FILE holds the change. Copy all of them outside sync
+before inspecting them. Check the entries with `list` and `show` and restore the chosen copy
+under a free name. Keep the others until you have checked the other device too.
+
+These are process tests on Linux. They simulate a refused exchange and failed system calls.
+They do not test a power cut, a lost reply from a server, or actual FAT or network mounts.
+Recovery after a power cut depends on the file system and disk honoring renames and syncs.
 
 **Use the library**
 

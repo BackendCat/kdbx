@@ -484,6 +484,48 @@ def order_for_the_disk():
           max(renames) < second, calls[second][1] == folder, second < min(told)), (True, True, 2, True, True, True))
 
 
+def without_exchange():
+    """A failed folder sync can stop the first rename or the second. Open both files left between them."""
+    fresh_folder()
+    check("add for comparison", program(*ADD)[0], 0)
+    expected = dump(FILE)
+    for fail in (0, 1, 2, 3):
+        fresh_folder()
+        folder = None
+        steps = []
+
+        def visit(_, call, flags):
+            nonlocal folder
+            if call == "flock":
+                folder = flags
+            if call == "renameat2":
+                if flags == EXCHANGE:
+                    steps.append("no exchange")
+                    return errno.EOPNOTSUPP
+                steps.append("rename" if flags == 1 else "unsafe")
+            if call == "fsync":
+                steps.append("folder" if flags == folder else "file")
+                if flags == folder and steps.count("folder") == fail:
+                    return errno.EIO
+            if call == "write" and flags == 1 and "told" not in steps:
+                steps.append("told")
+
+        status = tracing.trace([PROGRAM, *ADD], TYPED, WORK, visit)
+        if fail == 1:
+            check("folder sync unavailable", (status, names(), FILE.read_bytes() == OLD), (2, [FILE.name], True))
+            continue
+        check(f"backup after sync failure {fail}", backups(), [OLD])
+        if fail == 2:
+            [hidden] = others()
+            check("stopped between names", (status, FILE.exists(), dump(FOLDER / hidden)), (4, False, expected))
+            report_is_true("backup sync failed", status, (WORK / "error").read_text())
+        else:
+            check(f"new name after sync failure {fail}", (status, dump(FILE)), (4 if fail else 0, expected))
+        if not fail:
+            check("both names synced in order", steps,
+                  ["file", "no exchange", "folder", "rename", "folder", "rename", "folder", "told"])
+
+
 def what_a_save_could_harm():
     """The old file gets a name that nothing has, so whatever else is in the folder stays, and the key file above all."""
     key = b"q" * 32
@@ -841,6 +883,7 @@ group()
 left_over()
 retry()
 order_for_the_disk()
+without_exchange()
 what_a_save_could_harm()
 another_save_at_any_moment()
 writers_in_progress()
