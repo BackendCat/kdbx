@@ -8,3 +8,4 @@ pub mod Column
 pub mod Unmixed
 pub mod Ranges
 pub mod Unique
+pub mod CBC

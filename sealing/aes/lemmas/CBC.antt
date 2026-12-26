@@ -1,0 +1,100 @@
+-- Each encrypted block determines the input block and becomes the next mask.
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.aes.specs.Chaining use cbc, chained, padding
+from Rattle.aes.specs.Counter use xor
+from Rattle.aes.specs.Lemmas.Chained use xor-cancels
+from Rattle.aes.specs.Lemmas.Ranges use Small, block-size, front, joined, rest, sum, valid-cipher
+from Rattle.aes.specs.Lemmas.Unique use one-cipher
+from Rattle.fips197.specs.Aes use cipher
+from native.List use
+    drop, drop_left, get_or, get_or-append_right, get_or-replicate, length, length-append, length-drop,
+    length-eq-zero_iff, length-replicate, length-take, length-zip_with, replicate, take, take-append-drop, take_left
+from std.List use List, [], append_cancel_right, zip_with, ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+masked : (xs ys : List ℕ) → Small xs → Small ys → Small (xor xs ys)
+unfolding zip_with
+masked [] ys _ _ = tt
+masked (_ ∷ _) [] _ _ = tt
+masked (x ∷ xs) (y ∷ ys) p q = (sum p.0 q.0, masked xs ys p.1 q.1)
+
+one-mask : (key mask a b : List ℕ)
+    → Small key → Small mask → Small a → Small b → length mask ≡ 16 → length a ≡ 16 → length b ≡ 16
+    → cipher key (xor a mask) ≡ cipher key (xor b mask) → a ≡ b
+one-mask key mask a b valid fits p q width left right same =
+    let equal = one-cipher key (xor a mask) (xor b mask) valid (masked a mask p fits) (masked b mask q fits)
+          (omega (length-zip_with bit_xor a mask)) (omega (length-zip_with bit_xor b mask)) same in
+    sym (xor-cancels a mask omega) ∙ ap (λ it. xor it mask) equal ∙ xor-cancels b mask omega
+
+size : (key mask text : List ℕ) (n : ℕ) → length (chained key mask text n) ≡ 16 * n
+unfolding chained
+size key mask text zero = refl
+size key mask text (suc n) =
+    let input = xor (take 16 text) mask in
+    let block = cipher key input in
+    omega only (length-append block (chained key block (drop 16 text) n), block-size key input,
+      size key block (drop 16 text) n)
+
+parts : (a b x y : List ℕ) → length a ≡ length b → a ++ x ≡ b ++ y → (a ≡ b) × (x ≡ y)
+parts a b x y width same =
+    (sym (take_left a x) ∙ (λ i. take (width i) (same i)) ∙ take_left b y,
+      sym (drop_left a x) ∙ (λ i. drop (width i) (same i)) ∙ drop_left b y)
+
+one-chain : (key mask a b : List ℕ) (n : ℕ)
+    → Small key → Small mask → Small a → Small b → length mask ≡ 16
+    → length a ≡ 16 * n → length b ≡ 16 * n → chained key mask a n ≡ chained key mask b n → a ≡ b
+unfolding chained
+one-chain key mask a b zero _ _ _ _ _ left right _ =
+    (length-eq-zero_iff a).0 left ∙ sym ((length-eq-zero_iff b).0 right)
+one-chain key mask a b (suc n) valid fits p q width left right same =
+    let x = xor (take 16 a) mask in
+    let y = xor (take 16 b) mask in
+    let u = cipher key x in
+    let v = cipher key y in
+    let (first, later) = parts u v (chained key u (drop 16 a) n) (chained key v (drop 16 b) n)
+          (block-size key x ∙ sym (block-size key y)) same in
+    let head = one-mask key mask (take 16 a) (take 16 b) valid fits (front 16 a p) (front 16 b q) width
+          (omega (length-take 16 a)) (omega (length-take 16 b)) first in
+    let tail = one-chain key u (drop 16 a) (drop 16 b) n valid (valid-cipher key x valid)
+          (rest 16 a p) (rest 16 b q) (block-size key x) (omega (length-drop 16 a)) (omega (length-drop 16 b))
+          (later ∙ ap (λ it. chained key it (drop 16 b) n) (sym first)) in
+    sym (take-append-drop 16 a) ∙ (λ i. head i ++ tail i) ∙ take-append-drop 16 b
+
+copies : (n b : ℕ) → b < 256 → Small (replicate n b)
+unfolding replicate
+copies zero b _ = tt
+copies (suc n) b small = (small, copies n b small)
+
+abbrev padded : List ℕ → List ℕ
+padded a = a ++ padding (length a)
+
+abbrev missing : List ℕ → ℕ
+missing a = 16 - length a % 16
+
+whole : (a : List ℕ) → length (padded a) ≡ length a + missing a
+whole a = length-append a (padding (length a)) ∙ ap (λ n. length a + n) (length-replicate (missing a) (missing a))
+
+final : (a : List ℕ) → get_or (padded a) (length (padded a) - 1) 0 ≡ missing a
+final a =
+    get_or-append_right a (padding (length a)) 0 (length (padded a) - 1) (omega (whole a))
+    ∙ get_or-replicate (missing a) 0 (missing a) (omega (whole a))
+
+pub one-padded : (a b : List ℕ) → a ++ padding (length a) ≡ b ++ padding (length b) → a ≡ b
+one-padded a b same =
+    let count = sym (final a) ∙ ap (λ it. get_or it (length it - 1) 0) same ∙ final b in
+    let equal = ap (λ it. replicate it it) count in
+    append_cancel_right a b (padding (length b)) (ap (λ it. a ++ it) (sym equal) ∙ same)
+
+pub one-cbc : (key iv a b : List ℕ)
+    → Small key → Small iv → length iv ≡ 16 → Small a → Small b
+    → cbc key iv (a ++ padding (length a)) ≡ cbc key iv (b ++ padding (length b)) → a ≡ b
+unfolding cbc
+one-cbc key iv a b valid fits width p q same =
+    let n = length (padded a) / 16 in
+    let m = length (padded b) / 16 in
+    let count : m ≡ n = omega only (ap length same, size key iv (padded a) n, size key iv (padded b) m) in
+    one-padded a b (one-chain key iv (padded a) (padded b) n valid fits
+      (joined a (padding (length a)) p (copies (missing a) (missing a) omega))
+      (joined b (padding (length b)) q (copies (missing b) (missing b) omega))
+      width (omega only (whole a)) (omega only (whole b, count))
+      (same ∙ ap (chained key iv (padded b)) count))
