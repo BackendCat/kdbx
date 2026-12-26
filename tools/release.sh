@@ -30,8 +30,7 @@ install -m 755 programs/kdbx_cli/kdbx.sh "$out/$name/"
 tools/licenses.sh "${PASSHASH:-.cache/passhash}" > "$out/$name/LICENSES-OF-OTHERS.txt"
 install -m 644 LICENSE "$out/$name/"
 
-# The README names the archive's hash, so a commit of the README alone must not change the archive.
-committed=$(git log -1 --format=%ct -- . ':!README.md')
+committed=$(git log -1 --format=%ct)
 
 cd $out
 # Two runs give the same archive.
