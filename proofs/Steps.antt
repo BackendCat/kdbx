@@ -225,7 +225,8 @@ steps-impl-Document-a-with_filled-returns known it found =
 
 pub steps-impl-Document-a-with_valued-returns {𝓁} : steps-impl-Document-a-with_valued-returns-goal {𝓁}
 steps-impl-Document-a-with_valued-returns known it found =
-    let pieces = known.args.pieces.now in
+    let pieces = known.in_ok-pieces.field-0 in
+    let formed = known.pieces-pieces.ensures.value pieces known.in_ok-pieces.is in
     let from = known.args.field.start in
     let start = known.args.value.start in
     let end = known.args.value.end in
@@ -239,10 +240,14 @@ steps-impl-Document-a-with_valued-returns known it found =
     let old = between pieces start end in
     let tail = between pieces end to in
     let back = drop to pieces in
-    let (_, _, text) = known.replaced.ensures.text it found in
-    let (fields, mark) = known.replaced.ensures.same it found in
-    let (tag, (new, is_new, is_name, set)) = known.with_text.ensures.value known.in_ok-with_text.field-0 known.in_ok-with_text.is in
-    let is_text : known.deref-4.result.now ≡ known.in_ok-with_text.field-0 = grind with_elements in
+    let split = formed.0 ∙ ap written_all (around_stretch pieces start end known.if-start-end.is)
+        ∙ written_join (take start pieces) (between pieces start end ++ drop end pieces)
+        ∙ ap (λ it. written_all (take start pieces) ++ it) (written_join (between pieces start end) (drop end pieces)) in
+    let changed = known.put.ensures.value (written_all (take start pieces)) (written_all (between pieces start end)) (written_all (drop end pieces))
+        known.in_ok-put.is split (grind with_elements) (grind with_elements) in
+    let text : it.text ≡ written_all (take start pieces) ++ (known.in_ok-new.field-0 ++ written_all (drop end pieces)) =
+        grind only (changed, found) in
+    let (tag, (new, is_new, is_name, set)) = known.with_text-new.ensures.value known.in_ok-new.field-0 known.in_ok-new.is in
     let is_old : known.deref-3.result.now ≡ old = grind with_elements in
     let before_old : take start pieces ≡ front ++ head = take_cut pieces from start omega in
     let from_old : drop start pieces ≡ old ++ (tail ++ back) =
@@ -281,8 +286,8 @@ steps-impl-Document-a-with_valued-returns known it found =
     let is_meant : meant ≡ known.args.key.now =
       let is_list : known.deref-2.result.now ≡ meant = grind with_elements in
       sym is_list ∙ same-is _ _ (sym known.same.ensures.value ∙ known.if-not-same.is) in
-    (fields, mark, (pieces, front ++ (head ++ (new ++ (tail ++ back))), known.requires,
-      text ∙ written_between (take start pieces) new (drop end pieces) (is_text ∙ is_new) ∙ ap written_all after,
+    (grind only found, grind only found, (pieces, front ++ (head ++ (new ++ (tail ++ back))), formed,
+      text ∙ written_between (take start pieces) new (drop end pieces) is_new ∙ ap written_all after,
       (front, head, old, new, tail, back, (tag, (own.now, whole, refl, is_whole, is_start, is_value, is_key,
         subst (Means own.now) is_meant means, is_name,
         subst (λ old. IsTextSet tag known.args.protects known.args.text.now old new) is_old set)))))

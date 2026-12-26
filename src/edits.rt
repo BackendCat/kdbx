@@ -323,20 +323,31 @@ impl<'a> Document<'a> {
         Ok(document)
     }
 
-    fn with_field(&self, entry: usize, field: &EntryField) -> Result<Document<'a>, Error>
-        ensures { (it : _) → result ≡ Ok it → IsWritten entry field.now self.now it }
+    fn with_field(self, entry: usize, field: &EntryField) -> Result<Document<'a>, Error>
+        ensures { (it : _) → result ≡ Ok it → IsWritten entry field.now self it }
     {
         let pieces = self.pieces()?;
         let elements = outline(&pieces, Within::Entry(entry))?;
         let own = found(&elements, Within::Entry(entry))?;
         let Some((whole, value)) = field_named(&pieces, &elements, &own, &field.name)? else {
             if field.value.is_empty() {
-                return Ok(self.copy());
+                return Ok(self);
             }
             let place = end_of_fields(&elements, &own)?;
             return self.with_new_field(&pieces, place, entry, field);
         };
-        self.with_value(&pieces, range(&whole), range(&value), entry, field)
+        let whole = range(&whole);
+        let value = range(&value);
+        let was_protected = match pieces.get(value.start) {
+            Some(Piece::Open(tag) | Piece::Empty(tag)) => is_protected(&tag)?,
+            _ => return Err(DAMAGED),
+        };
+        drop(elements);
+        drop(pieces);
+        if field.is_protected && !was_protected {
+            return self.with_valued(whole, value, entry, &field.name, true, &writing::value(&field.value, true)?);
+        }
+        self.with_valued(whole, value, entry, &field.name, false, &writing::value(&field.value, was_protected)?)
     }
 
     fn with_new_field(&self, pieces: &Tape<'_>, place: usize, entry: usize, field: &EntryField) -> Result<Document<'a>, Error>
@@ -344,27 +355,6 @@ impl<'a> Document<'a> {
         ensures { (it : _) → result ≡ Ok it → IsWritten entry field.now self.now it }
     {
         self.with_added(pieces, place, Within::Entry(entry), &writing::field(field)?)
-    }
-
-    fn with_value(
-        &self,
-        pieces: &Tape<'_>,
-        whole: Range<usize>,
-        value: Range<usize>,
-        entry: usize,
-        field: &EntryField,
-    ) -> Result<Document<'a>, Error>
-        requires { IsDocument self.now.text pieces.now }
-        ensures { (it : _) → result ≡ Ok it → IsWritten entry field.now self.now it }
-    {
-        let was_protected = match pieces.get(value.start) {
-            Some(Piece::Open(tag) | Piece::Empty(tag)) => is_protected(&tag)?,
-            _ => return Err(DAMAGED),
-        };
-        if field.is_protected && !was_protected {
-            return self.with_valued(pieces, whole, value, entry, &field.name, true, &writing::value(&field.value, true)?);
-        }
-        self.with_valued(pieces, whole, value, entry, &field.name, false, &writing::value(&field.value, was_protected)?)
     }
 
     /// The entry was changed now, and looked at. If it `moves`, then its place was changed too.

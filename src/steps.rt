@@ -152,8 +152,7 @@ impl<'a> Document<'a> {
 
     /// The value from `start` up to `end` holds this text. It is that of the field from `from` up to `to`, which has this key.
     pub(crate) fn with_valued(
-        &self,
-        pieces: &Tape<'_>,
+        self,
         field: Range<usize>,
         value: Range<usize>,
         entry: usize,
@@ -161,11 +160,11 @@ impl<'a> Document<'a> {
         protects: bool,
         text: &[u8],
     ) -> Result<Document<'a>, Error>
-        requires { IsDocument self.now.text pieces.now }
         ensures {
-            (it : _) → result ≡ Ok it → Performs (Action.valued entry key.now protects text.now) self.now it
+            (it : _) → result ≡ Ok it → Performs (Action.valued entry key.now protects text.now) self it
         }
     {
+        let pieces = self.pieces()?;
         let (from, start, end, to) = (field.start, value.start, value.end, field.end);
         if from >= start || start > end || end > to || to > pieces.len() || !is_element(&pieces.index(from, to), &FIELD) {
             return Err(Error::Unwritable);
@@ -180,7 +179,13 @@ impl<'a> Document<'a> {
         if !same(&meaning(own_key).ok_or(DAMAGED)?, key) {
             return Err(Error::Unwritable);
         }
-        self.replaced(pieces, start, end, &with_text(&pieces.index(start, end).to_vec(), &VALUE, protects, text)?)
+        let offset = pieces.cut(start).0.len();
+        let count = pieces.span(start, end).len();
+        let new = with_text(&pieces.index(start, end).to_vec(), &VALUE, protects, text)?;
+        drop(pieces);
+        let mut edited = self;
+        put(&mut edited.text, offset, count, new)?;
+        Ok(edited)
     }
 
     /// The first earlier version of the entry goes.
