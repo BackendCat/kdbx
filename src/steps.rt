@@ -59,7 +59,8 @@ impl<'a> Document<'a> {
         let back = if from == to { rest } else { pieces.cut(to).1 };
         let size = front.len().saturating_add(one.len()).saturating_add(two.len()).saturating_add(back.len());
         std::alloc::release_kept();
-        let mut text = Vec::with_capacity(size);
+        // Leave room for the times and origin that follow an edit.
+        let mut text = Vec::with_capacity(size.saturating_add(1024));
         text.extend_from_slice(front);
         text.extend_from_slice(one);
         text.extend_from_slice(two);
@@ -88,23 +89,26 @@ impl<'a> Document<'a> {
     /// The first element of this name in `within` stands in front of the piece at this index. `inside` is the text of what is
     /// in it.
     pub(crate) fn with_placed(
-        &self,
-        pieces: &Tape<'_>,
+        self,
         at: usize,
         within: Within,
         name: &[u8],
         inside: &[u8],
     ) -> Result<Document<'a>, Error>
-        requires { IsDocument self.now.text pieces.now }
         ensures {
             (it : _) (new : _) → result ≡ Ok it → inside.now ≡ written_all new
-                → Performs (Action.placed within name.now new) self.now it
+                → Performs (Action.placed within name.now new) self it
         }
     {
+        let pieces = self.pieces()?;
         if text_in_place(&pieces.cursor(), within, name)?.is_some() || at > pieces.len() || !stands_in(&pieces.index(0, at), within) {
             return Err(Error::Unwritable);
         }
-        self.replaced(pieces, at, at, &element(name, inside))
+        let offset = pieces.cut(at).0.len();
+        drop(pieces);
+        let mut edited = self;
+        put(&mut edited.text, offset, 0, element(name, inside))?;
+        Ok(edited)
     }
 
     /// The text of new pieces stands in front of the piece at this index.
@@ -123,22 +127,27 @@ impl<'a> Document<'a> {
 
     /// The only element of this name in `within`, from `start` up to `end`, holds this text.
     pub(crate) fn with_filled(
-        &self,
-        pieces: &Tape<'_>,
+        self,
         start: usize,
         end: usize,
         within: Within,
         name: &[u8],
         text: &[u8],
     ) -> Result<Document<'a>, Error>
-        requires { IsDocument self.now.text pieces.now }
-        ensures { (it : _) → result ≡ Ok it → Performs (Action.filled within name.now text.now) self.now it }
+        ensures { (it : _) → result ≡ Ok it → Performs (Action.filled within name.now text.now) self it }
     {
+        let pieces = self.pieces()?;
         text_in_place(&pieces.cursor(), within, name)?.ok_or(Error::Unwritable)?;
         if start > end || end > pieces.len() || !stands_in(&pieces.index(0, start), within) {
             return Err(Error::Unwritable);
         }
-        self.replaced(pieces, start, end, &with_text(&pieces.index(start, end).to_vec(), name, false, text)?)
+        let offset = pieces.cut(start).0.len();
+        let count = pieces.span(start, end).len();
+        let new = with_text(&pieces.index(start, end).to_vec(), name, false, text)?;
+        drop(pieces);
+        let mut edited = self;
+        put(&mut edited.text, offset, count, new)?;
+        Ok(edited)
     }
 
     /// The value from `start` up to `end` holds this text. It is that of the field from `from` up to `to`, which has this key.
@@ -373,5 +382,20 @@ fn turn(text: &mut [u8], offset: usize, first: usize, second: usize) -> Result<(
         return Err(Error::Unwritable);
     }
     text[offset..end].rotate_left(first);
+    Ok(())
+}
+
+/// Change one stretch without building a second document.
+fn put(text: &mut Vec<u8>, offset: usize, count: usize, new: Vec<u8>) -> Result<(), Error>
+    ensures {
+        (a b c : List ℕ) → result ≡ Ok tt → text.old ≡ a ++ (b ++ c)
+            → offset ≡ length a → count ≡ length b → text.new ≡ a ++ (new ++ c)
+    }
+{
+    let end = offset.checked_add(count).ok_or(Error::Unwritable)?;
+    if end > text.len() {
+        return Err(Error::Unwritable);
+    }
+    drop(text.splice(offset..end, new));
     Ok(())
 }

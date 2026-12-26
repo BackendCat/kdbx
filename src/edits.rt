@@ -188,10 +188,8 @@ impl<'a> Document<'a> {
                 let (grown, expected) = self.with_new_group(0, name, true, bin_id, now)?;
                 std::alloc::release_kept();
                 let named = grown.with_leaf(Within::Meta, &BIN, &to_base64(bin_id))?;
-                drop(grown);
                 std::alloc::release_kept();
                 let ready = named.with_leaf(Within::Meta, &BIN_CHANGED, &writing::time(stamp)?)?;
-                drop(named);
                 let ready = checked(ready, &expected)?;
                 std::alloc::release_kept();
                 let bin = ready.bin()?.ok_or(Error::Unwritable)?;
@@ -203,6 +201,12 @@ impl<'a> Document<'a> {
     pub fn rename_group(&self, group: usize, name: &[u8], now: u64) -> Result<Document<'a>, Error>
         ensures { (edited : _) → result ≡ Ok edited → HasNewName group name.now now self.now edited }
     {
+        self.copy().renaming_group(group, name, now)
+    }
+
+    fn renaming_group(self, group: usize, name: &[u8], now: u64) -> Result<Document<'a>, Error>
+        ensures { (edited : _) → result ≡ Ok edited → HasNewName group name.now now self edited }
+    {
         let before = self.view()?;
         self.refuse_unknown_at(Within::Group(group))?;
         let times = Within::GroupTimes(group);
@@ -212,9 +216,7 @@ impl<'a> Document<'a> {
         let named = self.with_leaf(Within::Group(group), &NAME, &writing::escaped(name)?)?;
         let ready = named.with_container(Within::Group(group), &TIMES, times)?;
         let changed = ready.with_leaf(times, &MODIFIED, &text)?;
-        drop(ready);
         let edited = changed.with_leaf(times, &ACCESSED, &text)?;
-        drop(changed);
         let expected = with_renamed(before, group, name.to_vec()).ok_or(Error::NotThere)?;
         checked(edited, &expected)
     }
@@ -374,9 +376,7 @@ impl<'a> Document<'a> {
         let times = Within::Times(entry);
         let ready = self.with_container(Within::Entry(entry), &TIMES, times)?;
         let changed = ready.with_leaf(times, &MODIFIED, &text)?;
-        drop(ready);
         let seen = changed.with_leaf(times, &ACCESSED, &text)?;
-        drop(changed);
         if moves { seen.with_leaf(times, &MOVED, &text) } else { Ok(seen) }
     }
 
@@ -410,7 +410,9 @@ impl<'a> Document<'a> {
         let elements = outline(&pieces, within)?;
         let Some(element) = find(&elements, own)? else {
             let place = end_of(&elements, &found(&elements, within)?)?;
-            return self.with_placed(&pieces, place, within, name, &[]);
+            drop(elements);
+            drop(pieces);
+            return self.with_placed(place, within, name, &[]);
         };
         if element.start == element.end {
             return self.with_opened(&pieces, element.start, within, name);
@@ -422,8 +424,8 @@ impl<'a> Document<'a> {
     }
 
     /// The only element of this name directly in another one holds this text. If there is none, it is new.
-    fn with_leaf(&self, within: Within, name: &[u8], text: &[u8]) -> Result<Document<'a>, Error>
-        ensures { (it : _) → result ≡ Ok it → IsLeafSet within name.now text.now self.now it }
+    fn with_leaf(self, within: Within, name: &[u8], text: &[u8]) -> Result<Document<'a>, Error>
+        ensures { (it : _) → result ≡ Ok it → IsLeafSet within name.now text.now self it }
     {
         let pieces = self.pieces()?;
         let elements = outline(&pieces, within)?;
@@ -431,12 +433,15 @@ impl<'a> Document<'a> {
         match find_leaf(&elements, within, name)? {
             Some(element) => {
                 drop(elements);
-                self.with_filled(&pieces, element.start, element.end.saturating_add(1), within, name, text)
+                let (start, end) = (element.start, element.end.saturating_add(1));
+                drop(pieces);
+                self.with_filled(start, end, within, name, text)
             }
             None => {
                 let place = end_of(&elements, &around)?;
                 drop(elements);
-                self.with_placed(&pieces, place, within, name, text)
+                drop(pieces);
+                self.with_placed(place, within, name, text)
             }
         }
     }

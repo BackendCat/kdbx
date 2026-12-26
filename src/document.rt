@@ -29,7 +29,7 @@ impl<'a> Document<'a> {
     {
         let sealed = protected(&content.pieces)?;
         let opened = protected_values(content, &sealed)?;
-        let text = with_values(&content.pieces, &opened, Vec::with_capacity(content.pieces.byte_len()), None)?;
+        let text = with_values(&content.pieces, &opened, Vec::with_capacity(content.pieces.byte_len().saturating_add(1024)), None)?;
         check(&content.pieces, &sealed, &xml::tape(&text).ok_or(DAMAGED)?, &opened)?;
         Ok(Document { fields: content.fields.clone(), mark: content.mark, text })
     }

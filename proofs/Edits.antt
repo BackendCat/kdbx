@@ -24,7 +24,6 @@ from Rattle.kdbx.crate.needs use
     edits-impl-Document-a-with_dropped_versions-loop-document-init-goal,
     edits-impl-Document-a-with_dropped_versions-loop-document-preserved-goal,
     edits-impl-Document-a-with_leaf-returns-goal,
-    edits-impl-Document-a-with_leaf-with_filled-requires-goal,
     edits-impl-Document-a-with_new_group-returns-clause-change-goal,
     edits-impl-Document-a-with_new_group-with_added-edited-requires-goal,
     edits-impl-Viewed-a-with_origin-returns-clause-origin-goal,
@@ -204,10 +203,6 @@ edits-impl-Document-a-with_dropped_versions-loop-document-preserved known =
 pub edits-impl-Document-a-with_container-returns-else-find {𝓁} : edits-impl-Document-a-with_container-returns-else-find-goal {𝓁}
 edits-impl-Document-a-with_container-returns-else-find known it found =
     inr (inr (known.with_placed.ensures.value it [] found refl))
-
-pub edits-impl-Document-a-with_leaf-with_filled-requires {𝓁} : edits-impl-Document-a-with_leaf-with_filled-requires-goal {𝓁}
-edits-impl-Document-a-with_leaf-with_filled-requires known =
-    known.pieces-pieces.ensures.value known.in_ok-pieces.field-0 known.in_ok-pieces.is
 
 pub edits-impl-Document-a-with_leaf-returns {𝓁} : edits-impl-Document-a-with_leaf-returns-goal {𝓁}
 edits-impl-Document-a-with_leaf-returns known it found =
