@@ -23,6 +23,7 @@ Give A and B as they were before it, then the separate result. Supply file passw
 Check each merge with its own originals. See `lost --help` for file options and statuses.
 
 FILE is a KeePass file of version 4.0 or 4.1.
+`add` needs an existing file. Create a new one in KeePassXC and choose KDBX 4.
 TEXT of `find` is looked for in paths, in all fields but the hidden ones, and in the names of attachments. Capitals and
 small letters are the same, character by character.
 ENTRY is a title or a path, as `list` prints it. A path of exactly one entry goes before a title. `--number N`, the number that
@@ -252,6 +253,9 @@ pub fn request(arguments: Vec<OsString>) -> Result<Request, String> {
             return Err("`generate` takes only `--length`".to_string());
         }
         return Ok(Request::Generate { length });
+    }
+    if command.as_bytes() == b"create" {
+        return Err("to create a file, use KeePassXC and choose KDBX 4. `add` puts an entry in an existing file".to_string());
     }
     if !matches!(command.as_bytes(), b"list" | b"find" | b"show" | b"add" | b"edit" | b"remove") {
         return Err(format!("there is no command `{name}`"));

@@ -48,13 +48,27 @@ Work/Mail
 earlier versions: 1, which `--history` prints
 ```
 
+### Start a new file
+
+`add` adds an entry to an existing file. **Never keep your own passwords in `example.kdbx`.**
+Anyone who gets a copy knows how to open it. In KeePassXC create a database with its own password,
+choose KDBX 4 in the encryption settings and close it. If you saved it as `Passwords.kdbx` in your home folder,
+run these commands from the folder where you unpacked the release. Use a terminal so the script hides what you type.
+
+    cd kdbx-0.8.0-linux-x86_64
+    ./kdbx.sh add "$HOME/Passwords.kdbx" Backup
+    ./kdbx.sh list "$HOME/Passwords.kdbx"
+
+Type the file password once and the password for Backup twice. Give the file password again for `list`.
+If this entry opens your backup, keep an encrypted copy of the file where you can open it without restoring the backup first.
+
 ### Try a copy from KeePassXC
 
 KeePassXC can create a **3.1** file even today. If kdbx reports that version,
 use the encryption settings in KeePassXC to save a separate copy in **4.0 or 4.1**.
 Keep the original. Close the editor and pause sync before editing.
 
-The example above returns to the folder you started in. Put a test copy named
+Start in the folder where you unpacked the release. Put a test copy named
 `Phone copy.kdbx` there. In a terminal use the wrapper so that typing stays hidden.
 Enter the file password at each prompt.
 
@@ -69,6 +83,22 @@ Use a number that appeared in the list. If entry 1 is the one you want, run
 `./kdbx.sh edit --password "../Phone copy.kdbx" --number 1`.
 Type the file password once and the new entry password twice. Check the result
 in KeePassXC and keep the dated backup beside the copy.
+
+### Get an overwritten password back
+
+Close other editors and pause sync. Keep a copy of the file and its dated backups.
+`lost FILE` looks for a return to an older value. A password you just replaced may still be there even if it finds nothing.
+In a private terminal, use the title or path from `list`. This prints the passwords on the screen.
+
+    ./kdbx.sh show --history --reveal "$HOME/Passwords.kdbx" Backup
+
+Look under `earlier version`. If it is gone, run `show` on the dated `.bak` from before the edit.
+Restoring the whole old file would also undo changes to other entries. To put just that password back,
+make a copy of the current file in a separate folder, here `$HOME/Recovery`. Run
+
+    ./kdbx.sh edit --password "$HOME/Recovery/Passwords.kdbx" Backup
+
+Give the file password and then the old entry password twice. Check the copy before replacing the working file.
 
 ### Commands
 

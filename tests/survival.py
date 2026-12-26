@@ -87,7 +87,7 @@ def resealed(i):
             "or the merge added nothing new. Check for a backup from before the merge.")
 
 
-def lost(program, *args, covered=(), password=b"pass\n" * 3, status=0, output=subprocess.PIPE, error=None):
+def lost(program, *args, covered=(), password=b"pass\n" * 3, status=0, output=subprocess.PIPE, error=None, single=False):
     if covered:
         assert status in (1, 5)
     before = {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in Path.cwd().iterdir() if p.is_file()}
@@ -98,14 +98,15 @@ def lost(program, *args, covered=(), password=b"pass\n" * 3, status=0, output=su
     text = result.stdout or b""
     assert b"hidden-" not in text + result.stderr
     assert result.returncode == status, (args, result.returncode, text, result.stderr)
+    warning = ONE_FILE if single else WARNING
     if status in (2, 3):
-        assert not text and result.stderr.decode().splitlines()[-1] == WARNING
+        assert not text and result.stderr.decode().splitlines()[-1] == warning
         if error:
             assert b"Check incomplete" in result.stderr and error in result.stderr, result.stderr
         return []
     assert not result.stderr, result.stderr
     lines = text.decode().splitlines()
-    assert lines.pop() == WARNING
+    assert lines.pop() == warning
     earlier = sum(", earlier version " in line for line in lines)
     if earlier:
         assert lines.pop() == f"Missing values from earlier versions, counted once per copy and entry: {earlier}. Keep the originals."
@@ -173,6 +174,7 @@ def timeline(path):
     return result
 
 
+ONE_FILE = "Use a private terminal. `show --history --reveal FILE ENTRY` prints passwords on the screen. If the old password is missing, check the dated .bak from before the edit."
 WARNING = "This covers this merge only. If A or B was merged before, even by autosave, a value can be gone already."
 BACK = "went back (check both)"
 WRONG = "appears to have been replaced at a date that cannot be right"
@@ -405,7 +407,7 @@ def signs(program):
         Path(path).write_bytes(seal(content(doc)))
 
     def alone(status):
-        lines = lost(program, "M", password=b"pass\n", status=status)
+        lines = lost(program, "M", single=True, password=b"pass\n", status=status)
         assert lines.pop() == "Only one file was checked. Short or pruned history can hide a loss."
         return lines
 
@@ -475,8 +477,8 @@ def signs(program):
     Path("M").write_bytes(database([(1, [old, changed, replace(old, time=120)])]))
     lines = alone(5)
     assert len(lines) == 2 and "protected field" in lines[0] and "attachment" in lines[1]
-    lost(program, "M", password=b"wrong\n", status=3, error=b"FILE")
-    lost(program, "M", password=b"pass\nextra", status=2, error=b"extra input")
+    lost(program, "M", single=True, password=b"wrong\n", status=3, error=b"FILE")
+    lost(program, "M", single=True, password=b"pass\nextra", status=2, error=b"extra input")
     lost(program, status=2)
     print("one file, dated replacements, all field kinds and unexplained versions checked")
 
@@ -827,7 +829,7 @@ def check_warnings(program):
         b.write_bytes(database([(1, versions), (3, [old])], deleted=deleted))
         result.write_bytes(database([(1, versions), (2, [old]), (3, [old])], deleted=deleted))
         status = 5 if expected else 0
-        single = lost(program, result, password=b"pass\n", status=status)
+        single = lost(program, result, single=True, password=b"pass\n", status=status)
         mixed = lost(program, a, b, result, status=status)
         if not expected:
             return
@@ -881,7 +883,7 @@ def check_warnings(program):
 
     empty = replace(old, data=b"", password="", code="")
     result.write_bytes(database([(1, [empty, replace(empty, time=110)])]))
-    lost(program, result, password=b"pass\n")
+    lost(program, result, single=True, password=b"pass\n")
     print("deletion records, attachments and empty credentials checked")
 
 

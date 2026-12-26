@@ -62,7 +62,13 @@ pub struct Target {
 impl Target {
     /// Reads the file, if it can be changed and no other program has it open.
     pub fn read(path: &Path, key_path: Option<&Path>) -> Result<Target, String> {
-        let real_path = fs::canonicalize(path).map_err(|error| at(path, &error))?;
+        let real_path = fs::canonicalize(path).map_err(|error| {
+            let mut message = at(path, &error);
+            if error.kind() == ErrorKind::NotFound {
+                message.push_str(". Check the path. To start a new file, use KeePassXC and choose KDBX 4.");
+            }
+            message
+        })?;
         let folder = real_path.parent().ok_or("this is a folder")?.to_path_buf();
         let locks = [
             beside(&real_path, ".", ".lock"),

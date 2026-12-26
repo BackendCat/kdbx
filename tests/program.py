@@ -353,7 +353,8 @@ def arguments():
     save(one(title("alpha")))
     usage = program("--help")[1]
     check("help", (program("--help")[0], usage.startswith("usage: kdbx_cli list")), (DONE, True))
-    for advice in ("4  names changed and the save or its report failed, so check FILE and its copies before retrying",
+    for advice in ("`add` needs an existing file. Create a new one in KeePassXC and choose KDBX 4.",
+                   "4  names changed and the save or its report failed, so check FILE and its copies before retrying",
                    "End it with LF or CRLF", "A path cannot tell you whether an entry is in the recycle bin"):
         check(f"help: {advice}", advice in usage, True)
     check("help behind other options", program("list", "--reveal", "--help"), (DONE, usage, ""))
@@ -368,6 +369,7 @@ def arguments():
             check(f"wrong arguments {wrong[:-1]}", (status, output, error.count("\n"), error.endswith(". `--help` has all calls\n")), (NOT_DONE, "", 1, True))
     for wrong, reason in [
         ([], "the command is missing"),
+        (["create", FILE], "to create a file, use KeePassXC and choose KDBX 4. `add` puts an entry in an existing file"),
         (["lst", FILE], "there is no command `lst`"),
         (["list", "--histroy\x1b", FILE], "there is no option `--histroy\\u{1b}`. If it is a file or a title, put `--` before it"),
         (["list", "--history", FILE], "`list` doesn't take `--history` here"),
@@ -386,6 +388,8 @@ def arguments():
 
     module = (sealing.HERE.parent / "MODULE.bazel").read_text()
     prints("the version is that of the module", ["--version"], ["kdbx " + re.search(r'^    version = "(.*)",$', module, re.MULTILINE)[1]], typed=b"")
+    fails("add needs an existing file", ["add", "absent.kdbx", "Mail"], NOT_DONE,
+          "absent.kdbx: No such file or directory (os error 2). Check the path. To start a new file, use KeePassXC and choose KDBX 4.")
     fails("a file that is called as an option", ["list", "--", "--missing"], NOT_DONE, "--missing: No such file or directory (os error 2)")
 
     KEY_FILE.write_bytes(b"k" * 32)

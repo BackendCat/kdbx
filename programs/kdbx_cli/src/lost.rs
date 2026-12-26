@@ -41,6 +41,7 @@ Exit 3 for wrong credentials, 2 for other failures. Discard any partial output."
 
 const REVIEW: u8 = 1;
 const CHECK: u8 = 5;
+const ONE_FILE: &str = "Use a private terminal. `show --history --reveal FILE ENTRY` prints passwords on the screen. If the old password is missing, check the dated .bak from before the edit.";
 const SCOPE: &str = "This covers this merge only. If A or B was merged before, even by autosave, a value can be gone already.";
 // Entries count seconds from year 1, files from 1970.
 const YEAR_1970: u64 = 62135596800;
@@ -90,15 +91,17 @@ pub fn run(arguments: Vec<OsString>) -> Result<u8, Failure> {
         print(USAGE.to_string())?;
         return Ok(0);
     }
-    check_files(arguments).map_err(|mut error| {
+    let parsed = inputs(arguments);
+    let single = parsed.as_ref().is_some_and(|(_, files)| files.len() == 1);
+    check_files(parsed).map_err(|mut error| {
         error.message.push_str("\n");
-        error.message.push_str(SCOPE);
+        error.message.push_str(if single { ONE_FILE } else { SCOPE });
         error
     })
 }
 
-fn check_files(arguments: Vec<OsString>) -> Result<u8, Failure> {
-    let (all, files) = inputs(arguments).ok_or("expected `lost FILE` or `lost [--all] A B MERGED`. See `lost --help` for file options".to_string())?;
+fn check_files(parsed: Option<(bool, Vec<Input>)>) -> Result<u8, Failure> {
+    let (all, files) = parsed.ok_or("expected `lost FILE` or `lost [--all] A B MERGED`. See `lost --help` for file options".to_string())?;
     let last = files.len() - 1;
     // Compare identities on the same handles we will read, before prompting.
     let mut handles = Vec::new();
@@ -825,7 +828,7 @@ impl Summary {
                 self.urgent.push(format!("Missing values from earlier versions, counted once per copy and entry: {earlier}. Keep the originals."));
             }
         }
-        self.urgent.push(SCOPE.to_string());
+        self.urgent.push(if single { ONE_FILE } else { SCOPE }.to_string());
         self.urgent.into_iter().try_for_each(print).map_err(|error| Failure {
             status: error.status, message: format!("Check incomplete. Keep the copies. Discard partial output. {}", error.message),
         })?;
