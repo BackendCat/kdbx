@@ -148,7 +148,7 @@ Then put `"@kdbx//:kdbx"` in your `deps`.
 
 A file that needs a hardware key gives the error for a wrong password. Attachments and the file's own password can't be changed. Edits are refused if times of the entry or group are text, if its versions have versions, if two fields have the name to change, near names of an XML namespace, and at settings or ids that programs read differently.
 
-`Limits::USUAL` refuses files that want more than 1 GiB for Argon2, 32 GiB for memory times passes, 100 million rounds of AES, or 512 MiB of content. A document of more than 16,777,216 pieces is refused too. **Memory can be more:** 20,000 entries with three earlier versions each took 1.0 GB to read and 2.1 GB to change, and a small hostile file [2.6 and 4.7 GB](docs/guarantees.md#how-much-memory).
+`Limits::USUAL` refuses files that want more than 1 GiB for Argon2, 32 GiB for memory times passes, 100 million rounds of AES, or 512 MiB of content. A document of more than 16,777,216 pieces is refused too. **Memory can be more:** 20,000 entries with three earlier versions each took 1.0 GB to read, 2.2 GB to edit and 3.4 GB to remove one, and a small hostile file [2.7, 4.9 and 7.8 GB](docs/guarantees.md#how-much-memory).
 
 **Choose Argon2 for the key.** With AES, KeePassXC's one second is about 40 seconds here, and a change takes three times that.
 

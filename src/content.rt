@@ -8,7 +8,7 @@ use xml::{Piece, Unread, behind};
 pub const BYTE_ORDER_MARK: [u8; 3] = [0xEF, 0xBB, 0xBF];
 
 /// The most pieces of a document, where each attribute counts as four. An entry has about 130 of them, and so has each of
-/// its earlier versions. For each piece a look takes up to 150 bytes of memory, and a change up to 300.
+/// its earlier versions. For each piece a look takes up to 170 bytes of memory, an edit up to 300, and a removal up to 470.
 pub const MOST_PIECES: usize = 1 << 24;
 
 #[derive(Drop)]

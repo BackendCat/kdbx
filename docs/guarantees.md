@@ -115,14 +115,17 @@ keepassxc-cli attachment-export A.kdbx Bank scan A.scan    # then: cmp A.scan me
 
 ## How much memory
 
-Measured with version 0.2.1, the key apart, which takes up to 1 GiB before that:
+Measured with version 0.3.0, the key apart, which takes up to 1 GiB before that:
 
-| File | To look | To change |
-|---|---|---|
-| 20,000 entries with three earlier versions each, 90 MiB of XML | 1.0 GB | 2.1 GB |
-| The worst document found with as many pieces as are allowed, 123 MiB of XML. Packed it is a small file | 2.6 GB | 4.7 GB |
-| One text of 100 MiB in the document | 0.2 GB | 0.8 GB |
-| One attachment of 100 MiB | 0.3 GB | 0.6 GB |
+| File | To look | To add or edit | To remove |
+|---|---|---|---|
+| 20,000 entries with three earlier versions each, 90 MiB of XML | 1.0 GB | 2.2 GB | 3.4 GB |
+| The worst document found with as many pieces as are allowed, 123 MiB of XML. Packed it is a small file | 2.7 GB | 4.9 GB | 7.8 GB |
+| One text of 100 MiB in the document | 0.4 GB | 0.7 GB. 1.7 GB if it is in the entry that is edited, and the version with it is kept | 1.1 GB |
+| One attachment of 100 MiB | 0.4 GB | 0.6 GB | 0.6 GB |
+
+The worst document was measured with a quarter of the pieces, and removing from the 20,000 entries with half of them. Those figures are multiplied:
+memory grew evenly with the number of pieces.
 
 The last two grow with their length, up to 512 MiB for all of the content. A file can be at both limits, so add them. With less memory the program ends
 by a signal and without a message: look at FILE before you try again. For files by others set a limit yourself, such as `ulimit -v 2000000`.
