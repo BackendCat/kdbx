@@ -71,6 +71,11 @@ in KeePassXC and keep the dated backup beside the copy.
 
 ### Commands
 
+**Found a sync conflict copy?** Pause sync and close the editors on all devices.
+Keep both files. [Follow the conflict example](docs/lost.md#before-merging)
+to copy both outside sync, merge a third file and check it.
+Running `lost` on just the merged file can give 0 even when a password is gone.
+
 | Call | |
 |---|---|
 | `list FILE`, `find FILE TEXT` | Number and path of each entry, or of those that show this text. |

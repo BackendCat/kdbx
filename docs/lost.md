@@ -2,33 +2,60 @@
 
 ## Before merging
 
-Pause sync and close the editors. **[Copy both files outside sync](guarantees.md#before-the-next-sync).**
-Keep those copies as A and B. Use a new, unused name for MERGED.
-In KeePassXC open A and **Save As MERGED before merging B**.
-Autosave can otherwise overwrite A. On the command line, make a new folder
-outside sync for the result. Here MERGED means `result/MERGED`.
-Type these commands in a terminal. In a script, give each command its own
-input. KeePassXC can read the passwords meant for `lost` from a shared pipe.
+Pause sync and close the editors on every device. Leave both files in place.
+If you already merged, [look for the originals](#already-merged).
 
+For two password-only files, start in the extracted program folder **outside
+sync**. Check that there is space for several copies. You also need
+`keepassxc-cli`. In this example both files are in the Sync folder under
+your home folder. Edit the first two paths to match yours. Keep the quotes.
+These examples assume names without single quotes. Use different files.
+The second is the conflict copy. Type the block in a
+private terminal. Give the passwords at the prompts, even if they are equal.
+First give the normal file's password and the conflict copy's. Then give
+those two again and the password of the result (usually the first).
+
+<!-- conflict -->
 ```sh
+(
+a="$HOME"/'Sync/My Vault.kdbx'
+b="$HOME"/'Sync/My Vault.sync-conflict-20261226-150000-PHONE.kdbx'
 mkdir -m 700 result &&
-cp A result/MERGED &&
-cmp A result/MERGED &&
-keepassxc-cli merge result/MERGED B &&
-./kdbx.sh lost A B result/MERGED
+test ! "$a" -ef "$b" &&
+cp "$a" result/A && cmp "$a" result/A &&
+cp "$b" result/B && cmp "$b" result/B &&
+cp result/A result/MERGED && cmp result/A result/MERGED &&
+keepassxc-cli merge result/MERGED result/B &&
+{
+  status=0
+  ./kdbx.sh lost result/A result/B result/MERGED || status=$?
+  printf 'lost status %s\n' "$status"
+  exit "$status"
+}
+)
 ```
 
-If `result` exists, choose a fresh folder name throughout. Stop if any step
-before `lost` fails. Check before editing MERGED.
-Give each file's password in order, even if they are the same.
-Copy 1 is A, copy 2 is B. MERGED usually has A's password.
-For more copies, put all the originals before MERGED.
-See `./kdbx.sh lost --help` for key files.
+Stop if there is no `lost status` line. Check the two paths and any
+errors. If `result` exists, keep it and use a fresh folder name throughout.
+A successful merge message alone tells you nothing about lost values.
+Check before editing. Below, A means `result/A` (copy 1), B means `result/B`
+(copy 2) and MERGED means `result/MERGED`. Keep all three outside sync.
+In a script give each command its own input. KeePassXC can read the
+passwords meant for `lost` from a shared pipe.
+
+With key files, [copy both originals and keep the keys](guarantees.md#before-the-next-sync).
+See `./kdbx.sh lost --help` for file options. If using KeePassXC, open the
+copy A and **Save As MERGED before merging B**. Use a fresh name.
+Autosave can otherwise overwrite A. Check with
+`./kdbx.sh lost result/A result/B result/MERGED` using the right file
+options before each path. If merging in stages, check each stage with
+its own inputs before continuing. For one merge with several originals,
+put all the originals before MERGED.
 
 ## Read the result
 
 **5 - Check now. Keep every copy.** Entry numbers can differ between files.
-For entry 2 in copy 1, run `./kdbx.sh show A --number 2`. Use the number
+For entry 2 in copy 1, run `./kdbx.sh show result/A --number 2`. Use the number
 reported for each unchanged file. Inspect the entries and their histories
 in a trusted editor.
 
@@ -51,7 +78,7 @@ in a trusted editor.
 **1 - Check the originals and any return already in every copy.**
 can be the only copy of a password. Keep the original. For example, to
 find earlier version 1 of entry 2 in copy 1, run
-`./kdbx.sh show --history A --number 2`. Use a trusted editor to
+`./kdbx.sh show --history result/A --number 2`. Use a trusted editor to
 recover it. A history limit can account for a missing version.
 
 If the check may be empty, verify the originals. Two paths may lead
@@ -84,17 +111,26 @@ history can hide it.
 
 ## Recover into a separate copy
 
-Copy MERGED to a fresh file named WORK. Use KeePassXC on WORK to
-restore the needed values from the originals or history. Preserve
-other changes too. If the entry is dated in the future, see
-[clock recovery](guarantees.md#two-computers).
+Make a fresh working copy. In the example, WORK means `repair/WORK`.
+If the warning names merged entry 1, check it as follows. Use the
+**merged** entry number for your case. Check the title and user name.
 
-For a single password, check the entry on WORK before editing it.
-For entry 2, run `./kdbx.sh show WORK --number 2`. If the path is
-omitted and you cannot tell entries apart, use KeePassXC on WORK.
-To change entry 2, run `./kdbx.sh edit --password WORK --number 2` at a
-private terminal. Give WORK's file password, then the desired password
-twice. Use another editor for an empty or multiline password.
+<!-- work -->
+```sh
+mkdir -m 700 repair &&
+cp result/MERGED repair/WORK && cmp result/MERGED repair/WORK &&
+./kdbx.sh show repair/WORK --number 1
+```
+
+Stop on any error. Use KeePassXC on WORK to restore the needed values
+from the originals or history. Preserve other changes too. If the
+entry is dated in the future, see [clock recovery](guarantees.md#two-computers).
+
+For just a password, once you know entry 1 on WORK is the right one,
+run `./kdbx.sh edit --password repair/WORK --number 1` at a private
+terminal. Give WORK's file password, then the desired password twice.
+Use another editor for an empty or multiline password, a missing entry
+or entries you cannot tell apart.
 
 Reopen WORK and verify each change. A comparison with the originals
 can now give 5 because your repair made a new version. Later checks
