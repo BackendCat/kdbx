@@ -21,8 +21,9 @@ from Rattle.kdbx.crate.needs use
     edits-impl-Viewed-a-move_to_bin-returns-goal,
     edits-impl-Viewed-a-recycle_at-returns-goal,
     edits-impl-Document-a-with_container-returns-else-find-goal,
-    edits-impl-Document-a-with_dropped_versions-loop-document-init-goal,
-    edits-impl-Document-a-with_dropped_versions-loop-document-preserved-goal,
+    edits-impl-Document-a-without_oldest-with_dropped-edited-requires-goal,
+    edits-impl-Document-a-with_dropped_versions-loop-remaining-init-goal,
+    edits-impl-Document-a-with_dropped_versions-loop-remaining-preserved-goal,
     edits-impl-Document-a-with_leaf-returns-goal,
     edits-impl-Viewed-a-with_new_group-returns-clause-change-goal,
     edits-impl-Viewed-a-with_new_group-returns-clause-view-goal,
@@ -34,7 +35,7 @@ from Rattle.kdbx.specs.Document use IsDocument, IsViewOf
 from Rattle.kdbx.specs.Edits use SaysOrigin
 from Rattle.kdbx.specs.Edits use
     AreDropped, AreVersions, Each, HasNoOther, IsAt, IsBin, IsBinWanted, IsGroupAdded, IsId, IsLeafSet, IsMoved, IsOtherId, IsOutside, LacksBin, Later, StartsAnew, below_new, in_new, none_dropped,
-    one_dropped
+    oldest_dropped
 from Rattle.kdbx.specs.Reading use renamed
 from Rattle.kdbx.specs.Elements use group_pieces, time_text, words
 from Rattle.kdbx.specs.Steps use Action, Performs, is_among, outside, place_behind, placed_from, standing_behind, texts_in
@@ -191,15 +192,15 @@ expected-parted-returns known parts found =
 
 -- ---- Edits as chains of steps
 
-pub edits-impl-Document-a-with_dropped_versions-loop-document-init {𝓁} : edits-impl-Document-a-with_dropped_versions-loop-document-init-goal {𝓁}
-edits-impl-Document-a-with_dropped_versions-loop-document-init known =
+pub edits-impl-Document-a-with_dropped_versions-loop-remaining-init {𝓁} : edits-impl-Document-a-with_dropped_versions-loop-remaining-init-goal {𝓁}
+edits-impl-Document-a-with_dropped_versions-loop-remaining-init known =
     none_dropped known.args.self
 
-pub edits-impl-Document-a-with_dropped_versions-loop-document-preserved {𝓁} : edits-impl-Document-a-with_dropped_versions-loop-document-preserved-goal {𝓁}
-edits-impl-Document-a-with_dropped_versions-loop-document-preserved known =
-    let next = known.in_ok-document.field-0 in
-    one_dropped known.args.self known.loop-document.document next known.loop-document.invariant
-      (known.without_oldest-document.ensures.value next known.in_ok-document.is)
+pub edits-impl-Document-a-with_dropped_versions-loop-remaining-preserved {𝓁} : edits-impl-Document-a-with_dropped_versions-loop-remaining-preserved-goal {𝓁}
+edits-impl-Document-a-with_dropped_versions-loop-remaining-preserved known =
+    let next = known.in_ok-updated.field-0 in
+    oldest_dropped known.args.self known.loop-remaining.document next.0 known.loop-remaining.invariant
+      (known.without_oldest-updated.ensures.value next known.in_ok-updated.is)
 
 pub edits-impl-Document-a-with_container-returns-else-find {𝓁} : edits-impl-Document-a-with_container-returns-else-find-goal {𝓁}
 edits-impl-Document-a-with_container-returns-else-find known it found =
@@ -449,3 +450,7 @@ pub edits-impl-Viewed-a-with_new_group-returns-clause-view {𝓁} : edits-impl-V
 edits-impl-Viewed-a-with_new_group-returns-clause-view known it found =
     let is_it : (known.in_ok-edited.field-0, known.in_ok-actual.field-0) ≡ it = grind only found in
     subst (λ pair. IsViewOf pair.0 pair.1) is_it (known.view-actual.ensures.value _ known.in_ok-actual.is)
+
+pub edits-impl-Document-a-without_oldest-with_dropped-edited-requires {𝓁} : edits-impl-Document-a-without_oldest-with_dropped-edited-requires-goal {𝓁}
+edits-impl-Document-a-without_oldest-with_dropped-edited-requires known =
+    known.pieces-pieces.ensures.value _ known.in_ok-pieces.is

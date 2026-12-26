@@ -171,20 +171,40 @@ impl<'a> Document<'a> {
         ensures { (it : _) → result ≡ Ok it → AreDropped entry self it }
     {
         let mut document = self;
+        let mut remaining = count;
         for _ in 0..count {
-            document = document.without_oldest(entry)?;
+            if remaining == 0 {
+                break;
+            }
+            let (updated, gone) = document.without_oldest(entry, remaining)?;
+            remaining = remaining.saturating_sub(gone);
+            document = updated;
         }
         Ok(document)
     }
 
-    fn without_oldest(&self, entry: usize) -> Result<Document<'a>, Error>
-        ensures { (it : _) → result ≡ Ok it → Performs (Action.dropped entry) self.now it }
+    /// Take adjacent versions together. Anything between them must stay, so start another step there.
+    fn without_oldest(&self, entry: usize, count: usize) -> Result<(Document<'a>, usize), Error>
+        ensures { (it : _) → result ≡ Ok it → Performs (Action.dropped entry) self.now it.0 }
     {
         let pieces = self.pieces()?;
         let elements = outline(&pieces, Within::Entry(entry))?;
-        let oldest = *versions(&elements, entry)?.first().ok_or(DAMAGED)?;
+        let versions = versions(&elements, entry)?;
         drop(elements);
-        self.with_dropped(&pieces, oldest.start, oldest.end.saturating_add(1), entry)
+        let oldest = *versions.first().ok_or(DAMAGED)?;
+        let first_end = oldest.end.saturating_add(1);
+        let mut end = first_end;
+        let mut more = Vec::new();
+        for version in versions.iter().take(count).skip(1) {
+            if version.start != end {
+                break;
+            }
+            end = version.end.saturating_add(1);
+            more.push(end);
+        }
+        drop(versions);
+        let edited = self.with_dropped(&pieces, oldest.start, first_end, &more, entry)?;
+        Ok((edited, more.len().saturating_add(1)))
     }
 
     /// Two fields of a name that is to change, or times that can't be read. Also if nothing would change, as that can't be told then.

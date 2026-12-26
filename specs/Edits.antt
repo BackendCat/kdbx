@@ -225,10 +225,10 @@ MoveTime entry before now next =
 
 -- ---- Fields and earlier versions
 
--- One earlier version after another goes, each time the oldest one.
+-- Each step drops one or more of the oldest versions.
 pub data AreDropped (entry : ℕ) : (before after : Document) → Type 0 where
   none_dropped : (document : Document) → AreDropped entry document document
-  one_dropped : (before between after : Document)
+  oldest_dropped : (before between after : Document)
       → AreDropped entry before between
       → Performs (Action.dropped entry) between after
       → AreDropped entry before after

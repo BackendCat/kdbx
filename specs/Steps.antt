@@ -183,7 +183,7 @@ pub data Action : Type 0 where
   added : (within : Within) (new : List Piece) → Action
   -- The pieces of an entry, but for its history, are also the last thing in this history.
   kept : (entry : ℕ) → Action
-  -- The first earlier version of an entry goes.
+  -- One or more consecutive versions go, starting at the oldest.
   dropped : (entry : ℕ) → Action
   -- An entry stands in this group, and not where it was.
   moved : (entry group : ℕ) → Action
@@ -194,6 +194,11 @@ Adds within new before after =
     × (before ≡ front ++ back)
     × (after ≡ front ++ (new ++ back))
     × (place_behind front ≡ within)
+
+-- No space, comment or other element between the versions may go along with them.
+pub data Versions : List Piece → Type 0 where
+  first_version : (one : List Piece) → is_element ENTRY one ≡ true → Versions one
+  next_version : (older one : List Piece) → Versions older → is_element ENTRY one ≡ true → Versions (older ++ one)
 
 abbrev pub Does : Action → (before after : List Piece) → Type 0
 Does (opened within name) before after =
@@ -240,7 +245,7 @@ Does (dropped entry) before after =
     (front old back : List Piece)
     × (before ≡ front ++ (old ++ back))
     × (after ≡ front ++ back)
-    × (is_element ENTRY old ≡ true)
+    × Versions old
     × (place_behind front ≡ Within.History entry)
     × (texts_in (Within.History entry) ENTRY front ≡ [])
 Does (moved entry group) before after =

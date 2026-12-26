@@ -97,6 +97,20 @@ def unchanged_bytes():
               (0, f"{copies}\n", ""))
 
 
+def pruning():
+    """Remove adjacent runs on either side of pieces that belong to neither version."""
+    gap = b"\n<!--middle-->  <Unknown keep='yes'/>\r\n"
+    versions = [f"<Entry><String><Key>Title</Key><Value>old {n}</Value></String></Entry>".encode() for n in range(400)]
+    history = b"<History>" + b"".join(versions[:100]) + gap + b"".join(versions[100:]) + b"</History>"
+    xml = complete(Stream(b"i" * 64), max_items=2).replace(b"<History/>", history)
+    fresh_folder(seal(content(xml, [b"attached"])))
+    status, out, _ = run(PROGRAM, "edit", "--title", "New", FILE, "Server", typed=b"pass\n")
+    check("large history", (status, "removed: 399." in out), (0, True))
+    FILE.with_suffix(".kdbx.span").write_bytes(b"<History>" + gap + versions[-1])
+    check("kept the intervening bytes and last old title", run(BUILT / "driver", "count", FILE, b"pass".hex(), "-"),
+          (0, "1\n", ""))
+
+
 def long_value():
     """An edit copies the value into history and shifts the stream of the next entry."""
     password = "a" * 24577
@@ -232,6 +246,7 @@ def example():
 
 every_kind()
 unchanged_bytes()
+pruning()
 long_value()
 after_an_error()
 example()

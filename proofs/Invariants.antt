@@ -14,7 +14,7 @@ from Rattle.kdbx.crate.given use
     vault-impl-Source-t-a-s-pull-given,
     events-verbatim-given, events-attribute-given, events-is_blank-given, events-same_events-given, events-protected-given, vault-binaries-given, vault-pair-given,
     edits-has_no_other-given, edits-spaceless-given, standing-is_among-given, standing-placed-given, standing-standing_behind-given, standing-text_there-given,
-    steps-is_whole-given, steps-marked-given, vault-read_document-given, vault-skip-given, writing-entry-given, writing-escaped-given
+    steps-impl-Document-a-with_dropped-given, steps-is_whole-given, steps-marked-given, vault-read_document-given, vault-skip-given, writing-entry-given, writing-escaped-given
 from Rattle.kdbx.specs use EventList, Each, IsBinary, IsBlank, Nodes, Reads, Selects, binary_values, elements, flat, held, leaves
 from Rattle.kdbx.specs.Elements use escaped, fields_pieces, leaf, times_pieces
 from Rattle.kdbx.specs.Document use IsInProtected, is_text, rekeyed
@@ -22,7 +22,8 @@ from Rattle.kdbx.specs.Edits use
     AreDropped, AreVersions, AreWritten, Each as All, IsOtherId, all_moved, below_new, filed, in_new, spaceless, with_value,
     with_values
 from Rattle.kdbx.specs.Reading use Closes, Completes, IsSound, Scans
-from Rattle.kdbx.specs.Steps use is_among, is_whole, now_of, outside, placed_from, standing_behind, texts_there, without_mark
+from Rattle.core.specs.Sequences.Slice use between
+from Rattle.kdbx.specs.Steps use Versions, is_among, is_whole, now_of, outside, placed_from, standing_behind, texts_there, without_mark
 from Rattle.kdbx.types use
     document-Document as Document, events-Event as Event, events-Leaf as Leaf, places-KEY as KEY, places-Place as Place, places-VALUE as VALUE,
     vault-Entry as Entry, vault-EntryField as EntryField, vault-Group as Group
@@ -189,7 +190,7 @@ steps-is_whole = record {
 
 abbrev pub edits-impl-Document-a-with_dropped_versions {𝓁} : edits-impl-Document-a-with_dropped_versions-given {𝓁, _}
 edits-impl-Document-a-with_dropped_versions = record {
-  loop-document = λ now. AreDropped now.entry now.args.self now.document;
+  loop-remaining = λ now. AreDropped now.entry now.args.self now.document;
 }
 
 -- What is still to be written leads from here to where all fields lead from the start.
@@ -329,4 +330,9 @@ vault-skip = record {
 abbrev pub events-verbatim {𝓁} : events-verbatim-given {𝓁, _}
 events-verbatim = record {
   loop-byte = λ now. Means now.byte-iterator now.byte-iterator → Means now.text.now now.text.now;
+}
+
+abbrev pub steps-impl-Document-a-with_dropped {𝓁} : steps-impl-Document-a-with_dropped-given {𝓁, _}
+steps-impl-Document-a-with_dropped = record {
+  loop-next = λ now. (now.from ≤ now.end) × Versions (between now.pieces.now now.from now.end);
 }

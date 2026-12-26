@@ -8,6 +8,7 @@ from Rattle.core.specs.Lemmas.Traits.Iterator use drains_first_by
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.kdbx.crate.needs use
     events-impl-Checked-a-accept-returns-goal,
+    steps-impl-Document-a-with_dropped-loop-next-init-goal, steps-impl-Document-a-with_dropped-loop-next-preserved-goal,
     steps-put-returns-goal, steps-turn-returns-goal,
     steps-impl-Document-a-with_added-returns-goal, steps-impl-Document-a-with_dropped-returns-goal,
     steps-impl-Document-a-with_filled-returns-goal, steps-impl-Document-a-with_kept-returns-goal,
@@ -16,7 +17,7 @@ from Rattle.kdbx.crate.needs use
     steps-impl-Document-a-with_moved-returns-goal, steps-impl-Document-a-with_moved-returns-then-place-start-goal
 from Rattle.kdbx.crate.proofs.Writing use written_join, written_words
 from Rattle.kdbx.specs.Elements use element, end, words
-from Rattle.kdbx.specs.Steps use IsTextSet, is_element, marked, now_of, place_behind, placed_from, texts_in, texts_there
+from Rattle.kdbx.specs.Steps use IsTextSet, Versions, first_version, next_version, is_element, marked, now_of, place_behind, placed_from, texts_in, texts_there
 from Rattle.kdbx.types use
     places-ENTRY as ENTRY, places-FIELD as FIELD, places-HISTORY as HISTORY, places-KEY as KEY, standing-Standing as Standing,
     standing-Within as Within
@@ -293,23 +294,39 @@ steps-impl-Document-a-with_valued-returns known it found =
         subst (Means own.now) is_meant means, is_name,
         subst (λ old. IsTextSet tag known.args.protects known.args.text.now old new) is_old set)))))
 
+pub steps-impl-Document-a-with_dropped-loop-next-init {𝓁} : steps-impl-Document-a-with_dropped-loop-next-init-goal {𝓁}
+steps-impl-Document-a-with_dropped-loop-next-init known =
+    let is_old : known.index.result ≡ between known.args.pieces.now known.args.from known.args.to = grind with_elements in
+    (known.if-from-to.is, first_version _ (ap (is_element ENTRY) (sym is_old) ∙ sym known.is_element.ensures.value ∙ known.if-not-is_element.is))
+
+pub steps-impl-Document-a-with_dropped-loop-next-preserved {𝓁} : steps-impl-Document-a-with_dropped-loop-next-preserved-goal {𝓁}
+steps-impl-Document-a-with_dropped-loop-next-preserved known =
+    let pieces = known.args.pieces.now in
+    let from = known.args.from in
+    let middle = known.loop-next.end in
+    let to = known.in-Some.field-0.now in
+    let (low, older) = known.loop-next.invariant in
+    let high = known.if-end-next.is in
+    let is_one : known.index-else-next-len.result ≡ between pieces middle to = grind with_elements in
+    let whole = ap (is_element ENTRY) (sym is_one) ∙ sym known.is_element-else-next-len.ensures.value ∙ known.if-not-is_element-else-next-len.is in
+    (omega (low, high), subst Versions (sym (between_cut pieces from middle to low high)) (next_version _ _ older whole))
+
 pub steps-impl-Document-a-with_dropped-returns {𝓁} : steps-impl-Document-a-with_dropped-returns-goal {𝓁}
 steps-impl-Document-a-with_dropped-returns known it found =
     let pieces = known.args.pieces.now in
     let from = known.args.from in
-    let to = known.args.to in
+    let (ordered, whole) = known.loop-next.invariant in
+    let to = known.loop-next.end in
     let (_, _, text) = known.replaced.ensures.text it found in
     let (fields, mark) = known.replaced.ensures.same it found in
     let is_front : known.index-2.result ≡ take from pieces = grind with_elements in
-    let is_old : known.index.result ≡ between pieces from to = grind with_elements in
     let place = ap place_behind (sym is_front) ∙ known.stands_in.ensures.value known.if-not-stands_in.is in
-    let whole = ap (is_element ENTRY) (sym is_old) ∙ sym known.is_element.ensures.value ∙ known.if-not-is_element.is in
     let is_front_too : known.index-else-not-stands_in.result ≡ take from pieces = grind with_elements in
     let none_before = ap (texts_in (Within.History known.args.entry) ENTRY) (sym is_front_too)
         ∙ known.text_in_place.ensures.none (grind only (known.in_ok-text_in_place.is, known.is_some.ensures.value, known.if-is_some.is)) in
     (fields, mark, (pieces, take from pieces ++ drop to pieces, known.requires,
       text ∙ sym (written_join (take from pieces) (drop to pieces)),
-      (take from pieces, between pieces from to, drop to pieces, around_stretch pieces from to known.if-from-to.is, refl, whole, place, none_before)))
+      (take from pieces, between pieces from to, drop to pieces, around_stretch pieces from to ordered, refl, whole, place, none_before)))
 
 pub steps-impl-Document-a-with_kept-returns {𝓁} : steps-impl-Document-a-with_kept-returns-goal {𝓁}
 steps-impl-Document-a-with_kept-returns known it found =

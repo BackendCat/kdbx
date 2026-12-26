@@ -174,8 +174,8 @@ impl<'a> Document<'a> {
         Ok(edited)
     }
 
-    /// The first earlier version of the entry goes.
-    pub(crate) fn with_dropped(&self, pieces: &Tape<'_>, from: usize, to: usize, entry: usize) -> Result<Document<'a>, Error>
+    /// One or more earlier versions of the entry go, starting with the first.
+    pub(crate) fn with_dropped(&self, pieces: &Tape<'_>, from: usize, to: usize, more: &[usize], entry: usize) -> Result<Document<'a>, Error>
         requires { IsDocument self.now.text pieces.now }
         ensures { (it : _) → result ≡ Ok it → Performs (Action.dropped entry) self.now it }
     {
@@ -186,7 +186,14 @@ impl<'a> Document<'a> {
         if !stands_in(&pieces.index(0, from), history) || text_in_place(&pieces.index(0, from), history, &ENTRY)?.is_some() {
             return Err(Error::Unwritable);
         }
-        self.replaced(pieces, from, to, &[])
+        let mut end = to;
+        for &next in more {
+            if end > next || next > pieces.len() || !is_element(&pieces.index(end, next), &ENTRY) {
+                return Err(Error::Unwritable);
+            }
+            end = next;
+        }
+        self.replaced(pieces, from, end, &[])
     }
 
     /// The entry from `start` up to `end` is copied into its history, without the history itself. The tags of that are at
