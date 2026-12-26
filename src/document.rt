@@ -139,14 +139,18 @@ fn with_values(pieces: &Tape<'_>, values: &[u8], mut text: Vec<u8>, mut expected
     let mut left = values;
     let mut rest = pieces.cursor();
     while let Some((first, after)) = rest.split_first() {
-        if text.len() >= 16384 {
-            if let Some(bytes) = expected {
+        rest = after;
+        if let Some(bytes) = expected {
+            if text.len() >= 16384 {
                 expected = Some(bytes.strip_prefix(text.as_slice()).ok_or(Error::Unwritable)?);
                 text.clear();
             }
+            if let Piece::Text(raw) = &first {
+                compare(&mut text, &mut expected, raw)?;
+                continue;
+            }
         }
         write_piece(&first, &mut text);
-        rest = after;
         let Piece::Open(tag) = first else { continue };
         if !is_protected(&tag)? {
             continue;
@@ -157,7 +161,12 @@ fn with_values(pieces: &Tape<'_>, values: &[u8], mut text: Vec<u8>, mut expected
         }
         let count = from_base64(old).ok_or(DAMAGED)?.len();
         let (value, others) = left.split_at_checked(count).ok_or(Error::Unwritable)?;
-        text.extend_from_slice(&to_base64(value));
+        let coded = to_base64(value);
+        if expected.is_some() {
+            compare(&mut text, &mut expected, &coded)?;
+        } else {
+            text.extend_from_slice(&coded);
+        }
         left = others;
         rest = after.split_first().ok_or(DAMAGED)?.1;
     }
@@ -167,6 +176,16 @@ fn with_values(pieces: &Tape<'_>, values: &[u8], mut text: Vec<u8>, mut expected
         }
     }
     Ok(text)
+}
+
+/// Compare the tags accumulated so far and the following text. A large
+/// leaf is already in memory, so keep it out of the tag buffer.
+fn compare(buffer: &mut Vec<u8>, expected: &mut Option<&[u8]>, text: &[u8]) -> Result<(), Error> {
+    let bytes = expected.ok_or(Error::Unwritable)?;
+    let rest = bytes.strip_prefix(buffer.as_slice()).ok_or(Error::Unwritable)?;
+    *expected = Some(rest.strip_prefix(text).ok_or(Error::Unwritable)?);
+    buffer.clear();
+    Ok(())
 }
 
 /// Finds out whether two documents are the same but for what their protected values hold: `old` in the first one and `new` in
