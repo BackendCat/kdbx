@@ -24,7 +24,7 @@ Copy 1 is A, copy 2 is B. Give each file its own password in order, even when eq
 Skip key-only files. After the last password, scripts must end input. Extra input gives status 2.
 With no passwords to read, input stays untouched. Use -- before paths that start with a dash.
 Compare every current field and attachment by UUID, name and bytes. Use --all for current matches too.
-Use list on the unchanged files for entry numbers. Check reference targets and clocks separately.
+Use list --numbers on the unchanged files for entry numbers. Check reference targets and clocks separately.
 Exit 5: check both copies. A value went back, has no clear replacement or moved into a bin.
 Also check for a value put back in MERGED or an entry version no source has.
 Exit 1: probable replacements, repeated sources, a copy holding every MERGED version

@@ -71,6 +71,19 @@ def names():
         fails(f"no entry {number}", ["show", "--number", number, FILE], NOT_FOUND, NO_ENTRY)
 
 
+def numbered_history():
+    save(entries(title("one") + "<History><Entry>" + title("prior") + "</Entry></History>", title("two")))
+    prints("only current numbers", ["list", "--numbers", FILE], ["1", "2"])
+    status, out, _ = program("edit", "--title", "second", FILE, "--number", "2")
+    check("an edit past another history", (status, "changed: two" in out), (DONE, True))
+    prints("the new list", ["list", FILE], ["1  one", "2  second"])
+    for number, old in [(1, "prior"), (2, "two")]:
+        status, shown, _ = program("show", "--history", FILE, "--number", number)
+        check(f"history of entry {number}", (status, f"Title: {old}\n" in shown), (DONE, True))
+    for args in (["--help"], ["lost", "--help"]):
+        check("each merge needs its own originals", "each merge with its own originals" in program(*args)[1], True)
+
+
 def printed_paths():
     # Each path in the list has to lead back to its own entry, whatever characters are in it.
     odd = ["a&#9;b", r"a\u{9}b", r"a\\u{9}b", "a\\", "&#x202E;abc", "a/b", " ", "", "--help", "-", "ΟΣ", "e\u0301", "é"]
@@ -339,7 +352,7 @@ def arguments():
         check(f"help: {advice}", advice in usage, True)
     check("help behind other options", program("list", "--reveal", "--help"), (DONE, usage, ""))
     for wrong in [
-        [], ["list"], ["list", FILE, "x"], ["list", "--history", FILE], ["list", "--number", "1", FILE], ["find", FILE],
+        [], ["list"], ["list", FILE, "x"], ["list", "--history", FILE], ["list", "--number", "1", FILE], ["show", "--numbers", FILE, "x"], ["find", FILE],
         ["find", "--reveal", FILE, "x"], ["show", FILE], ["show", "--number", "x", FILE],
         ["show", "--number", "-1", FILE], ["show", "--number"], ["--key-file"], ["list", "--no-password", FILE],
         ["list", "--unknown", FILE], ["other", FILE], ["show", FILE, "a", "b"], ["list", "--", "--help"],
@@ -546,6 +559,7 @@ def new_password_in_a_terminal():
 
 
 names()
+numbered_history()
 printed_paths()
 looking()
 long_paths()
