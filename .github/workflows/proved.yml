@@ -136,6 +136,8 @@ jobs:
           python tests/readme.py "$KDBX_PROGRAM"
           tests/run.sh .scratch/keepass/tests/resources
           python tests/survival.py "$KDBX_PROGRAM" --rounds 25
+          python tests/earlier.py "$KDBX_PROGRAM" "$(command -v keepassxc-cli)"
+          python tests/conflict.py "$KDBX_PROGRAM" "$(command -v keepassxc-cli)"
 
       - name: Disk and memory
         if: always()
