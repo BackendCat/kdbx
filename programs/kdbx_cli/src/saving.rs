@@ -88,15 +88,7 @@ impl Target {
     /// Puts a new file in the place of the old one, and tells which name the old one has then. `check` says what is wrong
     /// with the new one, once it is written and read again. `now` is in seconds since 1970.
     pub fn replace(&self, new: &[u8], now: u64, check: impl FnOnce(&[u8]) -> Result<(), String>) -> Result<Saved, Trouble> {
-        let folder = File::open(&self.folder).map_err(|error| at(&self.folder, &error))?;
-        // This keeps out another save by this program. Others don't look at it.
-        match folder.try_lock() {
-            Ok(()) => {}
-            Err(TryLockError::WouldBlock) => {
-                return Err(Trouble::NotDone("this folder is locked, as it is during another save. Nothing was changed".to_string()));
-            }
-            Err(TryLockError::Error(error)) => return Err(Trouble::NotDone(at(&self.folder, &error))),
-        }
+        let folder = self.lock_folder()?;
         let id = new_id().map_err(|_| "the system gives no random bytes".to_string())?;
         let digits: String = id.iter().map(|byte| format!("{byte:02x}")).collect();
         let made = beside(&self.path, ".", &format!("{SAVING}{digits}"));
@@ -112,9 +104,7 @@ impl Target {
             check(new)?;
             self.changeable()?;
             self.refuse_if_open()?;
-            if fs::read(&self.path).map_err(|error| at(&self.path, &error))? != self.old {
-                return Err(format!("{} changed meanwhile, so it was left as it is", shown_path(&self.path)));
-            }
+            self.still_current()?;
             let given = Rights::of(&file).map_err(|error| at(&made, &error))?;
             if given != rights || self.rights()? != rights {
                 return Err(format!("others may do another thing with the new file than with {}, so it was not used", shown_path(&self.path)));
@@ -139,6 +129,30 @@ impl Target {
         errors.extend(folder.sync_all().err().map(|error| failed("waiting for the disk", &self.folder, &error)));
         let backup = self.look_again(&made, backup, new, errors)?;
         Ok(Saved { backup, left_over: self.left_over() })
+    }
+
+    /// Even "already so" must still be true after the password was typed. A failed scan is only a warning.
+    pub fn unchanged(&self) -> Result<io::Result<Vec<PathBuf>>, String> {
+        let _folder = self.lock_folder()?;
+        self.still_current()?;
+        Ok(self.left_over())
+    }
+
+    fn still_current(&self) -> Result<(), String> {
+        if fs::read(&self.path).map_err(|error| at(&self.path, &error))? != self.old {
+            return Err(format!("{} changed meanwhile, so it was left as it is", shown_path(&self.path)));
+        }
+        Ok(())
+    }
+
+    fn lock_folder(&self) -> Result<File, String> {
+        let folder = File::open(&self.folder).map_err(|error| at(&self.folder, &error))?;
+        // This keeps out another save by this program. Others don't look at it.
+        match folder.try_lock() {
+            Ok(()) => Ok(folder),
+            Err(TryLockError::WouldBlock) => Err("this folder is locked, as it is during another save. Nothing was changed".to_string()),
+            Err(TryLockError::Error(error)) => Err(at(&self.folder, &error)),
+        }
     }
 
     /// The hidden files of saves by this program that were cut short. While the folder is locked, no such save is running.

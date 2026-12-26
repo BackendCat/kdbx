@@ -331,11 +331,40 @@ def left_over():
     for other in (f"{left}0", left[:-1], left[1:], left.replace("my", "your"), left[:-1] + "x"):
         (FOLDER / other).write_bytes(b"")
     before = others()
-    status, output, error = program(*ADD)
-    check("the next save names it", (status, says("the entry was added: New one", output), error),
-          (0, True, f"note: an earlier save was cut short and left {FOLDER}/{left}. `--help` says what to do with it\n"))
+    edit = ["edit", "--title", "Bank", FILE, "Bank"]
+    unchanged = "already so, so nothing was written: Bank\n"
+    warning = f"note: an earlier save was cut short and left {FOLDER}/{left}. `--help` says what to do with it\n"
+    check("an unchanged entry names it too", program(*edit), (0, unchanged, warning))
+    check("no save or backup", (FILE.read_bytes() == OLD, backups(), others()), (True, [], before))
+
+    folder = os.open(FOLDER, os.O_RDONLY)
+    fcntl.flock(folder, fcntl.LOCK_EX)
+    refused("no inventory during another save", edit, "this folder is locked")
+    os.close(folder)
+
+    with open("/dev/full", "wb") as full:
+        for command, expected in [(edit, 2), (ADD, 4)]:
+            done = subprocess.run([PROGRAM, *command], input=TYPED, stdout=subprocess.PIPE, stderr=full, env=ENVIRONMENT, timeout=30)
+            check(f"lost warning, {command[0]}", (done.returncode, FILE.read_bytes() == OLD), (expected, expected == 2))
+
+    status, output, error = program("add", FILE, "Other")
+    check("the next save names it", (status, says("the entry was added: Other", output), error), (0, True, warning))
     check("and leaves it there", others(), before)
     check("a look does not name it", program("list", FILE, typed=b"pass\n")[2], "")
+
+
+def retry():
+    edit = [PROGRAM, "edit", "--title", "Bank", FILE, "Bank"]
+    fresh_folder()
+    status = tracing.trace(edit, TYPED, WORK, lambda _, call, __: put(THEIRS) if call == "flock" else None)
+    check("changed before the no-op", (status, "changed meanwhile" in (WORK / "error").read_text(), FILE.read_bytes() == THEIRS),
+          (2, True, True))
+
+    for command in (edit, [PROGRAM, *ADD]):
+        fresh_folder()
+        status = tracing.trace(command, TYPED, WORK, lambda _, call, __: errno.EIO if call == "getdents64" else None)
+        warning = "note: whether an earlier save left a hidden file can't be seen: Input/output error (os error 5)\n"
+        check(f"failed scan after {command[1]}", (status, (WORK / "error").read_text()), (0, warning))
 
 
 def order_for_the_disk():
@@ -654,6 +683,7 @@ kinds_of_files()
 rights()
 group()
 left_over()
+retry()
 order_for_the_disk()
 what_a_save_could_harm()
 another_save_at_any_moment()

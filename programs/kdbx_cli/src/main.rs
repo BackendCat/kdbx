@@ -153,7 +153,7 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
             let fields = new_fields(&document, has, title.as_ref(), values)?;
             let clock = now()?;
             let Some(edit) = document.set_fields(row.index, fields, &document.history_limits()?, clock)? else {
-                return print(&[format!("already so, so nothing was written: {path}")]);
+                return report::report(format!("already so, so nothing was written: {path}"), None, target.unchanged()?);
             };
             let kept = if edit.replaced_dropped { "removed" } else { "kept" };
             let mut report = format!("{path}\nearlier versions removed: {}. The version just replaced was {kept}.", edit.dropped);
