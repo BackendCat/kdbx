@@ -51,7 +51,7 @@ pub fn unpack(packed: &[u8], most: usize) -> Result<Vec<u8>, GzipError>
         return Err(GzipError::TooLarge);
     }
 
-    let mut content = vec![0; length];
+    let mut content = Vec::zeroed(length);
     let body = &packed[HEADER_BYTES..];
     let Ok((written, read)) = inflate(body, &mut content) else {
         return Err(GzipError::Damaged)
@@ -66,7 +66,7 @@ pub fn unpack(packed: &[u8], most: usize) -> Result<Vec<u8>, GzipError>
 pub fn pack(content: &[u8]) -> Vec<u8>
     ensures { specs.IsMember result content.now }
 {
-    let mut packed = vec![0; HEADER_BYTES + bound(content.len()) + TRAILER_BYTES];
+    let mut packed = Vec::zeroed(HEADER_BYTES + bound(content.len()) + TRAILER_BYTES);
     packed[..HEADER_BYTES].copy_from_slice(&[0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff]);
     let length = deflate(content, EFFORT, Kernels::None, &mut packed[HEADER_BYTES..]);
     packed.truncate(HEADER_BYTES + length);
