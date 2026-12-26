@@ -218,3 +218,5 @@ AnTT checks these theorems, without axioms or gaps. [container/specs](container/
 ## License
 
 MIT, see [LICENSE](LICENSE). Ported code names its source, with the notices in `licenses` beside it. The definition of AES is from [rattle-tls](https://github.com/mikekelly/rattle-tls).
+
+AI agents (Claude and Codex) wrote the code, the proofs and the texts. [docs/guarantees.md](docs/guarantees.md) says what is proved, what is tested and what is trusted.
