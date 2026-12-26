@@ -24,7 +24,8 @@ pub struct Keys {
 }
 
 pub fn composite(secret: &Secret) -> Result<[u8; 32], Error>
-    ensures { (key : _) → result ≡ Ok key → specs.IsComposite secret.now key }
+    ensures failure { (e : _) → result ≡ Err e → (e ≡ types.errors-Error.KeyFile) × specs.UsesXml secret.now }
+    ensures value { (key : _) → result ≡ Ok key → specs.IsComposite secret.now key }
 {
     let mut parts = Vec::new();
     if let Some(password) = secret.password {

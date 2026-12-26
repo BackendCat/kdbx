@@ -8,7 +8,6 @@ from Rattle.sha256.specs use bytes_of_words, compress, hash_blocks, initial, pad
 from native.List use drop, length, take
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌
-from std.Logic use ◌≢◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 words : (state : List ℕ) → length (bytes_of_words state) ≡ 4 * length state

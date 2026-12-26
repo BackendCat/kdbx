@@ -8,7 +8,6 @@ from Rattle.argon2.types use Cost, Kind
 from Rattle.chacha20.specs use chacha20
 from Rattle.container.types use
     dictionary-Item as Item, fields-Field as Field, fresh-Fresh as Fresh, header-Header as Header, key_file-BYTE_ORDER_MARK as BYTE_ORDER_MARK, key_file-START as START,
-   
     keys-Secret as Secret, settings-AES256 as AES256, settings-AES_KDF as AES_KDF, settings-ARGON2D as ARGON2D,
     settings-ARGON2ID as ARGON2ID, settings-CHACHA20 as CHACHA20, settings-Cipher as Cipher,
     settings-Derivation as Derivation, settings-Limits as Limits, settings-Settings as Settings
@@ -319,6 +318,9 @@ password_part bytes_of (some it) = sha256 (bytes_of it)
 abbrev pub IsFilePart : {A : Type 0} (bytes_of : A → List ℕ) → Option A → (key : List ℕ) → Type 0
 IsFilePart _ none key = key ≡ []
 IsFilePart bytes_of (some file) key = (length key ≡ 32) × AreBytes key × IsKeyOf (bytes_of file) key
+
+abbrev pub UsesXml : Secret → Type 0
+UsesXml secret = (file : _) × (secret.key_file ≡ some file) × (contains (without_zeros file.now) START ≡ true)
 
 abbrev pub IsComposite : Secret → (key : List ℕ) → Type 0
 IsComposite secret key =

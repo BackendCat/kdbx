@@ -17,7 +17,7 @@ from native.List use length
 from std.List use List, append_assoc, ◌++◌
 from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
-mark-length : (codes head : List ℕ) → length (code codes (2 ^ 64 - 1) head) ≡ 32
+pub mark-length : (codes head : List ℕ) → length (code codes (2 ^ 64 - 1) head) ≡ 32
 mark-length codes head = code-length (sha512 (little_endian 8 (2 ^ 64 - 1) ++ codes)) head
 
 abbrev file-of : (header : Header) (codes sealed : List ℕ) → List ℕ
