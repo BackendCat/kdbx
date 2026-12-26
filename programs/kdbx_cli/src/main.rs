@@ -138,7 +138,7 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
     let vault = document.view()?;
     let rows = rows(&vault);
 
-    let (changed, what, description, time) = match task {
+    let (changed, message, time) = match task {
         Task::Add { group, title, values } => {
             let group = match group {
                 Some(path) => the_group(&vault, path)?,
@@ -153,7 +153,7 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
             }
             let path = path(&vault, group, &fields);
             let clock = now()?;
-            (document.add_entry(group, fields, &new()?, clock)?, "the entry was added", path, clock)
+            (document.add_entry(group, fields, &new()?, clock)?, format!("the entry was added: {path}"), clock)
         }
         Task::Edit { entry, title, values } => {
             let row = the_row(&vault, rows, entry)?;
@@ -164,15 +164,15 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
                 return report::report(format!("already so, so nothing was written: {path}"), None, target.unchanged()?);
             };
             let kept = if edit.replaced_dropped { "removed" } else { "kept" };
-            let told = format!("{path}\nearlier versions removed: {}. The version just replaced was {kept}.", edit.dropped);
-            (edit.document, "the entry was changed", told, edit.modified)
+            let versions = format!("earlier versions removed: {}. The version just replaced was {kept}.", edit.dropped);
+            (edit.document, format!("the entry was changed: {path}\n{versions}"), edit.modified)
         }
         Task::Remove(entry) => {
             let row = the_row(&vault, rows, entry)?;
             let clock = now()?;
             let time = document.move_time(row.index, clock)?;
             let changed = document.recycle(row.index, b"Recycle Bin", &new()?, opened.header.minor, clock)?;
-            (changed, "the entry was moved to the recycle bin", printed_path(&vault, &vault.entries[row.index]), time)
+            (changed, format!("the entry was moved to the recycle bin: {}", printed_path(&vault, &vault.entries[row.index])), time)
         }
         _ => return Ok(()),
     };
@@ -181,9 +181,9 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
 
     let fresh = Fresh::draw().map_err(|_| no_randomness())?;
     let file = changed.seal(&opened.header, secret, &Limits::USUAL, fresh)?;
-    let warning = wait_for(time)?;
+    let message = message + &wait_for(time)?;
     let saved = target.replace(&file, now()?, |written| check(written, &changed, secret))?;
-    report::report(format!("{what}: {description}{warning}"), Some(&saved.backup), saved.left_over)
+    report::report(message, Some(&saved.backup), saved.left_over)
 }
 
 /// Waits for a time that is just ahead, as after two changes in one second. For one further ahead it gives a line instead.
