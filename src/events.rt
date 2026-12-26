@@ -10,7 +10,8 @@ ghost { from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp, list_eq };
 use std::marker::Model;
 use super::declaration::is_ascii;
 use container::{Error, Feature, Place};
-use encoding::from_base64;
+use encoding::{from_base64, is_base64};
+ghost { from Rattle.encoding.specs use to_base64 };
 use xml::{Cursor, Tape, Piece, Tag, meaning};
 
 #[derive(Drop, PartialEq, Eq)]
@@ -107,13 +108,13 @@ impl<'a> Checked<'a> {
         self.prefix
     }
 
-    fn accept(&mut self, bytes: &[u8]) -> Result<(), Error>
-        ensures { result ≡ Ok tt → self.new ≡ self.old ++ bytes.now }
+    fn accept(&mut self, text: &[u8]) -> Result<(), Error>
+        ensures { result ≡ Ok tt → (own : List ℕ) × (self.new ≡ self.old ++ own) × (to_base64 own ≡ text.now) }
     {
         let start = self.prefix.len();
-        let end = start.checked_add(bytes.len()).ok_or(Error::Unwritable)?;
-        if end > self.whole.len() || &self.whole[start..end] != bytes {
-            return Err(Error::Damaged(Place::Document));
+        let end = start.checked_add(decoded_len(text)).ok_or(Error::Unwritable)?;
+        if end > self.whole.len() || !is_base64(&self.whole[start..end], text) {
+            return Err(Error::Damaged(Place::Protected));
         }
         *self = Checked { whole: self.whole, prefix: &self.whole[..end] };
         Ok(())
@@ -199,9 +200,8 @@ fn value<'a>(tag: &Tag<'_>, text: &'a [u8], sealed: &mut Checked<'_>) -> Result<
     if text.contains(&b'&') {
         return Err(Error::Unsupported(Feature::Entity));
     }
-    let own = from_base64(text).ok_or(Error::Damaged(Place::Protected))?;
     let start = sealed.bytes().len();
-    sealed.accept(&own)?;
+    sealed.accept(text)?;
     Ok(Value::Protected { start, end: sealed.bytes().len() })
 }
 
@@ -305,4 +305,12 @@ pub fn protected(pieces: &Tape<'_>) -> Result<Vec<u8>, Error> {
         }
     }
     Ok(sealed)
+}
+
+/// Only a proposed length. The check compares the full spelling including
+/// the padding. Invalid lengths or padding cannot pass that check.
+pub fn decoded_len(text: &[u8]) -> usize {
+    let padded = (text.len() / 4).saturating_mul(3);
+    let padding = if text.ends_with(b"==") { 2 } else if text.ends_with(b"=") { 1 } else { 0 };
+    padded.saturating_sub(padding)
 }

@@ -499,4 +499,5 @@ pub events-impl-Checked-a-accept-returns {𝓁} : events-impl-Checked-a-accept-r
 events-impl-Checked-a-accept-returns known _ =
     let split = take_cut known.fields_of-self.whole.now known.len-start.result known.in_ok-end.field-0
           (grind (with_elements, with_lists)) in
-    grind (with_elements, with_lists, split, known.invariant_of-self.exact)
+    (between known.fields_of-self.whole.now known.len-start.result known.in_ok-end.field-0,
+      grind (with_elements, with_lists, split, known.invariant_of-self.exact), grind (with_elements, with_lists))

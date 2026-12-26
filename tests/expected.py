@@ -99,6 +99,15 @@ def protected_texts():
     refuses("an entity in a protected value", string("Title", alpha().replace("=", "&#61;"), protected), "unsupported-entity")
     refuses("a line break in a protected value", string("Title", alpha()[:4] + "\n" + alpha()[4:], protected), "damaged-protected")
 
+    for size in (12287, 12288, 12289, 12290, 24577):
+        stream = Stream(b"i" * 64)
+        data = "a" * size
+        first = string("Password", stream.protect(data.encode()), protected)
+        second = string("Next", stream.protect(b"after"), protected)
+        reads_one(f"a protected value of {size} bytes", first + second,
+                  [field("Password", data, True), field("Next", "after", True)])
+    refuses("bad padding after a block", string("Title", "A" * 16384 + "AB==", protected), "damaged-protected")
+
     # Whatever is passed over takes its part of the stream, in the order of the document.
     stream = Stream(b"i" * 64)
     secret = lambda name, text: string(name, stream.protect(text.encode()), protected)

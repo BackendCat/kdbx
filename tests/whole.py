@@ -97,6 +97,22 @@ def unchanged_bytes():
               (0, f"{copies}\n", ""))
 
 
+def long_value():
+    """An edit copies the value into history and shifts the stream of the next entry."""
+    password = "a" * 24577
+
+    class LongPassword(Stream):
+        def protect(self, data):
+            return super().protect(password.encode() if data == b"password Bank" else data)
+
+    fresh_folder(seal(content(complete(LongPassword(b"i" * 64)), [b"attached"])))
+    check("edit with a long protected value", run(PROGRAM, "edit", "--title", "New", FILE, "Bank", typed=b"pass\n")[0], 0)
+    for title, expected in [("New", password), ("Server", "password Server")]:
+        lines = run(PROGRAM, "show", "--reveal", FILE, title, typed=b"pass\n")[1].splitlines()
+        check(f"the password of {title} after the edit", [line for line in lines if line.startswith("  Password")],
+              [f"  Password: {expected}"])
+
+
 def every_kind():
     for derivation, items in {"argon2d": argon2_items(ARGON2D), "argon2id": argon2_items(ARGON2ID), "aes": aes_items()}.items():
         for cipher in (AES256, CHACHA20):
@@ -216,6 +232,7 @@ def example():
 
 every_kind()
 unchanged_bytes()
+long_value()
 after_an_error()
 example()
 if shutil.which("keepassxc-cli"):

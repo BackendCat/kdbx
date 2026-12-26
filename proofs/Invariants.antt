@@ -50,6 +50,7 @@ held_leaf (some it) = [ it ]
 
 abbrev pub document-with_values {𝓁} : document-with_values-given {𝓁, _}
 document-with_values = record {
+  loop-part = λ now. Unit {0};
   loop-rest = λ now. Unit {0};
   loop-rest-measure = λ now. length now.rest;
 }
