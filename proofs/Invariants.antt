@@ -2,8 +2,8 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.kdbx.crate.given use survival-compare-given, survival-fields_in-given, survival-files_in-given
 from Rattle.kdbx.specs.Survival use Checked, file_class, string_class
-from Rattle.kdbx.crate.given use survival-identities-given, survival-has_field-given, survival-has_attachment-given, survival-occurs_in-given
-from Rattle.kdbx.specs.Survival use Numbered, has_file, has_string, occurs
+from Rattle.kdbx.crate.given use survival-indexed-given, survival-identities-given, survival-has_field-given, survival-has_attachment-given, survival-occurs_in-given
+from Rattle.kdbx.specs.Survival use Indexed, Numbered, has_file, has_string, occurs
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.kdbx.crate.given use
     edits-impl-Document-a-with_dropped_versions-given, edits-impl-Document-a-with_fields-given,
@@ -204,6 +204,13 @@ edits-impl-Document-a-with_fields = record {
 abbrev pub expected-copied_fields {𝓁} : expected-copied_fields-given {𝓁, _}
 expected-copied_fields = record {
   loop-field = λ now. now.fields ++ now.field-iterator ≡ now.source.now;
+}
+
+abbrev pub survival-indexed {𝓁} : survival-indexed-given {𝓁, _}
+survival-indexed = record {
+  loop-i = λ now. (length now.slots ≡ now.i)
+      × ((i : ℕ) (slot : _) → get_elem? now.slots i ≡ some slot → slot ≡ none);
+  loop-item = λ now. Indexed now.locations.now now.count now.slots now.item-iterator;
 }
 
 abbrev pub survival-identities {𝓁} : survival-identities-given {𝓁, _}

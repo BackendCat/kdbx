@@ -4,6 +4,7 @@ from Prim.Native.Nat use zero, suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, drop_next, has_some
 from Rattle.kdbx.crate.needs use
+    survival-indexed-loop-i-preserved-goal, survival-remember-returns-clause-step-goal,
     survival-compare-loop-i-preserved-goal, survival-check_file-returns-then-binary-len-goal,
     survival-has_id-returns-then-i-len-goal, survival-has_bytes-returns-then-index-len-goal,
     survival-identities-loop-index-preserved-goal, survival-occurs_in-returns-then-found-goal, survival-occurs_in-loop-i-preserved-goal
@@ -16,6 +17,10 @@ from std.Bool use Bool, cond, false, true
 from std.Logic use ◌↔◌, inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from native.List use get_or-set-ne, get_or-set_same
+from Rattle.kdbx.specs.Survival use slot_text
+from Rattle.kdbx.specs.Steps use now_of
+from RattleOwnership.References use RefValue
 
 extended : {A : Type 0} (P : ℕ → A → Type 0) (xs : List A) (x : A)
     → ((i : ℕ) (y : A) → get_elem? xs i ≡ some y → P i y)
@@ -31,11 +36,40 @@ extended P xs x earlier last i y found =
         grind (last, end, equal)
     ]
 
+pub survival-indexed-loop-i-preserved {𝓁} : survival-indexed-loop-i-preserved-goal {𝓁}
+survival-indexed-loop-i-preserved known =
+    let before = known.loop-i.invariant in
+    (grind (with_lists, before.0), rw known.push.ensures.value
+        (extended (λ _ slot. slot ≡ none) known.loop-i.slots none before.1 refl))
+
+pub survival-remember-returns-clause-step {𝓁} : survival-remember-returns-clause-step-goal {𝓁}
+survival-remember-returns-clause-step known ok i inside rest =
+    let old = known.args.slots.old in
+    let j = known.in-Entry.field-0 in
+    elim known.if-index-len.branch [
+      inl way ↦
+        let ref = way.in_ok-ok_or.field-0 in
+        let empty : get_or old j none ≡ none = grind (with_elements, way) in
+        grind (with_elements, way, empty, get_or-set_same old j (some ref) none, get_or-set-ne old j i (some ref) none)
+    | inr way ↦ grind (with_elements, way)
+    ]
+
+one_text : (slot : Option (RefValue (List ℕ))) (text : List ℕ)
+    → now_of slot ≡ some text → slot_text slot ≡ [ some text ]
+one_text none text found = absurd (grind only found)
+one_text (some ref) text found = grind only found
+
 pub survival-identities-loop-index-preserved {𝓁} : survival-identities-loop-index-preserved-goal {𝓁}
 survival-identities-loop-index-preserved known =
     let before = known.loop-index.invariant in
     let id = known.in_ok-identity.field-0 in
-    let here = known.identity.ensures.value id known.in_ok-identity.is in
+    let (text, read, valid) = known.identity.ensures.value id known.in_ok-identity.is in
+    let indexed = known.indexed-slots.ensures.value _ known.in_ok-slots.is in
+    let i = known.loop-index.index in
+    let at = indexed.1 i grind in
+    let single = one_text known.element-value.value text read in
+    let here : Identifies known.args.locations.now i id =
+        (text, grind (with_elements, single, at, indexed.0), valid) in
     (grind (with_lists, before.0), rw known.push.ensures.value
         (extended (Identifies known.args.locations.now) known.loop-index.ids id before.1 (rw before.0 here)))
 

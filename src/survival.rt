@@ -1,9 +1,13 @@
 //! The entry numbers of two files are unrelated. Use the UUID in each entry, including earlier versions.
 
 ghost { from Rattle.kdbx.specs.Steps use outside, placed_from };
-ghost { from Rattle.kdbx.specs.Survival use Identifies, Numbered };
+ghost { from Rattle.kdbx.specs.Survival use Indexed, Numbered, at_slot };
 ghost { from Rattle.kdbx.specs.Survival use Checked, file_class, per_entry, string_class };
-ghost { from std.List use map };
+ghost { from std.List use List, map, ◌∷◌ };
+ghost { from Rattle.kdbx.specs.Steps use now_of, texts_there };
+ghost { from Rattle.kdbx.specs.Edits use IsId };
+ghost { from Rattle.kdbx.types use standing-Within as Within, standing-Placed as Placed };
+ghost { from std.Option use some };
 ghost { from Rattle.kdbx.specs.Survival use class_of, equal_binary, has_file, has_string, matches, occurs, same_id };
 ghost { from native.List use get_elem?, get_or };
 
@@ -11,7 +15,7 @@ use super::edits::{group_with, has_no_other, id_in, id_of, is_bin_wanted};
 use super::outline::{outline, text_in};
 use super::places::{BIN, ID, MODIFIED, NO_ID, same};
 use encoding::from_base64;
-use super::standing::{Placed, Standing, Within, placed, text_there};
+use super::standing::{Placed, Standing, Within, placed};
 use super::{Attachment, Content, Entry, EntryField, Error, Place, Vault, read_vault};
 
 const DAMAGED: Error = Error::Damaged(Place::Document);
@@ -35,21 +39,54 @@ pub fn inventory<'a>(content: &Content<'a>) -> Result<Inventory<'a>, Error>
     Ok(Inventory { vault, ids })
 }
 
+// A UUID can follow the history of its entry. Index by the entry number
+// assigned at its opening tag, not the order in which UUIDs occur.
+fn indexed<'a>(locations: &[Placed<'a>], count: usize) -> Result<Vec<Option<&'a [u8]>>, Error>
+    ensures { (slots : _) → result ≡ Ok slots → Indexed locations.now count slots [] }
+{
+    let mut slots = Vec::with_capacity(count);
+    for i in 0..count {
+        slots.push(None);
+    }
+    for item in locations {
+        remember(&mut slots, item)?;
+    }
+    Ok(slots)
+}
+
+fn remember<'a>(slots: &mut [Option<&'a [u8]>], item: &Placed<'a>) -> Result<(), Error>
+    ensures size { result ≡ Ok tt → length slots.new ≡ length slots.old }
+    ensures step {
+        result ≡ Ok tt → (i : ℕ) → i < length slots.old → (rest : List Placed)
+        → at_slot slots.new i ++ texts_there (Within.Entry i) rest
+            ≡ at_slot slots.old i ++ texts_there (Within.Entry i) (item.now ∷ rest)
+    }
+{
+    let Within::Entry(index) = item.within else { return Ok(()) };
+    if index < slots.len() {
+        if slots[index].is_some() {
+            return Err(DAMAGED);
+        }
+        slots[index] = Some(item.text.ok_or(DAMAGED)?);
+    }
+    Ok(())
+}
+
 fn identities(locations: &[Placed<'_>], count: usize) -> Result<Vec<Vec<u8>>, Error>
     ensures { (ids : _) → result ≡ Ok ids → Numbered locations.now count ids }
 {
-    let mut ids = Vec::new();
+    let slots = indexed(locations, count)?;
+    let mut ids = Vec::with_capacity(count);
     for index in 0..count {
-        ids.push(identity(locations, index)?);
+        ids.push(identity(slots[index])?);
     }
     Ok(ids)
 }
 
-fn identity(locations: &[Placed<'_>], index: usize) -> Result<Vec<u8>, Error>
-    ensures { (id : _) → result ≡ Ok id → Identifies locations.now index id }
+fn identity(slot: Option<&[u8]>) -> Result<Vec<u8>, Error>
+    ensures { (id : _) → result ≡ Ok id → (text : _) × (now_of slot ≡ some text) × IsId text id }
 {
-    let text = text_there(locations, Within::Entry(index))?.ok_or(DAMAGED)?.ok_or(DAMAGED)?;
-    let id = id_of(text).ok_or(DAMAGED)?;
+    let id = id_of(slot.ok_or(DAMAGED)?).ok_or(DAMAGED)?;
     if same(&id, &NO_ID) {
         return Err(DAMAGED);
     }

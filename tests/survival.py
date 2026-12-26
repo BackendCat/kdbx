@@ -660,7 +660,7 @@ def malformed(program):
         return f"<Entry><UUID>{identity(uid)}</UUID>{inside}</Entry>"
 
     path = Path("broken")
-    for bad in ("<Entry/>", entry(1, f"<UUID>{identity(2)}</UUID>"),
+    for bad in ("<Entry/>", entry(1, f"<UUID>{identity(1)}</UUID>"), entry(1, f"<UUID>{identity(2)}</UUID>"),
                 entry(1, '<Binary><Key>hidden-key</Key><Value Ref="7"/></Binary>')):
         doc = document(f"<Group><UUID>{identity(10)}</UUID><Name>Root</Name>{bad}</Group>")
         path.write_bytes(seal(content(doc)))

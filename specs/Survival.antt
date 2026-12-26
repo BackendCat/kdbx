@@ -1,5 +1,5 @@
 -- UUIDs stand directly in entries, in the same numbering as the view.
-from Prim.Native.Nat use ℕ, ◌+◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
 from Rattle.kdbx.specs use same
 from Rattle.kdbx.specs.Edits use IsId
 from Rattle.kdbx.specs.Steps use outside, placed_from, texts_there
@@ -10,9 +10,22 @@ from Rattle.kdbx.types use
 from RattleOwnership.References use RefValue
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from native.List use get_elem?, get_or, length
-from std.List use List, [], map, ◌∷◌
+from std.List use List, [], map, ◌∷◌, ◌++◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
+
+-- Each occupied slot represents exactly one direct UUID text.
+abbrev pub slot_text : Option (RefValue (List ℕ)) → List (Option (List ℕ))
+slot_text none = []
+slot_text (some ref) = [ some ref.now ]
+
+abbrev pub at_slot : List (Option (RefValue (List ℕ))) → ℕ → List (Option (List ℕ))
+at_slot slots i = slot_text (get_or slots i none)
+
+abbrev pub Indexed : List Placed → ℕ → List (Option (RefValue (List ℕ))) → List Placed → Type 0
+Indexed locations count slots rest =
+    (length slots ≡ count) × ((i : ℕ) → i < count →
+        at_slot slots i ++ texts_there (Within.Entry i) rest ≡ texts_there (Within.Entry i) locations)
 
 abbrev pub Identifies : List Placed → ℕ → List ℕ → Type 0
 Identifies locations index id =
