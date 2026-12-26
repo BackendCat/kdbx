@@ -1,14 +1,14 @@
 -- The buffers as seen by the code. Only the first two copies of each round key are read.
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.aes.crate.proofs.Lanes use Bytes
-from Rattle.aes.specs.Lemmas.Chained use repeated-none, repeated-next
+from Rattle.aes.specs.Lemmas.Chained use repeated-none
 from Rattle.aes.specs.Lemmas.Ranges use
     Small, at, block-size, from-bytes, front, joined, rest, valid-cipher
 from Rattle.aes.specs.Lemmas.Schedule use at_place, in_place
 from Rattle.aes.specs.Permute use HasKeys
 from Rattle.aes.specs.Repeated use repeated
 from Rattle.aes.specs.State use part
-from Rattle.fips197.specs.Aes use byte, cipher, expanded, round_key
+from Rattle.fips197.specs.Aes use byte, expanded, round_key
 from RattleAssembly.Body use IsValid, array, unsigned
 from RattleAssembly.Proofs.Lanes use lane-joined
 from RattleAssembly.Proofs.Running use loaded, stored
@@ -26,7 +26,7 @@ from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 abbrev pub Valid : ℕ → List ℕ → Type 0
 Valid n = IsValid (array (unsigned size8) n)
 
-bytes : (xs : List ℕ) → Valid 32 xs → Small xs
+pub bytes : (xs : List ℕ) → Valid 32 xs → Small xs
 bytes xs valid = from-bytes xs λ i b there.
     rw (← at_place xs i b 0 there) (valid.1 i (omega (in_place xs i b there, valid.0)))
 
@@ -77,7 +77,7 @@ mod _ (key blocks : List ℕ) where
   size zero xs exact = exact
   size (suc n) xs _ = block-size key (repeated key n xs)
 
-  bounded : (n : ℕ) (xs : List ℕ) → Small key → Small xs → Small (repeated key n xs)
+  pub bounded : (n : ℕ) (xs : List ℕ) → Small key → Small xs → Small (repeated key n xs)
   unfolding repeated
   bounded zero xs _ valid = valid
   bounded (suc n) xs small valid = valid-cipher key _ small

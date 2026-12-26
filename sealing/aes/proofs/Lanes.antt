@@ -1,13 +1,12 @@
 -- One 128-bit half of a vector. A shuffle cannot take a byte from the other half.
 from Prim.Native.Nat use bit_and, bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌
-from RattleAssembly.Operands use signed_less
 from RattleAssembly.Proofs.Lanes use lane-joined, lane-lane, lane-lt
 from RattleAssembly.State use joined, lane, size8, size16
-from RattleAssembly.Vector use in_blocks, look_up, mask
+from RattleAssembly.Vector use in_blocks, look_up
 from Rattle.aes.specs.Lemmas.Bytes use Table, lookup, vector
 from Rattle.aes.specs.Lemmas.Ranges use sum
 from Rattle.fips197.specs.Aes use byte
-from native.Bits use bit_and-two-pow-sub-one, bit_xor_self
+from native.Bits use bit_and-two-pow-sub-one
 from native.Bool use ltb
 from native.Nat use mod-eq_of_lt
 from std.Bool use cond
@@ -21,12 +20,17 @@ pub record Bytes (h v : ℕ) (f : ℕ → ℕ) : Type 0 where
 pub small : {h v : ℕ} {f : ℕ → ℕ} → Bytes h v f → (i : ℕ) → i < 16 → f i < 256
 small {h} {v} b i hi = rw (← b.at i hi) (lane-lt size8 _ v)
 
-pub block : {h v : ℕ} {f : ℕ → ℕ} → Bytes h v f → (xs : List ℕ) → vector f ≡ xs → Bytes h v (byte xs)
-block {h} {v} {f} b xs same =
+entry : (f : ℕ → ℕ) (i : ℕ) → i < 16 → f i ≡ byte (vector f) i
+entry f i hi =
     let P = λ (i : ℕ). f i ≡ byte (vector f) i in
     let entries : Table 16 P =
-      (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, tt)))))))))))))))) in
-    record { at = λ i hi. b.at i hi ∙ lookup 16 P entries i hi ∙ ap (λ l. byte l i) same }
+      (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+       (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, tt)))))))))))))))) in
+    lookup 16 P entries i hi
+
+pub block : {h v : ℕ} {f : ℕ → ℕ} → Bytes h v f → (xs : List ℕ) → vector f ≡ xs → Bytes h v (byte xs)
+block {h} {v} {f} b xs same =
+    record { at = λ i hi. b.at i hi ∙ entry f i hi ∙ ap (λ l. byte l i) same }
 
 abbrev pub combine : (ℕ → ℕ → ℕ) → ℕ → ℕ → ℕ
 combine op x y = joined size8 32 λ k. op (lane size8 k x) (lane size8 k y)
@@ -39,9 +43,6 @@ shuffle x y = joined size8 32 (in_blocks look_up x y)
 
 abbrev pub shifted : ℕ → ℕ
 shifted x = joined size16 16 λ k. lane size16 k x / 16
-
-abbrev pub greater : ℕ → ℕ → ℕ
-greater a b = mask size8 (signed_less size8 b a)
 
 -- Shifting words brings in four bits from a neighbour, which the mask then removes.
 nibble : (j x : ℕ) → j < 2
@@ -66,9 +67,6 @@ mod _ {h : ℕ} (half : h < 2) where
     at = λ i hi. lane-joined size8 _ 32 _ omega
         ∙ rw (left.at i hi, right.at i hi) (mod-eq_of_lt (sum (small left i hi) (small right i hi)));
   }
-
-  pub clear : (x : ℕ) → Bytes h (combine bit_xor x x) (λ _. 0)
-  clear x = record { at = λ i hi. lane-joined size8 _ 32 _ omega ∙ rw bit_xor_self }
 
   pub permute : {x y : ℕ} {a b : ℕ → ℕ} → Bytes h x a → Bytes h y b
       → Bytes h (shuffle x y) (λ i. pick a (b i))
@@ -97,11 +95,10 @@ mod _ {h : ℕ} (half : h < 2) where
             input.at i hi) (mod-eq_of_lt (omega (small input i hi)));
   }
 
-  pub operation : (op : ℕ → ℕ → ℕ) → {x y : ℕ} {a b : ℕ → ℕ} → Bytes h x a → Bytes h y b
-      → Bytes h (combine op x y) (λ i. op (a i) (b i) % 256)
-  operation op left right = record {
-    at = λ i hi. lane-joined size8 _ 32 _ omega ∙ rw (left.at i hi, right.at i hi);
-  }
-
 pub replace : {h v : ℕ} {xs ys : List ℕ} → Bytes h v (byte xs) → xs ≡ ys → Bytes h v (byte ys)
 replace input same = record { at = λ i hi. input.at i hi ∙ ap (λ xs. byte xs i) same }
+
+pub same-vector : {h v : ℕ} {f g : ℕ → ℕ} → Bytes h v f → vector f ≡ vector g → Bytes h v g
+same-vector {h} {v} {f} {g} input same =
+    let read = block input (vector g) same in
+    record { at = λ i hi. read.at i hi ∙ sym (entry g i hi) }

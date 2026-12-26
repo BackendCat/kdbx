@@ -5,7 +5,7 @@ from Rattle.fips197.specs.Aes use expanded, round_key
 from RattleAssembly.Body use Body
 from RattleAssembly.Notation use
     Instruction, add, at, cmp, equal, imm, indexed, jcc, jmp, label, mov, rax, rcx, rdi, rdx, ret, rsi,
-    size8, size16, sub, vaddress, vand, vmov, vpadd, vpcmpgt, vpshufb, vpsrl, vreg, vstore, vxor, vzeroupper
+    size8, size16, sub, vaddress, vand, vmov, vpshufb, vpsrl, vreg, vstore, vxor, vzeroupper
 from native.List use get_or
 from std.List use List, [], ◌∷◌
 from std.Path use ◌≡◌
@@ -39,7 +39,7 @@ code = [
     vmov 12 (vaddress (at rdx 160)),
     vmov 13 (vaddress (at rdx 192)),
     vmov 14 (vaddress (at rdx 224)),
-    vxor size8 15 15 (vreg 15),
+    vmov 15 (vaddress (at rdx 448)),
 
     label repeat,
     cmp rcx (imm 0),
@@ -47,7 +47,6 @@ code = [
     vxor size8 0 0 (vaddress (at rsi 0)),
     mov rax (imm 64),
 
-    label substitute,
     vpsrl size16 2 0 4,
     vand size8 1 0 (vreg 7),
     vand size8 2 2 (vreg 7),
@@ -55,11 +54,25 @@ code = [
     vpshufb 2 9 (vreg 2),
     vxor size8 0 1 (vreg 2),
 
-    -- With b = a + j the norm is N = aj + db^2.
-    -- N/j = a + db + d/(1/a + 1/b), and exchange a and j for N/a.
+    label substitute,
     vpsrl size16 2 0 4,
     vand size8 1 0 (vreg 7),
     vand size8 2 2 (vreg 7),
+
+    -- Convert the key alongside the inversion. MixColumns preserves a
+    -- constant column, so we can add the affine constant to the key.
+    vmov 0 (vaddress (indexed rsi rax size8 0)),
+    vpsrl size16 4 0 4,
+    vand size8 0 0 (vreg 7),
+    vand size8 4 4 (vreg 7),
+    vpshufb 0 8 (vreg 0),
+    vpshufb 4 9 (vreg 4),
+    vxor size8 0 0 (vreg 4),
+    vxor size8 0 0 (vaddress (at rdx 256)),
+
+    -- With b = a + j the norm is N = aj + db^2.
+    -- For nonzero a, b, j we have N/j = a + db + d/(1/a + 1/b).
+    -- Exchange a and j for N/a. Bit 7 handles zero in the shuffles.
     vxor size8 3 1 (vreg 2),
     vpshufb 4 10 (vreg 1),
     vpshufb 5 10 (vreg 2),
@@ -73,31 +86,38 @@ code = [
     vpshufb 5 11 (vreg 5),
     vxor size8 1 1 (vreg 4),
     vxor size8 2 2 (vreg 5),
-    vpshufb 1 14 (vreg 1),
-    vpshufb 2 13 (vreg 2),
-    vxor size8 0 1 (vreg 2),
-    vxor size8 0 0 (vaddress (at rdx 256)),
-    vpshufb 0 0 (vaddress (at rdx 288)),
     cmp rax (imm 896),
     jcc equal last,
 
-    -- Double each byte, reducing with 0x1b when its high bit was set.
-    vpcmpgt size8 1 15 (vreg 0),
-    vpadd size8 2 0 (vreg 0),
-    vand size8 1 1 (vaddress (at rdx 416)),
-    vxor size8 1 2 (vreg 1),
-    vxor size8 2 1 (vreg 0),
+    -- Make the substituted bytes and their doubles in parallel. The four
+    -- permutations combine ShiftRows with the rotations for MixColumns.
+    vmov 6 (vaddress (at rdx 416)),
+    vpshufb 5 15 (vreg 1),
+    vpshufb 4 6 (vreg 2),
+    vpshufb 1 14 (vreg 1),
+    vpshufb 2 13 (vreg 2),
+    vxor size8 6 1 (vreg 2),
+    vxor size8 1 4 (vreg 5),
+    vxor size8 2 1 (vreg 6),
+    vpshufb 1 1 (vaddress (at rdx 288)),
     vpshufb 2 2 (vaddress (at rdx 320)),
-    vpshufb 3 0 (vaddress (at rdx 352)),
-    vpshufb 4 0 (vaddress (at rdx 384)),
+    vpshufb 3 6 (vaddress (at rdx 352)),
+    vpshufb 4 6 (vaddress (at rdx 384)),
     vxor size8 3 3 (vreg 4),
-    vxor size8 2 2 (vreg 3),
-    vxor size8 0 1 (vreg 2),
-    vxor size8 0 0 (vaddress (indexed rsi rax size8 0)),
+    vxor size8 1 1 (vreg 0),
+    vxor size8 0 2 (vreg 3),
+    vxor size8 0 0 (vreg 1),
     add rax (imm 64),
     jmp substitute,
 
     label last,
+    vmov 3 (vaddress (at rdx 480)),
+    vmov 4 (vaddress (at rdx 512)),
+    vpshufb 1 3 (vreg 1),
+    vpshufb 2 4 (vreg 2),
+    vxor size8 0 1 (vreg 2),
+    vxor size8 0 0 (vaddress (at rdx 544)),
+    vpshufb 0 0 (vaddress (at rdx 288)),
     vxor size8 0 0 (vaddress (at rsi 896)),
     sub rcx (imm 1),
     jmp repeat,

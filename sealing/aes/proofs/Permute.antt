@@ -4,14 +4,13 @@ from Prim.Native.Nat use ℕ, ◌<◌
 use Rattle.aes.crate.assembly as assembly
 from Rattle.aes.crate.proofs.Machine use computes
 from Rattle.aes.crate.proofs.Pairs use answer, valid-answer
-from std.Path use refl
 from Rattle.aes.crate.needs use permute-schedule-loop-r-preserved-goal
 from Rattle.aes.specs.Lemmas.Schedule use at_place
 from Rattle.aes.specs.State use block_of, part
-from native.List use get_or, get_or-set-ne, get_or-set_same
+from native.List use get_or-set-ne, get_or-set_same
 from std.List use []
 from std.Logic use inl, inr, ◌⊎◌
-from std.Path use ap, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 pub permute-schedule-loop-r-preserved {𝓁} : permute-schedule-loop-r-preserved-goal {𝓁}
 permute-schedule-loop-r-preserved known i h before inside =
@@ -39,5 +38,5 @@ permute-transform-asm-by_hand _ blocks keys tables count key valid requires = re
   is_allowed = refl;
   is_only = λ _ others _ same. (refl, λ i. (same i, tt));
   computes = computes key.now blocks.old tables.now keys.now count requires.0 valid.1.0 valid.0
-      valid.1.1.0 requires.1 valid.1.1.1.0;
+      valid.1.1.0 requires.1 valid.1.1.1.0 valid.1.1.1.1.0;
 }

@@ -1,6 +1,7 @@
 -- AES-128, and AES-256 in counter mode, chained and repeated. AES-256 itself is
 -- `sealing/third_party/rattle-tls/specs/Aes.antt`. A reader has to trust that file, `Aes128`, `Counter`, `Chaining`,
 -- `Repeated` and `Allows`. `State`, `Rounds` and `Inverse` only serve the contracts of private functions.
+-- `Permute` gives the instructions for the two-block loop and its key schedule contract.
 
 pub mod Aes128
 pub mod Counter
