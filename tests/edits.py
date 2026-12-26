@@ -8,7 +8,7 @@ import random
 import shutil
 
 from checking import BUILT, WORK, check, dump, exported, opened, report, run, saved_by_keepassxc, skip
-from model import Model, difference, text_of
+from model import Model, difference, text_of, time
 from sealing import ARGON2D, CHACHA20, Stream, argon2_items, content, seal
 from trees import moment, complete, document, everything, identity, string, times
 
@@ -30,7 +30,7 @@ def written(edit):
     elif kind == "recycle":
         words = [parts[0], NEW_ID.hex(), NOW]
     elif kind == "rename":
-        words = [parts[0], parts[1].encode().hex()]
+        words = [parts[0], parts[1].encode().hex(), NOW]
     else:
         words = [parts[0], parts[1].encode().hex(), NEW_ID.hex(), NOW]
     return " ".join(str(word) for word in [kind, *words])
@@ -112,6 +112,33 @@ def every_edit():
         edited(f"entry {entry} recycled", made_up(), ("recycle", entry))
         edited(f"entry {entry} into a new bin", made_up(has_bin=False), ("recycle", entry))
     edited("several", made_up(), ("add", 1, new_values), ("recycle", 0), ("rename", 2, ""), ("set", 1, new_values), ("group", 0, "g"))
+
+
+def clocks():
+    def dated(tag, old):
+        return f"<{tag}>{time(old)}</{tag}>".encode()
+
+    def fixture(tag, old):
+        whole = complete(Stream(b"i" * 64), has_bin=False)
+        start = whole.index(f"<{tag}>".encode(), whole.index(b"<Root>") if tag == "LastModificationTime" else 0)
+        end = whole.index(f"</{tag}>".encode(), start) + len(tag) + 3
+        return content(whole[:start] + dated(tag, old) + whole[end:], [b"attached"])
+
+    edited("a rename after a clock rollback", fixture("LastModificationTime", NOW + 10), ("rename", 0, "Home"))
+    edited("a bin after a clock rollback", fixture("RecycleBinChanged", NOW + 20), ("recycle", 3))
+    edited("an edit and two moves in one second", made_up(), ("set", 3, [("Title", "new", False)]),
+           ("move", 3, 0), ("recycle", 3))
+
+    last = 2**64 - 1 - 62_135_596_800
+    for tag, operation in [("LastModificationTime", ("rename", 0, "Home")), ("RecycleBinChanged", ("recycle", 3))]:
+        refused(f"last second of {tag}", fixture(tag, last), "unwritable", operation)
+    for tag, operation in [("LastModificationTime", ("set", 0, [("Title", "new", False)])), ("LocationChanged", ("move", 0, 0))]:
+        def entry_at(old):
+            entry = f"<Entry><Times>{dated(tag, old).decode()}</Times></Entry>"
+            return content(document(f"<Group><UUID>{identity(10)}</UUID>{entry}</Group>"), [])
+        edited(f"future {tag}", entry_at(NOW + 50), operation, by_keepassxc=False)
+        edited(f"before 1970 {tag}", entry_at(-1), operation, by_keepassxc=False)
+        refused(f"last second of {tag}", entry_at(last), "unwritable", operation)
 
 
 def every_refusal():
@@ -361,6 +388,7 @@ def random_edits():
 if not shutil.which("keepassxc-cli"):
     skip("KeePassXC reads what is edited", "keepassxc-cli is not here")
 every_edit()
+clocks()
 every_refusal()
 encodings()
 namespaces()

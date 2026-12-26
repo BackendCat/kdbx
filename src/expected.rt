@@ -85,7 +85,7 @@ pub fn with_added<'a>(before: Vault<'a>, at: usize, group: usize, fields: Vec<En
 
 /// The view with an entry in another group, where `at` of the other entries are before it.
 pub fn with_filed<'a>(before: Vault<'a>, index: usize, group: usize, at: usize) -> Option<Vault<'a>>
-    ensures { (after : _) → result ≡ Some after → IsFiled index group before after }
+    ensures { (after : _) → result ≡ Some after → IsFiled index group at before after }
 {
     let Vault { groups, entries, binaries } = before;
     let (mut others, it, versions, rest) = parted(entries, index)?;

@@ -17,9 +17,10 @@ from Rattle.kdbx.crate.needs use
     edits-impl-Document-a-add_entry-with_added-edited-requires-goal,
     edits-impl-Document-a-bin-returns-clause-some-goal,
     edits-impl-Document-a-bin-returns-then-same-clause-none-goal,
-    edits-impl-Document-a-move_entry-with_moved-moved-requires-goal,
+    edits-impl-Document-a-move_at-with_moved-moved-requires-goal,
+    edits-impl-Document-a-move_at-returns-goal,
     edits-impl-Document-a-move_to_bin-returns-goal,
-    edits-impl-Document-a-recycle-returns-goal,
+    edits-impl-Document-a-recycle_at-returns-goal,
     edits-impl-Document-a-with_container-returns-else-find-goal,
     edits-impl-Document-a-with_dropped_versions-loop-document-init-goal,
     edits-impl-Document-a-with_dropped_versions-loop-document-preserved-goal,
@@ -265,8 +266,8 @@ edits-impl-Document-a-with_new_group-returns known it found =
     (subst (Performs (Action.added (Within.Group known.args.parent) new) known.args.self.now) (sym is_it) performed,
       (before, after, known.view-before.ensures.value before known.in_ok-before.is, subst (λ it. IsViewOf it after) (sym is_it) is_view, grown))
 
-pub edits-impl-Document-a-move_entry-with_moved-moved-requires {𝓁} : edits-impl-Document-a-move_entry-with_moved-moved-requires-goal {𝓁}
-edits-impl-Document-a-move_entry-with_moved-moved-requires known =
+pub edits-impl-Document-a-move_at-with_moved-moved-requires {𝓁} : edits-impl-Document-a-move_at-with_moved-moved-requires-goal {𝓁}
+edits-impl-Document-a-move_at-with_moved-moved-requires known =
     let is_read : known.deref-7.result.now ≡ known.in_ok-pieces.field-0 = grind with_elements in
     subst (IsDocument known.in_ok-timed.field-0.text) (sym is_read)
       (known.pieces-pieces.ensures.value known.in_ok-pieces.field-0 known.in_ok-pieces.is)
@@ -361,10 +362,10 @@ edits-impl-Document-a-move_to_bin-returns known moved found =
       ∙ known.if-ok_or.is in
     ((pieces, take start pieces, drop (suc start) pieces, (first, known.pieces-pieces.ensures.value pieces known.in_ok-pieces.is,
         around_one pieces start first there, is_place, outside_bin)),
-      known.move_entry.ensures.value moved found)
+      known.move_at.ensures.value moved found)
 
-pub edits-impl-Document-a-recycle-returns {𝓁} : edits-impl-Document-a-recycle-returns-goal {𝓁}
-edits-impl-Document-a-recycle-returns known it found =
+pub edits-impl-Document-a-recycle_at-returns {𝓁} : edits-impl-Document-a-recycle_at-returns-goal {𝓁}
+edits-impl-Document-a-recycle_at-returns known it found =
     let before = known.args.self.now in
     let id = known.args.bin_id.now in
     elim known.match-bin.branch [
@@ -383,19 +384,20 @@ edits-impl-Document-a-recycle-returns known it found =
               (grind only (way.in_ok-bin-2.is, way.ok_or-bin.ensures.value, way.in_ok-bin-3.is)) in
           let (is_outside, is_moved) = way.move_to_bin-in-None.ensures.value it (sym way.value-is ∙ found) in
           let is_id : way.deref.result.now ≡ to_base64 id = grind (with_elements, way.to_base64.ensures.value) in
-          let is_time : way.deref-in-None.result.now ≡ time_text known.args.now =
+          let is_time : way.deref-in-None.result.now ≡ time_text way.in_ok-stamp.field-0 =
             grind (with_elements, way.time.ensures.value way.in_ok-time.field-0 way.in_ok-time.is) in
           (ready, (bin,
-            inr (grown, named, known.bin.ensures.none (known.in_ok-bin.is ∙ ap Ok way.in-None.is),
+            inr (way.in_ok-stamp.field-0, way.later-stamp.ensures.value _ way.in_ok-stamp.is,
+              (grown, named, known.bin.ensures.none (known.in_ok-bin.is ∙ ap Ok way.in-None.is),
               way.with_new_group-grown.ensures.value grown way.in_ok-grown.is,
               subst (λ text. IsLeafSet Within.Meta BIN text grown named) is_id
                 (way.with_leaf-named.ensures.value named way.in_ok-named.is),
               subst (λ text. IsLeafSet Within.Meta BIN_CHANGED text named ready) is_time
                 (way.with_leaf-ready.ensures.value ready way.in_ok-ready.is),
-              (view, view, way.view.ensures.value view way.in_ok-view.is, is_view, refl)),
+              (view, view, way.view.ensures.value view way.in_ok-view.is, is_view, refl))),
             subst (IsBin bin) is_ready is_bin,
             subst (IsOutside known.args.entry bin) is_ready is_outside,
-            subst (λ start. IsMoved known.args.entry bin known.args.minor known.args.now start it) is_ready is_moved))
+            subst (λ start. IsMoved known.args.entry bin known.args.minor known.args.next start it) is_ready is_moved))
     ]
 
 pub expected-newest-returns {𝓁} : expected-newest-returns-goal {𝓁}
@@ -421,3 +423,19 @@ expected-newest-returns known left found =
         | inr (inr way) ↦ inr (count, grind (with_elements, known.eq-is_most.ensures.value, way.if-not-is_most.is), is_long)
       ] in
     (((front, whole), no_more, no_less), is_long)
+
+pub edits-impl-Document-a-move_at-returns {𝓁} : edits-impl-Document-a-move_at-returns-goal {𝓁}
+edits-impl-Document-a-move_at-returns known it found =
+    let before = known.in_ok-before.field-0 in
+    let after = known.in_ok-expected.field-0 in
+    let (same, view) = known.checked.ensures.value it found in
+    let filed = known.with_filed.ensures.value after (grind only (known.ok_or-expected.ensures.value, known.in_ok-expected.is)) in
+    subst (IsMoved known.args.entry known.args.group known.args.minor known.args.now known.args.self.now) (sym same)
+      ((known.in_ok-said.field-0, known.in_ok-timed.field-0,
+          known.with_origin-said.ensures.value _ known.in_ok-said.is,
+          known.with_times-timed.ensures.value _ known.in_ok-timed.is,
+          known.with_moved-moved.ensures.value _ known.in_ok-moved.is),
+        (known.entries_before-at.result,
+          (before, after, known.view-before.ensures.value before known.in_ok-before.is, view, filed),
+          known.check_time.ensures.value known.in_ok-check_time.is,
+          known.check_time-2.ensures.value known.in_ok-check_time-2.is))

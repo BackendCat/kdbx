@@ -2,11 +2,13 @@
 
 ghost { from Rattle.core.specs.Numbers.Bits use little_endian };
 ghost { from Rattle.encoding.specs use to_base64 };
-ghost { from Rattle.kdbx.specs.Edits use IsNext, ReadsTime, TimeAt };
+ghost { from Rattle.kdbx.specs.Edits use IsNext, Later, MoveTime, ReadsTime, TimeAt };
 ghost { from Rattle.kdbx.specs.Steps use texts_in };
+ghost { from Rattle.kdbx.types use standing-Within as Within };
 ghost { from Rattle.xml.specs use Means };
 
 use super::document::Document;
+use super::places::{MODIFIED, MOVED};
 use super::standing::{Within, text_in_place};
 use super::writing::YEAR_1970;
 use container::{Error, Feature, Place};
@@ -14,6 +16,27 @@ use encoding::from_base64;
 use xml::{Piece, meaning};
 
 impl<'a> Document<'a> {
+    pub(crate) fn move_time(&self, entry: usize, now: u64) -> Result<u64, Error>
+        ensures { (next : _) → result ≡ Ok next → MoveTime entry self.now now next }
+    {
+        let times = Within::Times(entry);
+        let modified = self.later(times, &MODIFIED, now)?;
+        self.later(times, &MOVED, modified)
+    }
+
+    pub(crate) fn later(&self, place: Within, name: &[u8], now: u64) -> Result<u64, Error>
+        ensures { (next : _) → result ≡ Ok next → Later place name.now self.now now next }
+    {
+        next_time(self.time_at(place, name)?, now)
+    }
+
+    pub(crate) fn check_time(&self, entry: usize, name: &[u8], next: u64) -> Result<(), Error>
+        ensures { result ≡ Ok tt → TimeAt (Within.Times entry) name.now self.now (next + 62135596800) }
+    {
+        let written = self.time_at(Within::Times(entry), name)?;
+        if written == next.checked_add(YEAR_1970).ok_or(Error::Unwritable)? { Ok(()) } else { Err(Error::Unwritable) }
+    }
+
     pub(crate) fn time_at(&self, place: Within, name: &[u8]) -> Result<u64, Error>
         ensures { (old : _) → result ≡ Ok old → TimeAt place name.now self.now old }
     {
@@ -22,7 +45,7 @@ impl<'a> Document<'a> {
 }
 
 /// The input from the file counts from year 1. The clock and the answer count from 1970.
-pub fn next_time(old: u64, now: u64) -> Result<u64, Error>
+fn next_time(old: u64, now: u64) -> Result<u64, Error>
     ensures { (next : _) → result ≡ Ok next → IsNext old now next }
 {
     let clock = now.checked_add(YEAR_1970).ok_or(Error::Unwritable)?;

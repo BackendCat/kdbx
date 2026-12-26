@@ -1,0 +1,12 @@
+Refused: `times-next_time` has goals that its tactic doesn't prove
+--- a/src/times.rt
++++ b/src/times.rt
+@@ -49,7 +49,7 @@
+     ensures { (next : _) → result ≡ Ok next → IsNext old now next }
+ {
+     let clock = now.checked_add(YEAR_1970).ok_or(Error::Unwritable)?;
+-    if old < clock {
++    if old <= clock {
+         return Ok(now);
+     }
+     let after = old.checked_add(1).ok_or(Error::Unwritable)?;

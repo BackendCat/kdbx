@@ -2,8 +2,8 @@ Refused: `edits-impl-Document-a-with_times` has goals that its tactic doesn't pr
 --- a/src/edits.rt
 +++ b/src/edits.rt
 @@ -255,7 +255,7 @@
-     {
-         self.refuse_text_times(entry)?;
+             self.time_at(Within::Times(entry), &MOVED)?;
+         }
          let text = writing::time(now)?;
 -        let times = Within::Times(entry);
 +        let times = Within::Times(0);

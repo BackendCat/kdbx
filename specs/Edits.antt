@@ -26,6 +26,21 @@ from std.Logic use ◌≢◌, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
+-- KDBX 4 counts from year 1. Missing and empty times impose no lower bound on a Unix clock.
+abbrev pub ReadsTime : List (Option (List ℕ)) → ℕ → Type 0
+ReadsTime texts seconds =
+    ((seconds ≡ 0) × ((texts ≡ []) ⊎ (texts ≡ [ some [] ])))
+    ⊎ ((text : List ℕ) × (texts ≡ [ some text ]) × Means text (to_base64 (little_endian 8 seconds)))
+
+abbrev pub TimeAt : Within → List ℕ → Document → ℕ → Type 0
+TimeAt place name document seconds =
+    (pieces : List Piece) × IsDocument document.text pieces × ReadsTime (texts_in place name pieces) seconds
+
+abbrev pub IsNext : (old now next : ℕ) → Type 0
+IsNext old now next =
+    (old < next + 62135596800) × (now ≤ next)
+    × ((next ≡ now) ⊎ (next + 62135596800 ≡ suc old))
+
 -- ---- Fields
 
 -- The first field with this name gets the new value. It is protected if it was, or if the new one is. If there is none, the
@@ -122,12 +137,13 @@ filed group index it = record it { group = group; version_of = of it.version_of 
     of (some _) = some index
 
 -- The entry and its versions are taken out, and put in between two other entries.
-abbrev pub IsFiled : (index group : ℕ) → (before after : Vault) → Type 0
-IsFiled index group before after =
+abbrev pub IsFiled : (index group at : ℕ) → (before after : Vault) → Type 0
+IsFiled index group at before after =
     AreOthersSame before after
     × ((front versions rest first last : List Entry) × ((it : Entry)
         × IsAt index before.entries front it versions rest
         × (front ++ all_moved (suc (length versions)) 0 rest ≡ first ++ last)
+        × (length first ≡ at)
         × StartsAnew last
         × (after.entries
           ≡ first ++ (map (filed group (length first)) (it ∷ versions) ++ all_moved 0 (suc (length versions)) last))))
@@ -195,6 +211,16 @@ IsOpen within name before after =
       × ((pieces : List Piece) × ((text : Option (List ℕ)) × IsDocument before.text pieces × (texts_in within name pieces ≡ [ text ]))))
     ⊎ (Performs (Action.opened within name) before after ⊎ Performs (Action.placed within name []) before after)
 
+-- A move updates both stamps, so the new second must beat both clocks.
+abbrev pub Later : (place : Within) → List ℕ → Document → (now next : ℕ) → Type 0
+Later place name before now next =
+    (old : ℕ) × TimeAt place name before old × IsNext old now next
+
+abbrev pub MoveTime : ℕ → Document → (now next : ℕ) → Type 0
+MoveTime entry before now next =
+    (modified : ℕ) × Later (Within.Times entry) MODIFIED before now modified
+      × Later (Within.Times entry) MOVED before modified next
+
 -- ---- Fields and earlier versions
 
 -- One earlier version after another goes, each time the oldest one.
@@ -237,10 +263,12 @@ IsTimed entry moves now before after =
 
 abbrev pub HasNewFields : (entry : ℕ) → List EntryField → HistoryLimits → (now : ℕ) → (before after : Document) → Type 0
 HasNewFields entry fields limits now before after =
-    ((kept written : Document)
+    (next : ℕ) × Later (Within.Times entry) MODIFIED before now next
+    × TimeAt (Within.Times entry) MODIFIED after (next + 62135596800)
+    × ((kept written : Document)
       × IsVersionKept entry before kept
       × AreWritten entry fields kept written
-      × IsTimed entry false now written after)
+      × IsTimed entry false next written after)
     × Views (AreFieldsSet entry fields limits) before after
 
 -- ---- New entries and groups
@@ -255,9 +283,15 @@ IsNewGroup parent name is_bin id now before after =
     Performs (Action.added (Within.Group parent) (group_pieces name is_bin id now)) before after
     × Views (IsGroupAdded parent name) before after
 
-abbrev pub HasNewName : (group : ℕ) (name : List ℕ) → (before after : Document) → Type 0
-HasNewName group name before after =
-    IsLeafSet (Within.Group group) NAME (escaped name) before after × Views (IsRenamed group name) before after
+abbrev pub HasNewName : (group : ℕ) (name : List ℕ) (now : ℕ) → (before after : Document) → Type 0
+HasNewName group name now before after =
+    (next : ℕ) × Later (Within.GroupTimes group) MODIFIED before now next
+    × ((named ready changed : Document)
+        × IsLeafSet (Within.Group group) NAME (escaped name) before named
+        × IsOpen (Within.Group group) TIMES named ready
+        × IsLeafSet (Within.GroupTimes group) MODIFIED (time_text next) ready changed
+        × IsLeafSet (Within.GroupTimes group) ACCESSED (time_text next) changed after)
+    × Views (IsRenamed group name) before after
 
 -- ---- Entries that move
 
@@ -278,7 +312,13 @@ IsMoved entry group minor now before after =
       × SaysOrigin entry minor before said
       × IsTimed entry true now said timed
       × Performs (Action.moved entry group) timed after)
-    × Views (IsFiled entry group) before after
+    × ((at : ℕ) × Views (IsFiled entry group at) before after
+        × TimeAt (Within.Times at) MODIFIED after (now + 62135596800)
+        × TimeAt (Within.Times at) MOVED after (now + 62135596800))
+
+abbrev pub MovesEntry : (entry group minor now : ℕ) → (before after : Document) → Type 0
+MovesEntry entry group minor now before after =
+    (next : ℕ) × MoveTime entry before now next × IsMoved entry group minor next before after
 
 -- ---- The recycle bin
 
@@ -345,31 +385,21 @@ abbrev pub IsSameView : (before after : Vault) → Type 0
 IsSameView before after = after ≡ before
 
 -- The entry moves into the recycle bin. If there was none, the document got one first, with this name and id.
-abbrev pub IsRecycled : (entry : ℕ) (name id : List ℕ) (minor now : ℕ) → (before after : Document) → Type 0
-IsRecycled entry name id minor now before after =
+abbrev pub RecycledAt : (entry : ℕ) (name id : List ℕ) (minor now next : ℕ) → (before after : Document) → Type 0
+RecycledAt entry name id minor now next before after =
     (ready : Document) × ((bin : ℕ)
       × ((ready ≡ before)
-        ⊎ ((grown named : Document)
+        ⊎ ((stamp : ℕ) × Later Within.Meta BIN_CHANGED before now stamp
+          × ((grown named : Document)
           × LacksBin before
           × IsNewGroup 0 name true id now before grown
           × IsLeafSet Within.Meta BIN (to_base64 id) grown named
-          × IsLeafSet Within.Meta BIN_CHANGED (time_text now) named ready
-          × Views IsSameView grown ready))
+          × IsLeafSet Within.Meta BIN_CHANGED (time_text stamp) named ready
+          × Views IsSameView grown ready)))
       × IsBin bin ready
       × IsOutside entry bin ready
-      × IsMoved entry bin minor now ready after)
+      × IsMoved entry bin minor next ready after)
 
--- KDBX 4 counts from year 1. Missing and empty times impose no lower bound on a Unix clock.
-abbrev pub ReadsTime : List (Option (List ℕ)) → ℕ → Type 0
-ReadsTime texts seconds =
-    ((seconds ≡ 0) × ((texts ≡ []) ⊎ (texts ≡ [ some [] ])))
-    ⊎ ((text : List ℕ) × (texts ≡ [ some text ]) × Means text (to_base64 (little_endian 8 seconds)))
-
-abbrev pub TimeAt : Within → List ℕ → Document → ℕ → Type 0
-TimeAt place name document seconds =
-    (pieces : List Piece) × IsDocument document.text pieces × ReadsTime (texts_in place name pieces) seconds
-
-abbrev pub IsNext : (old now next : ℕ) → Type 0
-IsNext old now next =
-    (old < next + 62135596800) × (now ≤ next)
-    × ((next ≡ now) ⊎ (next + 62135596800 ≡ suc old))
+abbrev pub IsRecycled : (entry : ℕ) (name id : List ℕ) (minor now : ℕ) → (before after : Document) → Type 0
+IsRecycled entry name id minor now before after =
+    (next : ℕ) × MoveTime entry before now next × RecycledAt entry name id minor now next before after

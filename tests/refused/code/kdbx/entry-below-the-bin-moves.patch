@@ -9,4 +9,4 @@ Refused: `Within.Group known.args.bin` (expected)
 +        if is_open(&pieces[..start], Within::Entry(entry)).ok_or(DAMAGED)? {
              return Err(Error::Unsupported(Feature::InBin));
          }
-         self.move_entry(entry, bin, minor, now)
+         self.move_at(entry, bin, minor, now)

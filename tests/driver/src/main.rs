@@ -93,7 +93,7 @@ fn edited<'a>(document: &Document<'a>, line: &str, minor: u16) -> Result<Documen
         "add" => document.add_entry(number(1), fields(&words[4..]), &id(2), time(3)),
         "move" => document.move_entry(number(1), number(2), minor, time(3)),
         "recycle" => document.recycle(number(1), b"Recycle Bin", &id(2), minor, time(3)),
-        "rename" => document.rename_group(number(1), &text(2)),
+        "rename" => document.rename_group(number(1), &text(2), time(3)),
         "group" => document.add_group(number(1), &text(2), &id(3), time(4)),
         _ => panic!("no such edit"),
     }

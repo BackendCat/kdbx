@@ -6,7 +6,7 @@
 ghost { from Rattle.encoding.specs use to_base64 };
 ghost { from Rattle.kdbx.specs.Document use IsDocument, IsViewOf };
 ghost { from Rattle.kdbx.specs.Edits use AreDropped, AreWritten, HasNewFields, HasNewName, HasNoOther, IsBin, IsId };
-ghost { from Rattle.kdbx.specs.Edits use IsBinWanted, IsLeafSet, IsMoved, IsNewEntry, IsNewGroup, IsOpen, IsOtherId };
+ghost { from Rattle.kdbx.specs.Edits use IsBinWanted, IsLeafSet, IsMoved, MovesEntry, RecycledAt, IsNewEntry, IsNewGroup, IsOpen, IsOtherId };
 ghost { from Rattle.kdbx.specs.Edits use IsOutside, IsRecycled, IsSameView, IsTimed, IsVersionKept, IsWritten, LacksBin };
 ghost { from Rattle.kdbx.specs.Edits use SaysOrigin, Views, spaceless };
 ghost { from Rattle.kdbx.specs.Steps use Action, Performs, now_of, texts_in };
@@ -52,7 +52,9 @@ impl<'a> Document<'a> {
         let left = self.versions_left(&before, entry, limits)?;
         let kept = self.with_history(entry, left)?;
         let written = kept.with_fields(entry, &fields)?;
-        let timed = written.with_times(entry, false, now)?;
+        let next = self.later(Within::Times(entry), &MODIFIED, now)?;
+        let timed = written.with_times(entry, false, next)?;
+        timed.check_time(entry, &MODIFIED, next)?;
         let expected = with_set(before, entry, fields, limits, left).ok_or(Error::NotThere)?;
         checked(timed, &expected)
     }
@@ -77,6 +79,12 @@ impl<'a> Document<'a> {
     /// Moves an entry with its earlier versions behind the other entries of a group. `minor` is that of the file's version:
     /// from 4.1 on, an entry says in which group it was before.
     pub fn move_entry(&self, entry: usize, group: usize, minor: u16, now: u64) -> Result<Document<'a>, Error>
+        ensures { (moved : _) → result ≡ Ok moved → MovesEntry entry group minor now self.now moved }
+    {
+        self.move_at(entry, group, minor, self.move_time(entry, now)?)
+    }
+
+    fn move_at(&self, entry: usize, group: usize, minor: u16, now: u64) -> Result<Document<'a>, Error>
         ensures { (moved : _) → result ≡ Ok moved → IsMoved entry group minor now self.now moved }
     {
         let before = self.view()?;
@@ -95,6 +103,8 @@ impl<'a> Document<'a> {
         let at = entries_before(&elements, place, Some(own));
         let moved = timed.with_moved(&pieces, own.start, own.end.saturating_add(1), place, entry, group)?;
         let expected = with_filed(before, entry, group, at).ok_or(Error::NotThere)?;
+        moved.check_time(at, &MODIFIED, now)?;
+        moved.check_time(at, &MOVED, now)?;
         checked(moved, &expected)
     }
 
@@ -112,26 +122,43 @@ impl<'a> Document<'a> {
             (recycled : _) → result ≡ Ok recycled → IsRecycled entry name.now bin_id.now minor now self.now recycled
         }
     {
+        let next = self.move_time(entry, now)?;
+        self.recycle_at(entry, name, bin_id, minor, now, next)
+    }
+
+    fn recycle_at(&self, entry: usize, name: &[u8], bin_id: &[u8; 16], minor: u16, now: u64, next: u64) -> Result<Document<'a>, Error>
+        ensures {
+            (it : _) → result ≡ Ok it → RecycledAt entry name.now bin_id.now minor now next self.now it
+        }
+    {
         self.refuse_unknown_at(Within::Meta)?;
         match self.bin()? {
-            Some(bin) => self.move_to_bin(entry, bin, minor, now),
+            Some(bin) => self.move_to_bin(entry, bin, minor, next),
             None => {
+                let stamp = self.later(Within::Meta, &BIN_CHANGED, now)?;
                 let grown = self.with_new_group(0, name, true, bin_id, now)?;
                 let named = grown.with_leaf(Within::Meta, &BIN, &to_base64(bin_id))?;
-                let ready = named.with_leaf(Within::Meta, &BIN_CHANGED, &writing::time(now)?)?;
+                let ready = named.with_leaf(Within::Meta, &BIN_CHANGED, &writing::time(stamp)?)?;
                 let ready = checked(ready, &grown.view()?)?;
                 let bin = ready.bin()?.ok_or(Error::Unwritable)?;
-                ready.move_to_bin(entry, bin, minor, now)
+                ready.move_to_bin(entry, bin, minor, next)
             }
         }
     }
 
-    pub fn rename_group(&self, group: usize, name: &[u8]) -> Result<Document<'a>, Error>
-        ensures { (edited : _) → result ≡ Ok edited → HasNewName group name.now self.now edited }
+    pub fn rename_group(&self, group: usize, name: &[u8], now: u64) -> Result<Document<'a>, Error>
+        ensures { (edited : _) → result ≡ Ok edited → HasNewName group name.now now self.now edited }
     {
         let before = self.view()?;
         self.refuse_unknown_at(Within::Group(group))?;
-        let edited = self.with_leaf(Within::Group(group), &NAME, &writing::escaped(name)?)?;
+        let times = Within::GroupTimes(group);
+        let next = self.later(times, &MODIFIED, now)?;
+        self.time_at(times, &ACCESSED)?;
+        let text = writing::time(next)?;
+        let named = self.with_leaf(Within::Group(group), &NAME, &writing::escaped(name)?)?;
+        let ready = named.with_container(Within::Group(group), &TIMES, times)?;
+        let changed = ready.with_leaf(times, &MODIFIED, &text)?;
+        let edited = changed.with_leaf(times, &ACCESSED, &text)?;
         let expected = with_renamed(before, group, name.to_vec()).ok_or(Error::NotThere)?;
         checked(edited, &expected)
     }
@@ -258,7 +285,10 @@ impl<'a> Document<'a> {
     fn with_times(&self, entry: usize, moves: bool, now: u64) -> Result<Document<'a>, Error>
         ensures { (it : _) → result ≡ Ok it → IsTimed entry moves now self.now it }
     {
-        self.refuse_text_times(entry)?;
+        self.time_at(Within::Times(entry), &ACCESSED)?;
+        if !moves {
+            self.time_at(Within::Times(entry), &MOVED)?;
+        }
         let text = writing::time(now)?;
         let times = Within::Times(entry);
         let ready = self.with_container(Within::Entry(entry), &TIMES, times)?;
@@ -316,7 +346,7 @@ impl<'a> Document<'a> {
         if is_open(&pieces[..start], Within::Group(bin)).ok_or(DAMAGED)? {
             return Err(Error::Unsupported(Feature::InBin));
         }
-        self.move_entry(entry, bin, minor, now)
+        self.move_at(entry, bin, minor, now)
     }
 
     /// An element for others is there and has two tags.
@@ -378,19 +408,6 @@ impl<'a> Document<'a> {
         let own = found(&elements, Within::Entry(entry))?;
         self.refuse_unknown(&pieces, &elements, &own)?;
         refuse_inside(&pieces, &own)
-    }
-
-    fn refuse_text_times(&self, entry: usize) -> Result<(), Error> {
-        let pieces = self.pieces()?;
-        let elements = outline(&pieces)?;
-        for name in [&MODIFIED as &[u8], &ACCESSED, &MOVED] {
-            let Some(element) = find_leaf(&elements, Within::Times(entry), name)? else { continue };
-            let text = text_in(&pieces, &element)?;
-            if !text.is_empty() && from_base64(&text).is_none_or(|bytes| bytes.len() != 8) {
-                return Err(Error::Unsupported(Feature::TextTime));
-            }
-        }
-        Ok(())
     }
 
     fn version_count(&self, entry: usize) -> Result<usize, Error> {

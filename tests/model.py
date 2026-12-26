@@ -14,6 +14,11 @@ def time(now):
     return base64.b64encode((now + 62_135_596_800).to_bytes(8, "little")).decode()
 
 
+def later(now, *texts):
+    old = [int.from_bytes(base64.b64decode(text), "little") - 62_135_596_800 for text in texts if text]
+    return max([now] + [second + 1 for second in old])
+
+
 def add(parent, name, text=None, **attributes):
     child = etree.SubElement(parent, name, attributes)
     child.text = text
@@ -130,8 +135,10 @@ class Model:
         times = entry.find("Times")
         if times is None:
             times = self.put_leaf(entry, "Times", None)
+        clocks = [times.findtext(name) for name in names if name != "LastAccessTime"]
+        stamp = time(later(self.now, *clocks))
         for name in names:
-            self.put_leaf(times, name, time(self.now))
+            self.put_leaf(times, name, stamp)
 
     def put(self, entry, group):
         others, inner = group.findall("Entry"), group.findall("Group")
@@ -174,7 +181,8 @@ class Model:
 
     def rename(self, index, name):
         group = self.group(index)
-        (add(group, "Name") if group.find("Name") is None else group.find("Name")).text = name
+        self.put_leaf(group, "Name", name)
+        self.touch(group, "LastModificationTime", "LastAccessTime")
 
     def recycle(self, index):
         entry = self.entry(index)
@@ -182,7 +190,7 @@ class Model:
         found = [number for number, group in enumerate(self.tree.find("Root").iter("Group")) if wanted and plain(group.findtext("UUID")) == wanted]
         if not found:
             self.add_group(0, "Recycle Bin", "43")
-            for name, text in [("RecycleBinUUID", self.new_id), ("RecycleBinChanged", time(self.now))]:
+            for name, text in [("RecycleBinUUID", self.new_id), ("RecycleBinChanged", time(later(self.now, self.meta.findtext("RecycleBinChanged"))))]:
                 old = self.meta.find(name)
                 (add(self.meta, name) if old is None else old).text = text
             found = [number for number, group in enumerate(self.tree.find("Root").iter("Group"))
