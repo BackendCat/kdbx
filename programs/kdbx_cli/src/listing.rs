@@ -9,6 +9,25 @@ use kdbx::{Entry, EntryField, Vault};
 const HIDDEN: &[u8] = b"(protected)";
 const MANY: &[u8] = b"(more than one title)";
 
+/// Bytes of the paths of all groups and entries together. Each repeats the names of the groups around it, so a small file
+/// could print gigabytes.
+const MOST_PATHS: usize = 64 * 1024 * 1024;
+
+pub fn has_short_paths(vault: &Vault) -> bool {
+    let mut lengths: Vec<usize> = Vec::with_capacity(vault.groups.len());
+    let mut all = 0;
+    for group in &vault.groups {
+        // A group comes behind the one that it is in. The outermost one is in no path.
+        let length = group.parent.map_or(0, |parent| lengths[parent] + group.name.as_ref().map_or(0, Vec::len) + 1);
+        lengths.push(length);
+        all += length;
+    }
+    for entry in vault.entries.iter().filter(|entry| entry.version_of.is_none()) {
+        all += lengths[entry.group];
+    }
+    all <= MOST_PATHS
+}
+
 /// An entry as the list has it, without its earlier versions.
 #[derive(Clone, Copy)]
 pub struct Row {

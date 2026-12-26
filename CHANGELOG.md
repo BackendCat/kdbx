@@ -6,6 +6,9 @@
   the proved build. Listing a file with 5.9 million rounds took 0.53 seconds,
   down from 1.70 on the [same machine](docs/guarantees.md#time-for-an-aes-key).
   The file format and round count stay the same.
+- Changing an entry with many fields, versions, tags or custom data takes time in proportion to its size.
+  With 16,000 fields it took 18 seconds and takes 0.2.
+- `kdbx_cli` refuses a file whose paths take more than 64 MiB together. A file of 94 KB could print 13 GB.
 
 ## 0.6.0
 

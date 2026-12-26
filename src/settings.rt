@@ -45,7 +45,7 @@ impl<'a> Document<'a> {
                 if found.is_some() {
                     return Err(Error::Unsupported(Feature::Setting(setting)));
                 }
-                let text = text_in(&pieces, element).map_err(|_| Error::Unsupported(Feature::Setting(setting)))?;
+                let text = text_in(element).map_err(|_| Error::Unsupported(Feature::Setting(setting)))?;
                 found = Some(truth(&text, setting)?);
             }
         }
@@ -72,7 +72,7 @@ impl<'a> Document<'a> {
         find(&elements, Within::Meta)?;
         let unclear = Error::Unsupported(Feature::Setting(name));
         match find_leaf(&elements, Within::Meta, name.as_bytes()).map_err(|_| unclear)? {
-            Some(element) => Ok(Some(text_in(&pieces, &element).map_err(|_| unclear)?)),
+            Some(element) => Ok(Some(text_in(&element).map_err(|_| unclear)?)),
             None => Ok(None),
         }
     }

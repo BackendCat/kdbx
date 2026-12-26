@@ -190,7 +190,7 @@ impl<'a> Document<'a> {
         let elements = outline(&pieces, Within::Entry(entry))?;
         let own = found(&elements, Within::Entry(entry))?;
         for field in fields {
-            field_named(&pieces, &elements, &own, &field.name)?;
+            field_named(&elements, &own, &field.name)?;
         }
         for name in [&MODIFIED as &[u8], &ACCESSED, &MOVED] {
             times::read(&pieces, Within::Times(entry), name)?;
@@ -214,7 +214,7 @@ impl<'a> Document<'a> {
         let pieces = self.pieces()?;
         let elements = outline(&pieces, Within::Entry(entry))?;
         let own = found(&elements, Within::Entry(entry))?;
-        let Some((whole, value)) = field_named(&pieces, &elements, &own, &field.name)? else {
+        let Some((whole, value)) = field_named(&elements, &own, &field.name)? else {
             if field.value.is_empty() {
                 return Ok(self);
             }
@@ -361,13 +361,18 @@ impl<'a> Document<'a> {
     fn versions_left(&self, view: &Vault<'_>, entry: usize, limits: &HistoryLimits) -> Result<usize, Error> {
         let pieces = self.pieces()?;
         let elements = outline(&pieces, Within::Entry(entry))?;
+        // An entry with thousands of versions would be slow if each were looked for among all elements.
+        let mut own = None;
         let mut sizes = Vec::new();
-        for (index, it) in view.entries.iter().enumerate() {
-            if it.version_of == Some(entry) {
-                sizes.push(size_of(&pieces, &elements, view, index)?);
+        for (at, element) in elements.iter().enumerate() {
+            let Within::Entry(index) = element.place else { continue };
+            if index == entry {
+                own = Some(at);
+            } else if view.entries.get(index).is_some_and(|it| it.version_of == Some(entry)) {
+                sizes.push(size_of(&elements, view, index, at)?);
             }
         }
-        sizes.push(size_of(&pieces, &elements, view, entry)?);
+        sizes.push(size_of(&elements, view, entry, own.ok_or(Error::NotThere)?)?);
 
         let most = limits.items.unwrap_or(usize::MAX).min(sizes.len());
         let mut left = 0_usize;
@@ -711,7 +716,6 @@ fn group_id(it: &Placed<'_>, group: usize) -> Result<Vec<u8>, Error>
 
 /// A field with this name and its value. An error if two fields have this name.
 fn field_named<'a>(
-    pieces: &Tape<'_>,
     elements: &[Element<'a>],
     entry: &Element<'_>,
     name: &[u8],
@@ -720,7 +724,7 @@ fn field_named<'a>(
     for string in children(elements, index_of(elements, entry).ok_or(DAMAGED)?, &FIELD) {
         let own = index_of(elements, &string).ok_or(DAMAGED)?;
         let [key] = children(elements, own, &KEY)[..] else { return Err(DAMAGED) };
-        if !same(&text_in(pieces, &key)?, name) {
+        if !same(&text_in(&key)?, name) {
             continue;
         }
         if found.is_some() {

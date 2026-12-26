@@ -277,7 +277,7 @@ Each successful change leaves the previous file as a full backup.
 - **Files that need a hardware key.**
 - **Any strength of key, or speed.** Over 1 GiB for Argon2 or 100 million rounds of AES is refused. Choose Argon2 in KeePassXC.
   [AES timings](#time-for-an-aes-key) vary with the round count and the machine.
-  An entry with thousands of versions or fields is slow to change.
+- **More than 64 MiB for the paths of all groups and entries together.** Each path repeats the names of its groups, so a file of 94 KB could print 13 GB. `kdbx_cli` refuses it.
 - **That your own program saves safely with the library.** It gives bytes. Write them to a new file, open that again with `is_same_as`, and only then rename.
 - **That other programs read a file by the same rules.** The proof of one reading is about the definition in `container/specs`. In the tests KeePassXC and pykeepass read it as we do.
 - **That the document is valid XML,** beyond what the readers in the tests take. `xml/specs/Lib.antt` says what it lets pass.

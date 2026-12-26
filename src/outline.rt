@@ -14,6 +14,8 @@ pub struct Element<'a> {
     pub start: usize,
     /// The index of its end tag, or of its start tag if that is all of it.
     pub end: usize,
+    /// The text behind its start tag. Looking for it later would count the pieces from the first one.
+    text: Option<&'a [u8]>,
     /// The index of the element that it stands in.
     pub parent: Option<usize>,
     /// Where a piece directly in it would stand.
@@ -24,8 +26,8 @@ pub struct Element<'a> {
 /// contents of the selected entry and its versions. Count every entry
 /// including versions, since the view numbers them in that order.
 pub fn outline<'a>(pieces: &Tape<'a>, focus: Within) -> Result<Vec<Element<'a>>, Error> {
-    let mut elements = Vec::new();
-    let mut open = Vec::new();
+    let mut elements: Vec<Element<'a>> = Vec::new();
+    let mut open: Vec<usize> = Vec::new();
     let mut standing = Standing::new();
     let mut rest = pieces.cursor();
     let mut selected = None;
@@ -46,6 +48,11 @@ pub fn outline<'a>(pieces: &Tape<'a>, focus: Within) -> Result<Vec<Element<'a>>,
             Piece::Open(tag) => (tag.name, false),
             Piece::Empty(tag) => (tag.name, true),
             piece => {
+                if let (Piece::Text(text), Some(around)) = (piece, open.last().and_then(|at| elements.get_mut(*at))) {
+                    if around.start.saturating_add(1) == index {
+                        around.text = Some(text);
+                    }
+                }
                 if let Piece::Close(_, _) = piece {
                     if selected == Some(open.len()) {
                         selected = None;
@@ -74,7 +81,7 @@ pub fn outline<'a>(pieces: &Tape<'a>, focus: Within) -> Result<Vec<Element<'a>>,
         if !is_empty {
             open.push(elements.len());
         }
-        elements.push(Element { name, start: index, end: index, parent, place });
+        elements.push(Element { name, start: index, end: index, text: None, parent, place });
         standing.pass(&piece).ok_or(DAMAGED)?;
     }
     Ok(elements)
@@ -148,7 +155,12 @@ pub fn find_leaf<'a>(elements: &[Element<'a>], within: Within, name: &[u8]) -> R
 /// The elements with this name that stand directly in the one at this index.
 pub fn children<'a>(elements: &[Element<'a>], parent: usize, name: &[u8]) -> Vec<Element<'a>> {
     let mut found = Vec::new();
-    for element in elements {
+    let Some(around) = elements.get(parent) else { return found };
+    // In document order, all that is in an element follows it at once.
+    for element in elements.get(parent.saturating_add(1)..).unwrap_or_default() {
+        if element.start > around.end {
+            break;
+        }
         if element.parent == Some(parent) && same(element.name, name) {
             found.push(*element);
         }
@@ -158,17 +170,17 @@ pub fn children<'a>(elements: &[Element<'a>], parent: usize, name: &[u8]) -> Vec
 
 /// The index of an element among all.
 pub fn index_of(elements: &[Element<'_>], wanted: &Element<'_>) -> Option<usize> {
-    elements.iter().position(|element| element.start == wanted.start)
+    elements.binary_search_by_key(&wanted.start, |element| element.start).ok()
 }
 
 /// What the text of an element means. An error if it holds anything else.
-pub fn text_in(pieces: &Tape<'_>, element: &Element<'_>) -> Result<Vec<u8>, Error> {
+pub fn text_in(element: &Element<'_>) -> Result<Vec<u8>, Error> {
     let from = element.start.saturating_add(1);
     if from >= element.end {
         return Ok(Vec::new());
     }
-    match pieces.get(from) {
-        Some(Piece::Text(text)) if from + 1 == element.end => meaning(text).ok_or(DAMAGED),
+    match element.text {
+        Some(text) if from + 1 == element.end => meaning(text).ok_or(DAMAGED),
         _ => Err(DAMAGED),
     }
 }

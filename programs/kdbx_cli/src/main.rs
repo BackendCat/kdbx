@@ -16,7 +16,7 @@ use arguments::{Call, NewPassword, Request, Selector, Task, USAGE, Values, reque
 use kdbx::{
     Document, EntryField, Error, Fresh, Limits, Secret, Vault, new_id, open, read_content, read_vault,
 };
-use listing::{Row, details, groups_at, has_text, is_label, is_printed_as, each_line, named, path, printed_path, references, rows};
+use listing::{Row, details, groups_at, has_short_paths, has_text, is_label, is_printed_as, each_line, named, path, printed_path, references, rows};
 use password::{end_of_input, generated, new_password, password};
 use report::{note, print};
 use saving::{Target, Trouble, shown_path, stamp};
@@ -127,6 +127,7 @@ fn look(task: &Task, file: Vec<u8>, secret: &Secret) -> Result<(), Failure> {
     std::alloc::release_kept();
     let vault = read_vault(&content)?;
     drop(content);
+    needs_short_paths(&vault)?;
     let mut rows = rows(&vault);
     match task {
         Task::Find(text) => {
@@ -148,6 +149,13 @@ fn look(task: &Task, file: Vec<u8>, secret: &Secret) -> Result<(), Failure> {
     }
 }
 
+fn needs_short_paths(vault: &Vault) -> Result<(), Failure> {
+    if has_short_paths(vault) {
+        return Ok(());
+    }
+    Err(Failure::from("the paths of its groups and entries take more than 64 MiB together, which is refused".to_string()))
+}
+
 /// Makes the change in memory, and then a new file with it.
 fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> {
     let opened = open(&target.old, secret, &Limits::USUAL)?;
@@ -162,6 +170,7 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
     let viewed = document.viewed()?;
     let document = viewed.document();
     let vault = viewed.vault();
+    needs_short_paths(vault)?;
     let rows = rows(vault);
 
     let (changed, message, time, history) = match task {

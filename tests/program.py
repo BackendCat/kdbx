@@ -123,6 +123,50 @@ def looking():
     folder.chmod(0o700)
 
 
+def long_paths():
+    """Each path repeats the names of its groups. A file of 94 KB could print 13 GB."""
+    refused = "the paths of its groups and entries take more than 64 MiB together, which is refused"
+    group = "<Group><Name>" + "n" * 99 + "</Name>"
+    behind = lambda more: one(title("t")).replace("</Entry></Group>", "</Entry>" + more + "</Group>")
+    nested = lambda count: behind((group + "<Entry>" + title("t") + "</Entry>") * count + "</Group>" * count)
+    # An entry and its group in each level: 2 * 100 * (1 + 2 + ... + levels) bytes.
+    save(nested(800))
+    status, printed, _ = program("list", FILE)
+    check("paths of 64 MB", (status, printed.count("\n"), len(printed) > 32_000_000), (DONE, 801, True))
+    save(nested(830))
+    before = FILE.read_bytes()
+    for arguments in (["list", FILE], ["find", FILE, "zz"], ["show", FILE, "--number", "1"], ["edit", "--generate", FILE, "--number", "1"]):
+        fails(f"{arguments[0]}: paths above 64 MiB", arguments, NOT_DONE, refused)
+    check("nothing was written", FILE.read_bytes() == before, True)
+    # The name of one group above many entries.
+    save(behind("<Group><Name>" + "n" * 70_000 + "</Name>" + ("<Entry>" + title("t") + "</Entry>") * 1000 + "</Group>"))
+    fails("a long name above many entries", ["list", FILE], NOT_DONE, refused)
+
+
+def long_entries():
+    """A change of an entry takes time in proportion to what is in it. Each of these took 9 to 25 seconds."""
+    many = 20_000
+    meta = "<Meta><HistoryMaxItems>{}</HistoryMaxItems><HistoryMaxSize>{}</HistoryMaxSize></Meta>"
+    version = "<Entry>" + title("alpha") + string("Password", "old") + "</Entry>"
+    items = "".join(f"<Item><Key>{number}</Key><Value>v</Value></Item>" for number in range(many))
+    for name, inside, limits in [
+        ("fields", "".join(string(f"field {number}", "v") for number in range(many)), (10, 6 << 20)),
+        ("versions", "<History>" + version * many + "</History>", (-1, 1 << 30)),
+        ("custom data", "<CustomData>" + items + "</CustomData>", (10, 6 << 20)),
+        ("tags", "<Tags>" + ";".join(map(str, range(6 * many))) + "</Tags>", (10, 6 << 20)),
+    ]:
+        save(one(title("alpha") + string("Password", "old") + inside).replace("<Meta/>", meta.format(*limits)))
+        before = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime
+        status, printed, _ = program("edit", "--password", FILE, "alpha", typed=b"pass\nnew\n")
+        took = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime - before
+        check(f"an edit with {many} {name}", (status, "removed: 0. The version just replaced was kept." in printed), (DONE, True))
+        check(f"an edit with {many} {name} in 3 s", took < 3 or took, True)
+        shown = program("show", "--reveal", FILE, "alpha")[1]
+        check(f"what an edit with {many} {name} leaves", (shown.count("Password: new"), shown.count("field ")),
+              (1, many if name == "fields" else 0))
+        check(f"versions after an edit with {many} {name}", f"earlier versions: {many + 1 if name == 'versions' else 1}," in shown, True)
+
+
 def finding():
     stream = Stream(b"i" * 64)
     save(entries(title("Почта") + string("Password", stream.protect(b"needle"), PROTECTED) + string("Own needle", "x"),
@@ -452,6 +496,8 @@ def new_password_in_a_terminal():
 names()
 printed_paths()
 looking()
+long_paths()
+long_entries()
 finding()
 values()
 what_is_hidden()
