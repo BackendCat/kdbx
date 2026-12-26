@@ -1,0 +1,49 @@
+-- Replaying part of a validated source reads exactly the same pieces.
+from RattleGenerated.Prelude use ThisTarget
+mod Replay ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌-◌
+from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
+from Rattle.xml.crate.needs use
+    pieces-impl-Tape-a-cursor-invariant_of-result-goal,
+    pieces-impl-Cursor-t-a-split_first-invariant_of-result-goal,
+    pieces-impl-Cursor-t-a-split_first-returns-clause-some-goal
+from Rattle.xml.specs use Follows, Parses, PieceAt, has_started, open_after, weight
+from Rattle.xml.specs.Lemmas.Steps use one-piece
+from Rattle.xml.types use pieces-Piece as Piece
+from std.Bool use Bool, false
+from std.List use List, [], ◌∷◌
+from std.Path use ap, subst, sym, ◌≡◌
+
+follows : (text : List ℕ) (started : Bool) (around : List (List ℕ)) (left : ℕ) (pieces : List Piece)
+    → Parses text started around left pieces → Follows text pieces
+follows text started around left [] run = grind
+follows text started around left (p ∷ ps) (rest, nonempty, part, _, _, more) =
+    (rest, nonempty, part, follows rest (has_started started p) (open_after around p) (left - weight p) ps more)
+
+pub pieces-impl-Tape-a-cursor-invariant_of-result {𝓁} : pieces-impl-Tape-a-cursor-invariant_of-result-goal {𝓁}
+pieces-impl-Tape-a-cursor-invariant_of-result known = record {
+    valid = let (limit, run) = known.invariant_of-self.checked in
+        follows known.fields_of-self.text.now false [] limit known.deref.result.now (grind (with_elements, run));
+}
+
+replay : (text : List ℕ) (p : Piece) (ps : List Piece) (q : Piece) (rest : List ℕ)
+    → Follows text (p ∷ ps) → PieceAt text q rest → (p ≡ q) × Follows rest ps
+replay text p ps q rest (xs, _, first, more) second =
+    let (same, next) = one-piece text p q xs rest first second in
+    (same, subst (λ xs. Follows xs ps) next more)
+
+pub pieces-impl-Cursor-t-a-split_first-invariant_of-result {𝓁} : pieces-impl-Cursor-t-a-split_first-invariant_of-result-goal {𝓁}
+pieces-impl-Cursor-t-a-split_first-invariant_of-result known = record {
+    valid = let (p, ps) = known.in_ok-marks.field-0 in
+        let (q, rest) = known.in_ok-first.field-0 in
+        (replay known.fields_of-self.text.now p.now ps.now q rest.now (grind with_lists)
+          (known.piece-first.ensures.exact known.in_ok-first.field-0 known.in_ok-first.is)).1;
+}
+
+pub pieces-impl-Cursor-t-a-split_first-returns-clause-some {𝓁} : pieces-impl-Cursor-t-a-split_first-returns-clause-some-goal {𝓁}
+pieces-impl-Cursor-t-a-split_first-returns-clause-some known it found =
+    let (p, ps) = known.in_ok-marks.field-0 in
+    let (q, rest) = known.in_ok-first.field-0 in
+    let same = (replay known.fields_of-self.text.now p.now ps.now q rest.now (grind with_lists)
+          (known.piece-first.ensures.exact known.in_ok-first.field-0 known.in_ok-first.is)).0 in
+    grind (with_lists, same)

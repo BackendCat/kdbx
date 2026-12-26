@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.xml.crate.given use
-    cuts-split_at-given, cuts-split_while-given, pieces-read_within-given, pieces-tag-given, text-meaning-given,
+    cuts-split_at-given, cuts-split_while-given, pieces-scan-given, pieces-impl-Tape-a-to_vec-given, pieces-tag-given, text-meaning-given,
     text-number-given, writing-write-given, writing-write_tag-given
 from Rattle.xml.specs use
     Parses, AttributesAt, AreAttributes, AreFormed, IsReadOn, Means, Nested, is_in, weight_of_all, written_all, written_attributes
@@ -40,8 +40,8 @@ pieces-tag = record {
   loop-rest-measure = λ now. length now.rest;
 }
 
-abbrev pub pieces-read_within {𝓁} : pieces-read_within-given {𝓁, _}
-pieces-read_within = record {
+abbrev pub pieces-scan {𝓁} : pieces-scan-given {𝓁, _}
+pieces-scan = record {
   loop-rest = λ now.
       (now.text.now ≡ written_all now.pieces ++ now.rest.now)
       × AreFormed now.pieces
@@ -81,4 +81,10 @@ writing-write_tag = record {
   loop-attribute = λ now.
       now.text.old ++ written_attributes now.attribute-iterator
       ≡ now.text-initial.old ++ written_attributes now.tag.now.attributes;
+}
+
+abbrev pub pieces-impl-Tape-a-to_vec {𝓁} : pieces-impl-Tape-a-to_vec-given {𝓁, _}
+pieces-impl-Tape-a-to_vec = record {
+  loop-rest = λ now. now.self.now ≡ now.pieces ++ now.rest;
+  loop-rest-measure = λ now. length now.rest;
 }

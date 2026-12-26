@@ -73,6 +73,42 @@ pub fn read_within(text: &[u8], most: usize) -> Result<Vec<Piece<'_>>, Unread>
     ensures nested { (pieces : _) → result ≡ Ok pieces → specs.Nested false [] pieces }
     ensures few { (pieces : _) → result ≡ Ok pieces → specs.weight_of_all pieces ≤ most }
 {
+    Ok(tape_within(text, most)?.to_vec())
+}
+
+/// The pieces of a document that has one element at the top, whose tags match, and that declares no document type.
+pub fn tape(text: &[u8]) -> Option<Tape<'_>>
+    ensures parsed { (pieces : _) → result ≡ Some pieces → specs.Parses text.now false [] (2 ^ 64 - 1) pieces }
+    ensures missing { result ≡ None → (pieces : _) → specs.Parses text.now false [] (2 ^ 64 - 1) pieces → ⊥ }
+    ensures all { (pieces : _) → result ≡ Some pieces → specs.written_all pieces ≡ text.now }
+    ensures formed { (pieces : _) → result ≡ Some pieces → specs.AreFormed pieces }
+    ensures nested { (pieces : _) → result ≡ Some pieces → specs.Nested false [] pieces }
+{
+    tape_within(text, usize::MAX).ok()
+}
+
+/// The same for no more than `most` pieces, where each attribute counts as four. The pieces take far more memory than the
+/// text, so for a text by others this ends before they take too much.
+pub fn tape_within(text: &[u8], most: usize) -> Result<Tape<'_>, Unread>
+    ensures parsed { (pieces : _) → result ≡ Ok pieces → specs.Parses text.now false [] most pieces }
+    ensures missing { (e pieces : _) → result ≡ Err e → specs.Parses text.now false [] most pieces → ⊥ }
+    ensures all { (pieces : _) → result ≡ Ok pieces → specs.written_all pieces ≡ text.now }
+    ensures formed { (pieces : _) → result ≡ Ok pieces → specs.AreFormed pieces }
+    ensures nested { (pieces : _) → result ≡ Ok pieces → specs.Nested false [] pieces }
+    ensures few { (pieces : _) → result ≡ Ok pieces → specs.weight_of_all pieces ≤ most }
+{
+    let marks = scan(text, most)?;
+    Ok(Tape { text, marks })
+}
+
+pub fn scan(text: &[u8], most: usize) -> Result<Vec<Mark<'_>>, Unread>
+    ensures parsed { (pieces : _) → result ≡ Ok pieces → specs.Parses text.now false [] most pieces }
+    ensures missing { (e pieces : _) → result ≡ Err e → specs.Parses text.now false [] most pieces → ⊥ }
+    ensures all { (pieces : _) → result ≡ Ok pieces → specs.written_all pieces ≡ text.now }
+    ensures formed { (pieces : _) → result ≡ Ok pieces → specs.AreFormed pieces }
+    ensures nested { (pieces : _) → result ≡ Ok pieces → specs.Nested false [] pieces }
+    ensures few { (pieces : _) → result ≡ Ok pieces → specs.weight_of_all pieces ≤ most }
+{
     let mut pieces = Vec::new();
     let mut open = Vec::new();
     let mut started = false;
@@ -96,7 +132,7 @@ pub fn read_within(text: &[u8], most: usize) -> Result<Vec<Piece<'_>>, Unread>
             }
             _ => {}
         }
-        pieces.push(next);
+        pieces.push(mark(&next));
         rest = after;
     }
     if started && open.is_empty() { Ok(pieces) } else { Err(Unread::Malformed) }
@@ -217,4 +253,99 @@ fn attribute(text: &[u8]) -> Option<(Attribute<'_>, &[u8])>
     let (value, rest) = split_while(&rest[1..], Class::Quoted(quote));
     let rest = behind(rest, &[quote])?;
     Some((Attribute { gap, name, sign, quote, value }, rest))
+}
+
+use std::cell::Seen;
+use std::marker::Model;
+
+/// The model records a piece. The machine stores no copy of it.
+#[derive(Drop)]
+pub struct Mark<'a> {
+    value: Seen<Piece<'a>>,
+}
+
+impl<'a> Model for Mark<'a> {
+    ghost Value = { types.pieces-Piece };
+    ghost Mark = { λ value. value.1 };
+}
+
+fn mark<'a>(piece: &Piece<'a>) -> Mark<'a>
+    ensures { result ≡ piece.now }
+{
+    Mark { value: Seen::of(piece) }
+}
+
+/// Text and the number of pieces it holds. Read them only as needed.
+#[derive(Drop)]
+pub struct Tape<'a> {
+    text: &'a [u8],
+    marks: Vec<Mark<'a>>,
+    ghost checked: { (limit : ℕ) × specs.Parses text.now false [] limit marks },
+}
+
+impl<'a> Model for Tape<'a> {
+    ghost Value = { List types.pieces-Piece };
+    ghost Tape = { λ text marks. marks };
+}
+
+/// A range of pieces. The text continues to the end of the source.
+#[derive(Clone, Copy)]
+pub struct Cursor<'t, 'a> {
+    text: &'a [u8],
+    marks: &'t [Mark<'a>],
+    ghost valid: { specs.Follows text.now marks.now },
+}
+
+impl<'t, 'a> Model for Cursor<'t, 'a> {
+    ghost Value = { List types.pieces-Piece };
+    ghost Cursor = { λ text marks. marks.now };
+}
+
+impl<'a> Tape<'a> {
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now }
+    {
+        self.marks.len()
+    }
+
+    pub fn to_vec(&self) -> Vec<Piece<'a>>
+        ensures { result ≡ self.now }
+    {
+        let mut pieces = Vec::with_capacity(self.marks.len());
+        let mut rest = self.cursor();
+        while let Some((first, after)) = rest.split_first() {
+            pieces.push(first);
+            rest = after;
+        }
+        pieces
+    }
+
+    pub fn cursor(&self) -> Cursor<'_, 'a>
+        ensures { result ≡ self.now }
+    {
+        Cursor { text: self.text, marks: &self.marks }
+    }
+}
+
+impl<'t, 'a> Cursor<'t, 'a> {
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now }
+    {
+        self.marks.len()
+    }
+
+    pub fn is_empty(&self) -> bool
+        ensures { (result ≡ true → self.now ≡ []) × (result ≡ false → 0 < length self.now) }
+    {
+        self.marks.is_empty()
+    }
+
+    pub fn split_first(&self) -> Option<(Piece<'a>, Cursor<'t, 'a>)>
+        ensures some { (it : _) → result ≡ Some it → self.now ≡ it.0 ∷ it.1 }
+        ensures none { result ≡ None → self.now ≡ [] }
+    {
+        let (_, marks) = self.marks.split_first()?;
+        let (first, text) = piece(self.text)?;
+        Some((first, Cursor { text, marks }))
+    }
 }

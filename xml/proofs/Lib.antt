@@ -5,12 +5,12 @@ from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_drop, at_take, drop_next
 from Rattle.xml.crate.needs use
     pieces-fits-returns-clause-missing-goal,
-    pieces-read_within-returns-in_err-left-clause-missing-goal,
-    pieces-read_within-returns-then-not-fits-clause-missing-goal,
-    pieces-read_within-returns-in_err-next-clause-missing-goal,
-    pieces-read_within-returns-clause-missing-goal,
-    pieces-read_within-returns-clause-parsed-goal,
-    pieces-read_within-loop-rest-init-goal,
+    pieces-scan-returns-in_err-left-clause-missing-goal,
+    pieces-scan-returns-then-not-fits-clause-missing-goal,
+    pieces-scan-returns-in_err-next-clause-missing-goal,
+    pieces-scan-returns-clause-missing-goal,
+    pieces-scan-returns-clause-parsed-goal,
+    pieces-scan-loop-rest-init-goal,
     pieces-piece-returns-in_err-behind-clause-missing-goal, pieces-piece-returns-in_err-tag-clause-missing-goal,
     pieces-piece-returns-in_err-behind-2-clause-missing-goal,
     pieces-tag-returns-then-len-ge1000-clause-missing-goal, pieces-tag-returns-clause-exact-goal,
@@ -19,8 +19,8 @@ from Rattle.xml.crate.needs use
     cuts-behind-returns-clause-found-goal, cuts-split_at-returns-in-Some-goal,
     cuts-split_while-returns-clause-all-goal, cuts-split_while-returns-clause-longest-goal,
     cuts-split_while-returns-clause-within-goal, pieces-attribute-returns-clause-all-goal,
-    pieces-attribute-returns-clause-formed-goal, pieces-fits-returns-goal, pieces-read_within-loop-rest-preserved-goal,
-    pieces-read_within-loop-rest-smaller-goal, pieces-read_within-returns-clause-nested-goal,
+    pieces-attribute-returns-clause-formed-goal, pieces-fits-returns-goal, pieces-scan-loop-rest-preserved-goal,
+    pieces-scan-loop-rest-smaller-goal, pieces-scan-returns-clause-nested-goal,
     pieces-tag-loop-rest-preserved-goal
 from Rattle.xml.specs use
     Parses, First, TagAt, AttributesAt, scan, AllIn, AreAttributes, AreFormed, Fits, IsAttribute, IsFormed, IsName, Lacks, Nested, has_started, is_in,
@@ -38,6 +38,7 @@ from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub mod Text
 pub mod Writing
+pub mod Replay
 
 pub ruleset default_tactic = (with_elements, with_lists, append-nil, append_assoc)
 
@@ -121,8 +122,8 @@ pieces-tag-loop-rest-preserved known =
               (known.attribute.ensures.exact known.in-Some.field-0 known.in-Some.is) tail in
         (later, eq ∙ ap (λ it. done ++ it) first ∙ sym (ap (λ it. it ++ later) grown ∙ append_assoc done [ next ] later), more))
 
-pub pieces-read_within-loop-rest-smaller {𝓁} : pieces-read_within-loop-rest-smaller-goal {𝓁}
-pieces-read_within-loop-rest-smaller known =
+pub pieces-scan-loop-rest-smaller {𝓁} : pieces-scan-loop-rest-smaller-goal {𝓁}
+pieces-scan-loop-rest-smaller known =
     let next = known.in_ok-next.field-0 in
     let is_piece : known.piece.result ≡ some next = grind in
     let some_written : 0 < length (written next.0) =
@@ -131,13 +132,13 @@ pieces-read_within-loop-rest-smaller known =
       ap length (known.piece.ensures.all next is_piece) ∙ length-append (written next.0) next.1.now in
     omega
 
-pub pieces-read_within-loop-rest-preserved {𝓁} : pieces-read_within-loop-rest-preserved-goal {𝓁}
-pieces-read_within-loop-rest-preserved known =
+pub pieces-scan-loop-rest-preserved {𝓁} : pieces-scan-loop-rest-preserved-goal {𝓁}
+pieces-scan-loop-rest-preserved known =
     let done = known.loop-rest.pieces in
     let next = known.in_ok-next.field-0.0 in
     let left = known.in_ok-next.field-0.1 in
     let (all, formed, nested, within, forward, backward) = known.loop-rest.invariant in
-    let grown : known.borrow-push-2.new ≡ done ++ [ next ] = known.push-2.ensures.value in
+    let grown : known.borrow-push-2.new ≡ done ++ [ next ] = grind only (known.push-2.ensures.value, known.mark.ensures.value) in
     let is_piece : known.piece.result ≡ some known.in_ok-next.field-0 = grind in
     let names = map (λ name. name.now) in
     let around = names known.loop-rest.open in
@@ -200,8 +201,8 @@ pieces-read_within-loop-rest-preserved known =
               nonempty part earlier in
         (later, grind only (moved, budget, more)))
 
-pub pieces-read_within-returns-clause-nested {𝓁} : pieces-read_within-returns-clause-nested-goal {𝓁}
-pieces-read_within-returns-clause-nested known pieces found =
+pub pieces-scan-returns-clause-nested {𝓁} : pieces-scan-returns-clause-nested-goal {𝓁}
+pieces-scan-returns-clause-nested known pieces found =
     elim known.after-if-started.branch [
       | inl way ↦
           let same : known.loop-rest.pieces ≡ pieces = grind only (way.value-is, found) in
@@ -426,27 +427,27 @@ pieces-piece-returns-in_err-behind-2-clause-missing known _ (Piece.Close a g) re
 pieces-piece-returns-in_err-behind-2-clause-missing known _ (Piece.Text a) rest valid =
     grind with_elements
 
-pub pieces-read_within-loop-rest-init {𝓁} : pieces-read_within-loop-rest-init-goal {𝓁}
-pieces-read_within-loop-rest-init known =
+pub pieces-scan-loop-rest-init {𝓁} : pieces-scan-loop-rest-init-goal {𝓁}
+pieces-scan-loop-rest-init known =
     (grind (with_lists, append-nil), grind (with_elements, with_lists), grind with_lists, grind with_lists,
       λ later run. grind with_lists, λ all run. (all, grind with_lists))
 
-pub pieces-read_within-returns-clause-parsed {𝓁} : pieces-read_within-returns-clause-parsed-goal {𝓁}
-pieces-read_within-returns-clause-parsed known pieces found =
+pub pieces-scan-returns-clause-parsed {𝓁} : pieces-scan-returns-clause-parsed-goal {𝓁}
+pieces-scan-returns-clause-parsed known pieces found =
     let closed : known.loop-rest.open ≡ [] = grind (with_lists, lengths) in
     let run = known.loop-rest.invariant.4 [] (grind lengths, grind, ap (map (λ name. name.now)) closed) in
     grind (run, append-nil)
 
-pub pieces-read_within-returns-clause-missing {𝓁} : pieces-read_within-returns-clause-missing-goal {𝓁}
-pieces-read_within-returns-clause-missing known e pieces failed valid =
+pub pieces-scan-returns-clause-missing {𝓁} : pieces-scan-returns-clause-missing-goal {𝓁}
+pieces-scan-returns-clause-missing known e pieces failed valid =
     let (bs, run) = known.loop-rest.invariant.5 pieces valid in
     let text = known.loop-rest.rest.now in
     let around = map (λ name. name.now) known.loop-rest.open in
     let closed = empty-run text known.loop-rest.started around known.loop-rest.left bs (grind lengths) run in
     grind (with_lists, lengths, closed, length-map known.loop-rest.open (λ name. name.now))
 
-pub pieces-read_within-returns-in_err-next-clause-missing {𝓁} : pieces-read_within-returns-in_err-next-clause-missing-goal {𝓁}
-pieces-read_within-returns-in_err-next-clause-missing known e pieces failed valid =
+pub pieces-scan-returns-in_err-next-clause-missing {𝓁} : pieces-scan-returns-in_err-next-clause-missing-goal {𝓁}
+pieces-scan-returns-in_err-next-clause-missing known e pieces failed valid =
     let (bs, run) = known.loop-rest.invariant.5 pieces valid in
     let text = known.loop-rest.rest.now in
     let around = map (λ name. name.now) known.loop-rest.open in
@@ -454,8 +455,8 @@ pieces-read_within-returns-in_err-next-clause-missing known e pieces failed vali
     let (p, (rest, part)) = any-piece text known.loop-rest.started around known.loop-rest.left bs (grind lengths) run in
     missing p rest part
 
-pub pieces-read_within-returns-then-not-fits-clause-missing {𝓁} : pieces-read_within-returns-then-not-fits-clause-missing-goal {𝓁}
-pieces-read_within-returns-then-not-fits-clause-missing known e pieces failed valid =
+pub pieces-scan-returns-then-not-fits-clause-missing {𝓁} : pieces-scan-returns-then-not-fits-clause-missing-goal {𝓁}
+pieces-scan-returns-then-not-fits-clause-missing known e pieces failed valid =
     let (bs, run) = known.loop-rest.invariant.5 pieces valid in
     let text = known.loop-rest.rest.now in
     let around = map (λ name. name.now) known.loop-rest.open in
@@ -464,8 +465,8 @@ pieces-read_within-returns-then-not-fits-clause-missing known e pieces failed va
           (grind lengths) (known.piece.ensures.exact known.in_ok-next.field-0 grind) run in
     known.fits.ensures.missing known.if-not-fits.is (grind (with_lists, fits))
 
-pub pieces-read_within-returns-in_err-left-clause-missing {𝓁} : pieces-read_within-returns-in_err-left-clause-missing-goal {𝓁}
-pieces-read_within-returns-in_err-left-clause-missing known e pieces failed valid =
+pub pieces-scan-returns-in_err-left-clause-missing {𝓁} : pieces-scan-returns-in_err-left-clause-missing-goal {𝓁}
+pieces-scan-returns-in_err-left-clause-missing known e pieces failed valid =
     let (bs, run) = known.loop-rest.invariant.5 pieces valid in
     let text = known.loop-rest.rest.now in
     let around = map (λ name. name.now) known.loop-rest.open in

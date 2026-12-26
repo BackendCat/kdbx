@@ -273,3 +273,8 @@ Parses text started around left [] = (text ≡ []) × (started ≡ true) × (aro
 Parses text started around left (p ∷ ps) =
     (rest : List ℕ) × (text ≢ []) × PieceAt text p rest × Fits started around p × (weight p ≤ left)
     × Parses rest (has_started started p) (open_after around p) (left - weight p) ps
+
+-- A prefix of a parse. Keeping the remaining source allows lookahead at its last piece.
+abbrev pub Follows : List ℕ → List Piece → Type 0
+Follows text [] = ⊤
+Follows text (p ∷ ps) = (rest : List ℕ) × (text ≢ []) × PieceAt text p rest × Follows rest ps
