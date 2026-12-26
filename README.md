@@ -69,14 +69,20 @@ file_password=$(pass show NAME | head -n 1) &&
 
 From [examples/new_password](examples/new_password/src/main.rs):
 
-<!-- example: examples/new_password/src/main.rs 7-19 -->
+<!-- example: examples/new_password/src/main.rs 7-25 -->
 ```rust
-/// The file with another password in the entry at `index`, and the old one in an earlier version, if the file keeps any.
+/// The file with another password in the only entry of this title, and the old one in an earlier version, if the file keeps any.
 /// Don't write it over the old file: write it beside that, open it again and compare with `is_same_as`. Then rename.
-fn with_password(file: &[u8], secret: &Secret, index: usize, new: &[u8], now: u64, fresh: Fresh) -> Result<Option<Vec<u8>>, Error> {
+fn with_password(file: &[u8], secret: &Secret, title: &[u8], new: &[u8], now: u64, fresh: Fresh) -> Result<Option<Vec<u8>>, Error> {
     let opened = open(file, secret, &Limits::USUAL)?;
     let content = read_content(&opened.content)?;
     let document = Document::from_content(&content)?;
+
+    // Earlier versions stand among the entries and count in the index, but they can't be changed.
+    let is_meant = |it: &Entry| it.version_of.is_none() && it.fields.iter().any(|it| it.name == b"Title" && it.value == title);
+    let vault = document.view()?;
+    let mut found = vault.entries.iter().enumerate().filter(|(_, it)| is_meant(it)).map(|(index, _)| index);
+    let (Some(index), None) = (found.next(), found.next()) else { return Err(Error::NotThere) };
 
     let field = EntryField { name: b"Password".to_vec(), value: new.to_vec(), is_protected: true };
     let Some(edit) = document.set_fields(index, vec![field], &document.history_limits()?, now)? else {
@@ -87,11 +93,12 @@ fn with_password(file: &[u8], secret: &Secret, index: usize, new: &[u8], now: u6
 ```
 
 - `open` checks the header and each block before it decrypts, then unpacks. `read_content` gives all of the content, byte for byte: fields, and pieces of the document.
-- `read_vault` views it as groups, entries, fields, attachments and earlier versions.
-- `Document` can be changed: `set_fields`, `add_entry`, `move_entry`, `recycle`, `add_group`, `rename_group`. Each takes the time in seconds since 1970 and gives a new one.
+- `read_vault` and `Document::view` show it as `groups`, `entries` and `binaries`. An `Entry` has its `group`, `fields` and `attachments`, and an earlier version has the index of its entry in `version_of`.
+- `Document` can be changed: `set_fields`, `add_entry`, `move_entry`, `recycle`, `add_group`, `rename_group`. Each takes the time in seconds since 1970 and gives a new document. New entries and groups need an id from `new_id`.
+- **An index counts all `entries`, earlier versions too.** Leave those out only after counting, as above, or you change another entry. The index of an earlier version is an error. An edit can move the others, so look again after it.
 - An entry that changes gets a later time than it had, which can be ahead of the clock: `modified` of an `Edit`, and `move_time` before `move_entry` and `recycle`. Wait for it before you share the file.
 - `set_fields` gives `None` if nothing changes. An `Edit` has the `document`, how many earlier versions were `dropped`, and whether the one just replaced is among them (`replaced_dropped`).
-- `seal` makes the file, under the header and secret that you give it. Its random parts are new: `Fresh` works once.
+- `seal` makes the file, under the header and secret that you give it. Its random parts are new: `Fresh::draw` gets them from the system, for one file.
 - A crash can leave a core file with passwords. Call `prctl_set_dumpable(4, 0)` first, as `kdbx_cli` does.
 
 ## Install

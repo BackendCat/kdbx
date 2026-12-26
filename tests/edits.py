@@ -146,6 +146,8 @@ def every_refusal():
     refused("no such entry", made_up(), "not-there", ("set", 7, []))
     refused("an earlier version changed", made_up(), "not-there", ("set", 1, []))
     refused("an earlier version moved", made_up(), "not-there", ("move", 1, 0))
+    refused("an earlier version recycled", made_up(), "not-there", ("recycle", 1))
+    refused("an earlier version into a new bin", made_up(has_bin=False), "not-there", ("recycle", 1))
     refused("no such group", made_up(), "not-there", ("add", 4, []))
     refused("a move to no group", made_up(), "not-there", ("move", 0, 4))
     refused("no such group to rename", made_up(), "not-there", ("rename", 4, "x"))

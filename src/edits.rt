@@ -50,6 +50,8 @@ impl<'a> Document<'a> {
     /// Returns None if the fields already agree. Otherwise the old entry joins the history before the
     /// oldest versions go to meet the limits. Both now and modified count seconds from 1970.
     /// The clock is an input. If modified is ahead, the caller can wait before sharing the file with other editors.
+    /// `entry` is the place in `entries` of `view`, where earlier versions count too. That of an earlier version is an error.
+    /// An edit can add and remove versions, so look again before the next one.
     pub fn set_fields(
         &self,
         entry: usize,
@@ -97,7 +99,7 @@ impl<'a> Document<'a> {
     }
 
     /// Moves an entry with its earlier versions behind the other entries of a group. `minor` is that of the file's version:
-    /// from 4.1 on, an entry says in which group it was before.
+    /// from 4.1 on, an entry says in which group it was before. `entry` counts as in `set_fields`, and `group` in `groups` of `view`.
     pub fn move_entry(&self, entry: usize, group: usize, minor: u16, now: u64) -> Result<Document<'a>, Error>
         ensures { (moved : _) → result ≡ Ok moved → MovesEntry entry group minor now self.now moved }
     {
@@ -129,7 +131,7 @@ impl<'a> Document<'a> {
     }
 
     /// Moves an entry into the recycle bin. The document gets one called `name` with the id `bin_id`, if it wants one and has
-    /// none. An error if it wants none, or if the entry is in it already.
+    /// none. An error if it wants none, or if the entry is in it already. `entry` counts as in `set_fields`.
     pub fn recycle(
         &self,
         entry: usize,

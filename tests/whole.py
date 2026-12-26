@@ -180,8 +180,28 @@ def merged():
             check(f"{name}: the password of {entry}", [line for line in lines if line.startswith("  Password")], [f"  Password: {password}"])
 
 
+def example():
+    """The program of the README changes the entry with this title, though earlier versions of another one stand before it."""
+    path, new_path = WORK / "example.kdbx", WORK / "example-new.kdbx"
+    path.write_bytes(seal(content(complete(Stream(b"i" * 64)), [b"attached"])))
+
+    def passwords(path):
+        return [(it.title, it.password, [old.password for old in it.history]) for it in opened(path).entries]
+
+    before = passwords(path)
+    place = [title for title, _, _ in before].index("Bank")
+    check("an entry with earlier versions comes first", any(history for _, _, history in before[:place]), True)
+    check("the example", run(BUILT / "new_password", path, "Bank", new_path, typed=b"pass\nnew one\n"), (0, "", ""))
+    title, password, history = before[place]
+    check("it changed this entry alone", passwords(new_path), [*before[:place], (title, "new one", [*history, password]), *before[place + 1:]])
+    new_path.unlink()
+    for name, title, typed, status in [("no such title", "Nobody", b"pass\nnew\n", 1), ("a second line of a password", "Bank", b"pass\nlogin: me\nnew\n", 2)]:
+        check(f"the example, {name}", (run(BUILT / "new_password", path, title, new_path, typed=typed)[0], new_path.exists()), (status, False))
+
+
 every_kind()
 after_an_error()
+example()
 if shutil.which("keepassxc-cli"):
     written_by_keepassxc()
     merged()

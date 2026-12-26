@@ -5,6 +5,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+tools/unproved.sh examples/new_password
 tools/unproved.sh tests/driver
 tools/unproved.sh programs/kdbx_cli
 for script in expected writing edits program saving whole revisions; do

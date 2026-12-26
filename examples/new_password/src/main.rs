@@ -1,15 +1,21 @@
 //! Changes the password of an entry, and writes the result to a new file. The input has the password of the file in its
-//! first line and the new one of the entry in its second.
+//! first line, the new one of the entry in its second, and nothing behind that.
 
-use kdbx::{Document, EntryField, Error, Fresh, Limits, Secret, open, read_content};
+use kdbx::{Document, Entry, EntryField, Error, Fresh, Limits, Secret, open, read_content};
 use std::process::ExitCode;
 
-/// The file with another password in the entry at `index`, and the old one in an earlier version, if the file keeps any.
+/// The file with another password in the only entry of this title, and the old one in an earlier version, if the file keeps any.
 /// Don't write it over the old file: write it beside that, open it again and compare with `is_same_as`. Then rename.
-fn with_password(file: &[u8], secret: &Secret, index: usize, new: &[u8], now: u64, fresh: Fresh) -> Result<Option<Vec<u8>>, Error> {
+fn with_password(file: &[u8], secret: &Secret, title: &[u8], new: &[u8], now: u64, fresh: Fresh) -> Result<Option<Vec<u8>>, Error> {
     let opened = open(file, secret, &Limits::USUAL)?;
     let content = read_content(&opened.content)?;
     let document = Document::from_content(&content)?;
+
+    // Earlier versions stand among the entries and count in the index, but they can't be changed.
+    let is_meant = |it: &Entry| it.version_of.is_none() && it.fields.iter().any(|it| it.name == b"Title" && it.value == title);
+    let vault = document.view()?;
+    let mut found = vault.entries.iter().enumerate().filter(|(_, it)| is_meant(it)).map(|(index, _)| index);
+    let (Some(index), None) = (found.next(), found.next()) else { return Err(Error::NotThere) };
 
     let field = EntryField { name: b"Password".to_vec(), value: new.to_vec(), is_protected: true };
     let Some(edit) = document.set_fields(index, vec![field], &document.history_limits()?, now)? else {
@@ -21,19 +27,19 @@ fn with_password(file: &[u8], secret: &Secret, index: usize, new: &[u8], now: u6
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let mut lines = std::io::stdin().lines().map_while(Result::ok);
-    let ([path, index, new_path], Some(password), Some(new), Ok(fresh)) =
-        (arguments.as_slice(), lines.next(), lines.next(), Fresh::draw())
+    let ([path, title, new_path], Some(password), Some(new), None, Ok(fresh)) =
+        (arguments.as_slice(), lines.next(), lines.next(), lines.next(), Fresh::draw())
     else {
-        eprintln!("usage: new_password FILE INDEX NEW_FILE, with both passwords as the input");
+        eprintln!("usage: new_password FILE TITLE NEW_FILE, with both passwords as the input and nothing more");
         return ExitCode::from(2);
     };
-    let (Ok(file), Ok(index)) = (std::fs::read(path), index.parse()) else {
-        eprintln!("the file can't be read, or the index is no number");
+    let Ok(file) = std::fs::read(path) else {
+        eprintln!("the file can't be read");
         return ExitCode::FAILURE;
     };
     let now = std::time::UNIX_EPOCH.elapsed().map(|since| since.as_secs()).unwrap_or_default();
     let secret = Secret { password: Some(password.as_bytes()), key_file: None };
-    match with_password(&file, &secret, index, new.as_bytes(), now, fresh) {
+    match with_password(&file, &secret, title.as_bytes(), new.as_bytes(), now, fresh) {
         Ok(None) => {
             println!("already so, so nothing was written");
             ExitCode::SUCCESS
