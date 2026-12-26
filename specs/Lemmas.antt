@@ -3,3 +3,4 @@ pub mod Steps
 pub mod Moves
 pub mod Saved
 pub mod Content
+pub mod Revisions

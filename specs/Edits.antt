@@ -30,7 +30,7 @@ from std.Path use ◌≡◌
 abbrev pub ReadsTime : List (Option (List ℕ)) → ℕ → Type 0
 ReadsTime texts seconds =
     ((seconds ≡ 0) × ((texts ≡ []) ⊎ (texts ≡ [ some [] ])))
-    ⊎ ((text : List ℕ) × (texts ≡ [ some text ]) × Means text (to_base64 (little_endian 8 seconds)))
+    ⊎ ((text : List ℕ) × (texts ≡ [ some text ]) × (seconds < 18446744073709551616) × Means text (to_base64 (little_endian 8 seconds)))
 
 abbrev pub TimeAt : Within → List ℕ → Document → ℕ → Type 0
 TimeAt place name document seconds =

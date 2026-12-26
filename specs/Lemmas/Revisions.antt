@@ -1,0 +1,98 @@
+-- Successful changes of one entry. The evidence in each call is the postcondition of the public method.
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌
+from Rattle.kdbx.specs.Edits use Each, HasNewFields, IsRecycled, MovesEntry, TimeAt, version_of
+from Rattle.kdbx.types use
+    document-Document as Document, edits-Edit as Edit, expected-HistoryLimits as HistoryLimits, places-MODIFIED as MODIFIED,
+    standing-Within as Within, vault-Entry as Entry, vault-EntryField as EntryField
+from native.Bool use eqb
+from native.List use drop, length, length-append
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌≡◌
+
+pub data Call : Type 0 where
+  set_fields : (entry : ℕ) (fields : List EntryField) (limits : HistoryLimits) (now : ℕ) (before : Document) (edit : Edit)
+    → HasNewFields entry fields limits now before edit → Call
+  move_entry : (entry group minor now : ℕ) (before after : Document)
+    → MovesEntry entry group minor now before after → Call
+  recycle : (entry : ℕ) (name id : List ℕ) (minor now : ℕ) (before after : Document)
+    → IsRecycled entry name id minor now before after → Call
+
+-- A move changes the index. Follow the new one and the stored second, measured from year 1.
+abbrev pub State : Type 0
+State = Document × ℕ × ℕ
+
+abbrev pub start : Call → State
+start (set_fields entry _ _ _ before _ ((old, _, _), _, _, _)) = (before, entry, old)
+start (move_entry entry _ _ _ before _ (_, (_, (old, _, _), _), _)) = (before, entry, old)
+start (recycle entry _ _ _ _ before _ (_, (_, (old, _, _), _), _)) = (before, entry, old)
+
+abbrev pub finish : Call → State
+finish (set_fields entry _ _ _ _ edit _) = (edit.document, entry, edit.modified + 62135596800)
+finish (move_entry _ _ _ _ _ after (next, _, (_, (at, _, _, _)))) = (after, at, next + 62135596800)
+finish (recycle _ _ _ _ _ _ after (next, _, (_, (_, _, _, _, (_, (at, _, _, _)))))) = (after, at, next + 62135596800)
+
+abbrev pub Stored : State → Type 0
+Stored (document, entry, second) = TimeAt (Within.Times entry) MODIFIED document second
+
+pub rises : (call : Call) → Stored (start call) × Stored (finish call) × ((start call).2 < (finish call).2)
+rises (set_fields _ _ _ _ _ _ ((_, read, (up, _, _)), written, _, _)) = (read, written, up)
+rises (move_entry _ _ _ _ _ _ (_, (_, (_, read, (up, _, _)), (_, _, (_, later, _))), (_, (_, _, written, _)))) =
+    (read, written, omega (up, later))
+rises (recycle _ _ _ _ _ _ _ (_, (_, (_, read, (up, _, _)), (_, _, (_, later, _))), (_, (_, _, _, _, (_, (_, _, written, _)))))) =
+    (read, written, omega (up, later))
+
+abbrev pub Follows : State → List Call → Type 0
+Follows state [] = Unit {0}
+Follows state (call ∷ rest) = (start call ≡ state) × Follows (finish call) rest
+
+abbrev pub Increases : State → List Call → Type 0
+Increases state [] = Unit {0}
+Increases state (call ∷ rest) =
+    Stored state × Stored (finish call) × (state.2 < (finish call).2) × Increases (finish call) rest
+
+pub edits-go-up : (state : State) (calls : List Call) → Follows state calls → Increases state calls
+edits-go-up state [] _ = tt
+edits-go-up state (call ∷ rest) (same, chain) =
+    let (read, written, up) = rises call in
+    (subst Stored same read, written, omega (up, ap (λ it. it.2) same), edits-go-up (finish call) rest chain)
+
+-- A nonempty suffix ends with the last element of the whole list.
+pub last-of-suffix : (xs : List Entry) (x : Entry) (gone : List Entry) (y : Entry) (ys : List Entry)
+    → xs ++ [ x ] ≡ gone ++ (y ∷ ys) → (prefix : List Entry) × (y ∷ ys ≡ prefix ++ [ x ])
+last-of-suffix xs x [] y ys split = (xs, sym split)
+last-of-suffix [] x (z ∷ zs) y ys split = absurd (omega (ap length split, length-append zs (y ∷ ys)))
+last-of-suffix (a ∷ xs) x (z ∷ zs) y ys split = last-of-suffix xs x zs y ys (ap (drop 1) split)
+
+abbrev pub RetainedOrTold : List Entry → Entry → List Entry → Edit → Type 0
+RetainedOrTold versions replaced left edit =
+    ((left ≡ []) × (edit.replaced_dropped ≡ true) × (edit.dropped ≡ suc (length versions)))
+    ⊎ ((prefix : List Entry) × (left ≡ prefix ++ [ replaced ]) × (edit.replaced_dropped ≡ false))
+
+pub suffix-report : (versions : List Entry) (replaced : Entry) (left gone : List Entry) (edit : Edit)
+    → versions ++ [ replaced ] ≡ gone ++ left
+    → edit.dropped ≡ suc (length versions) - length left
+    → edit.replaced_dropped ≡ eqb (length left) 0
+    → RetainedOrTold versions replaced left edit
+suffix-report versions replaced [] gone edit split count flag = inl (refl, flag, omega count)
+suffix-report versions replaced (y ∷ ys) gone edit split count flag =
+    let (prefix, last) = last-of-suffix versions replaced gone y ys split in
+    inr (prefix, last, grind flag)
+
+-- Use the history and its predecessor from the two views in AreFieldsSet.
+abbrev pub Told : Call → Type 0
+Told (set_fields entry _ _ _ _ edit (_, _, _, (_, _, _, _, (_, (_, versions, _, left, (it, _, _, _, _, _)))))) =
+    RetainedOrTold versions (version_of entry it) left edit
+Told _ = Unit {0}
+
+pub one-report : (call : Call) → Told call
+one-report (set_fields entry _ _ _ _ edit (_, _, _, (_, _, _, _, (_, (_, versions, _, left,
+    (it, _, ((gone, split), _, _), count, flag, _)))))) =
+    suffix-report versions (version_of entry it) left gone edit split count flag
+one-report (move_entry _ _ _ _ _ _ _) = tt
+one-report (recycle _ _ _ _ _ _ _ _) = tt
+
+pub the-replaced-stays-or-is-told : (calls : List Call) → Each Told calls
+the-replaced-stays-or-is-told [] = tt
+the-replaced-stays-or-is-told (call ∷ rest) = (one-report call, the-replaced-stays-or-is-told rest)
