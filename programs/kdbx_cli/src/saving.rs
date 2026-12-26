@@ -1,10 +1,8 @@
 //! How a changed file takes the place of the old one.
 //!
-//! Nothing that is on the disk is replaced here. The new file is written beside the old one and reaches the disk before the two
-//! change their names with each other, so at every moment the name stands for a whole file. What had the name before gets one
-//! of its own as a backup, whatever it is. Only the file that this program made is ever removed, and only as long as no name
-//! was changed: after that another program may have it open. At the end the files are read again, and if one is not what it
-//! should be, a person reads what each name holds.
+//! The program writes and syncs the new file beside the old one. It exchanges their names where possible.
+//! Otherwise it gives the original a backup name first, leaving a gap before the second rename.
+//! After either name changes it removes nothing. At the end it checks what each name holds.
 
 use crate::renaming::{Renamed, exchange, rename_new};
 use crate::rights::Rights;

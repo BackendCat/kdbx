@@ -2,10 +2,9 @@
 
 Reads and writes the password files of [KeePass](https://keepass.info), KeePassXC and their relatives, format KDBX 4, in [Rattle](https://github.com/anthropics/rattle), with a small terminal program. **Each edit has a fixed list of steps, and every other piece of the opened document stays exactly as it was. That is proved,** even for elements that this library has never heard of.
 
-Use the Rattle library with `bazel_dep(name = "kdbx")` and the
-[overrides and caller](docs/first-use.md). Use `Document::view` and skip entries whose `version_of` is set.
-In that project, `bazel build //:check && "$PWD/bazel-bin/check"` prints `cannot inventory this file`.
-Check [what can change](docs/guarantees.md#using-another-release) before updating.
+If a phone and a laptop both changed the file, keep both originals outside sync.
+[Check the result of one merge](docs/lost.md) with `./kdbx.sh lost A B MERGED`.
+It names the entries to check without printing the passwords.
 
 [![proved build](https://github.com/BackendCat/kdbx/actions/workflows/proved.yml/badge.svg)](https://github.com/BackendCat/kdbx/actions/workflows/proved.yml)
 [![Rattle at commit 3237c14](https://img.shields.io/badge/Rattle-3237c14-5cc8b8)](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56)
@@ -19,7 +18,8 @@ Not made or endorsed by KeePass or KeePassXC.
 
 ## The program
 
-Start in an empty folder on x86-64 Linux with AVX2. The archive includes `example.kdbx`. Everything in it is invented, including the attachment. Its password is `demo-only`. Never put real passwords in commands.
+Use x86-64 Linux with AVX2, curl and GNU coreutils. The download is ready to run.
+Start in an empty folder. The archive includes `example.kdbx`. Everything in it is invented, including the attachment. Its password is `demo-only`. Never put real passwords in commands.
 
 <!-- script -->
 ```sh
@@ -48,7 +48,28 @@ Work/Mail
 earlier versions: 1, which `--history` prints
 ```
 
-After the example, run `cd kdbx-0.6.1-linux-x86_64` to use `./kdbx.sh` from that folder.
+### Try a copy from KeePassXC
+
+KeePassXC can create a **3.1** file even today. If kdbx reports that version,
+use the encryption settings in KeePassXC to save a separate copy in **4.0 or 4.1**.
+Keep the original. Close the editor and pause sync before editing.
+
+The example above returns to the folder you started in. Put a test copy named
+`Phone copy.kdbx` there. In a terminal use the wrapper so that typing stays hidden.
+Enter the file password at each prompt.
+
+```sh
+cd kdbx-0.6.1-linux-x86_64
+./kdbx.sh list "../Phone copy.kdbx"
+./kdbx.sh show "../Phone copy.kdbx" --number 1
+```
+
+Use a number that appeared in the list. If entry 1 is the one you want, run
+`./kdbx.sh edit --password "../Phone copy.kdbx" --number 1`.
+Type the file password first, then the new entry password. Check the result
+in KeePassXC and keep the dated backup beside the copy.
+
+### Commands
 
 | Call | |
 |---|---|
@@ -108,6 +129,11 @@ If an entry is ahead of the clock, wait as directed before changing it elsewhere
 - Refused: beside a lock file of KeePassXC or KeePass, for a read-only FILE or one with a second hard link, and on NFS and older FUSE. If the other program crashed, open and close FILE there once, so that its lock file goes.
 
 ## The library
+
+Use the Rattle library with `bazel_dep(name = "kdbx")` and the
+[overrides and caller](docs/first-use.md). Use `Document::view` and skip entries whose `version_of` is set.
+In that project, `bazel build //:check && "$PWD/bazel-bin/check"` prints `cannot inventory this file`.
+Check [what can change](docs/guarantees.md#using-another-release) before updating.
 
 From [examples/new_password](examples/new_password/src/main.rs):
 
