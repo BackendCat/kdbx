@@ -31,7 +31,11 @@ Tests are in `tests/`, named as `file: function`.
 |---|---|---|
 | A change alters what was asked for, the times of the entry and its history, and no other piece of the document, known to kdbx or not | proof | `Document::set_fields`, `add_entry`, `recycle` (`HasNewFields`, `IsNewEntry`, `IsRecycled`) |
 | Attachments, ciphers, packing and the cost of the key stay as they are | proof, tests | `Document::seal` (`IsSavedAs`, `IsRenewed`); `whole.py: changed` |
-| `edit` keeps the entry as it was, as its last earlier version, unless the limits of the file leave none | proof; tests for how much a limit in bytes leaves | `set_fields` (`AreFieldsSet`); `edits.py: limits_of_keepassxc` |
+| Across successive edits and moves of one entry, the stored modification time rises by at least one second. A move also advances the location time. The chain follows the same document, entry and stored second between calls | proof | `set_fields`, `move_entry`, `recycle`, [edits-go-up](../specs/Lemmas/Revisions.antt) |
+| The library chooses the later of the clock and one second after the previous time. Moves account for both times. The same rule applies to group renames and the setting changed when a bin is created | proof for the choice, tests for missing times and overflow | `IsNext`, `HasNewName`, `RecycledAt`, `edits.py: clocks` |
+| A field change returns the exact number of versions removed. The previous entry is last in history or the returned flag says it was removed | proof for the view and return values, tests for the byte budget | `AreFieldsSet`, [the-replaced-stays-or-is-told](../specs/Lemmas/Revisions.antt), `edits.py: limits_of_keepassxc` |
+| A field edit returns a changed document only for a difference in fields or protection. An absent field given an empty value stays absent | proof for the library, tests for skipping the save | `set_fields`, `Compared`, `with_value`, `revisions.py: empty` |
+| `edit` prints how many versions were removed, whether the one just replaced survived, the backup path and a warning if the entry is ahead | tests | `revisions.py: growth`, `limited`, `rollback` |
 | `remove` moves the entry whole into the bin of the file, and deletes nothing. Without a bin it refuses | proof for the move, tests for the refusals | `recycle`; `edits.py: every_refusal`, `saving.py: commands` |
 | `add`, `edit` and `remove` name the path of the entry. If a number and a title are given and don't fit, nothing is done | tests | `saving.py: commands`, `program.py: names` |
 | Each save draws new random values, and never uses those of a save that failed | proof that they are used, tests that they differ | `IsRenewed`; `whole.py: is_fresh`, `after_an_error` |
@@ -77,7 +81,7 @@ save of 4 GiB or more now returns an error. The usual content limit stays at 512
 | While KeePassXC has FILE open, or KeePass with its lock file, no save takes place | tests | `saving.py: who_else` |
 | KeePassXC reads a changed file as it reads the same change made by hand | tests | `edits.py: edited` |
 | A file that KeePassXC wrote, with history, attachments and custom data, can be changed here, and KeePassXC gives the attachment back | tests | `whole.py: written_by_keepassxc` |
-| After a merge in KeePassXC, a change, an addition and a removal made here win over the older copy, whichever is merged into the other | tests | `whole.py: merged` |
+| In KeePassXC 2.8.0 a later local edit wins over its own ancestor in either merge order, including two changes within one second and a clock rollback | tests | `revisions.py: linear`, `rollback`, `whole.py: merged` |
 | After a killed save the next one works, and names the hidden file that is left. It never names one of a save that is running | tests; while one is running, the next is refused | `saving.py: every_call`, `left_over` |
 
 ## How much memory
@@ -101,14 +105,20 @@ by a signal and without a message, and FILE is as it was. For files by others se
 - **SHA-2, HMAC, AES, ChaCha20 and Argon2.** If broken, so is every KeePass file.
 - **The system's random bytes.** If they repeat, two versions of a file give away what is in them.
 - **The disk** keeps what it confirmed. If not, a power cut may cost the last save, or both.
-- **The clock.** It dates `.bak` files and decides which change wins in a merge.
+- **The clock.** It dates `.bak` files. Editors can disagree on which copy is newer.
 
 ## What we do not promise
 
 - **That a removed or changed password is gone.** It is in the bin, the history and each `.bak`. Change it at the service.
 - **That a new password of the file protects the old copies.** Each `.bak` opens with the one it had, also in the cloud. Delete them there too.
-- **That a change wins in a merge if a clock was wrong.** If the entry was last changed by a clock that is ahead, as on a phone, a merge brings the old
-  password back, and yours is an earlier version. Look at the entry after a merge.
+- **That a merge keeps both changes.** Keep both files until you have checked every field, earlier version and attachment.
+  With two copies changed in the same second, KeePassXC 2.8.0 can silently lose a password or the bytes of a scan.
+  Even at different times, changing a password on one copy and then notes on another lost the password entirely
+  with one slot or unlimited history. With two or ten slots it survived only in history.
+  A restored backup can put an old password beside a new user name.
+- **That another editor advances the time.** If `edit` warns that the entry is ahead, wait until the other clock
+  has passed that time. KeePassXC can give your next change an earlier date. Merging with the future copy
+  can then remove the new password even from history. See `revisions.py: conflicts`, `different_fields`, `restored`, `limited`.
 - **That `.bak` files are cleared.** Every save adds one of full size. Delete old ones yourself, and keep a few.
 - **That two programs can write at once.** Close the others and pause what syncs the file.
 - **Safety from a program with the user's rights that is meant to harm**, or from one with more rights. Nothing is wiped from memory, and it can get into the swap.

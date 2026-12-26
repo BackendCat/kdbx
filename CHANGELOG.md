@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Edits and moves advance the entry's stored time even within one second or after a clock rollback.
+  If `edit` warns about a future time, wait until the other clock has passed it before editing there.
+  Keep both copies until you have checked the merge, including history and attachments.
+- `edit` names the backup, counts the earlier versions removed and says whether that includes the one just replaced.
+  Setting an absent field to empty leaves it absent. An unchanged entry costs no history and makes no backup.
+- Library callers pass a Unix time to `rename_group`. `set_fields` returns `Ok(None)` for no change or
+  `Ok(Some(Edit))` with the document, modification time, number dropped and flag for the replaced entry.
+
 ## 0.2.1 - 2026-12-25
 
 What a user takes for granted and did not get. [docs/guarantees.md](docs/guarantees.md) lists all promises now, and what holds each.

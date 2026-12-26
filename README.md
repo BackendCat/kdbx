@@ -47,6 +47,15 @@ ENTRY is a title or path as `list` prints it, `--number N`, or both, which must 
 
 Passwords come from the input: that of the file, then a new one, not empty. [kdbx.sh](programs/kdbx_cli/kdbx.sh) hides what is typed.
 
+**After an edit**, check how many earlier versions the file removed and whether it kept the one you just replaced.
+If it removed that one, keep the named `.bak` for recovery. Setting a missing URL or user name to empty leaves it absent.
+With no change there is no new version, save or backup.
+
+**Before merging**, keep both copies. A change here gets a later whole second than the entry it replaces, even if the clock went back.
+If `edit` says the entry is ahead, wait until the other clock has passed the printed UTC time before editing there.
+Another editor can date the next change earlier. A merge can then lose it even from history.
+Changes on separate copies can also disappear. Check fields, earlier versions and attachments before deleting either copy.
+
 **A save** writes the new file beside the old one, reads it back from the disk, opens it and compares. Then they exchange names, and the old file becomes `FILE.20261225-062001.bak`, by UTC. No other file is replaced or removed. Owner, group, mode and access list stay, other attributes get lost.
 
 - **Close all other editors and pause sync first.** Two simultaneous saves can go unseen, even with status 0.
@@ -77,7 +86,8 @@ fn with_password(file: &[u8], secret: &Secret, index: usize, new: &[u8], now: u6
 
 - `open` checks the header and each block before it decrypts, then unpacks. `read_content` gives all of the content, byte for byte: fields, and pieces of the document.
 - `read_vault` views it as groups, entries, fields, attachments and earlier versions.
-- `Document` can be changed: `set_fields`, `add_entry`, `move_entry`, `recycle`, `add_group`, `rename_group`. Pass a Unix time in seconds, also for a group rename. A change gives a new document. For `set_fields`, `Ok(None)` means there is nothing to save. In `Ok(Some(edit))`, `edit.document` has time `edit.modified` on the entry. `edit.dropped` counts all versions removed, including the one just replaced if `edit.replaced_dropped` is true.
+- `Document` can be changed: `set_fields`, `add_entry`, `move_entry`, `recycle`, `add_group`, `rename_group`. Pass a Unix time in seconds, also for a group rename. A change gives a new document.
+- For `set_fields`, `Ok(None)` means there is nothing to save. In `Ok(Some(edit))`, `edit.document` has time `edit.modified` on the entry. `edit.dropped` counts all versions removed, including the one just replaced if `edit.replaced_dropped` is true.
 - `seal` makes the file, under the header and secret that you give it. Its random parts are new: `Fresh` works once.
 - A crash can leave a core file with passwords. Call `prctl_set_dumpable(4, 0)` first, as `kdbx_cli` does.
 
@@ -151,6 +161,7 @@ AnTT checks these theorems, without axioms or gaps. [container/specs](container/
 - **`read_vault`:** all groups, entries, versions, fields and attachments of the document are there, in order, each value in its own field and entry.
 - **`seal`:** the file is, as `open` defines it, one with this secret and all fields and pieces of the document in their order. Only the protected values are encrypted anew, and open to the same bytes. All header fields but the random ones are the old ones.
 - **Edits:** each has the steps of [Edits](specs/Edits.antt), in this order, and a step keeps all pieces before and behind its place. The view afterwards is the one before with exactly this edit.
+  - Across successive changes of one entry, each edit and move advances its stored modification time. A move also advances its location time.
   - A value goes into the field with its key. A name, time or setting goes into the only element for it, or a new one if there is none.
   - After a change of fields, the earlier versions are the end of the old list and one copy of the entry as it was, without its history. The limits can leave none.
   - The bin is the group whose id the settings have, if they want one, and the entry isn't in it. It is made only if there is none. From 4.1 on, the entry says where it was.
