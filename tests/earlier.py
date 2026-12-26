@@ -34,6 +34,8 @@ def check(program, xc):
         report = run(program, "lost", *options, a, b, m, passwords=3)
         assert report.returncode == 1, report
         assert b"hidden" not in report.stdout + report.stderr
+        assert report.stdout.splitlines()[-2] == (
+            b"Missing values from earlier versions, counted once per copy and entry: 3. Keep the originals.")
         lines = [s for s in report.stdout.decode().splitlines() if ", earlier version " in s]
         assert lines == ["Copy 1, entry 1, earlier version 1, " + label + ": missing from MERGED and its history"
                          for label in ("password at field 2", "protected field 3", "attachment 1")], lines
@@ -41,7 +43,9 @@ def check(program, xc):
     m.write_bytes(database([(1, [past, Version(20, "hidden-now")]), (2, [past])],
                            limit=1, spare=[b"spare"]))
     report = run(program, "lost", a, b, m, passwords=3)
-    assert report.returncode == 0 and b"earlier version" not in report.stdout, report
+    assert report.returncode == 0 and b"earlier version" not in report.stdout and b"Missing values" not in report.stdout, report
+    help_text = run(program, "lost", "--help")
+    assert help_text.returncode == 0 and b"A whole earlier version can be gone" in help_text.stdout
 
 
 if __name__ == "__main__":

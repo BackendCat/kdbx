@@ -99,6 +99,9 @@ def lost(program, *args, covered=(), password=b"pass\n" * 3, status=0, output=su
     assert not result.stderr, result.stderr
     lines = text.decode().splitlines()
     assert lines.pop() == WARNING
+    earlier = sum(", earlier version " in line for line in lines)
+    if earlier:
+        assert lines.pop() == f"Missing values from earlier versions, counted once per copy and entry: {earlier}. Keep the originals."
     if status == 5 and "Short or pruned" not in lines[-1]:
         assert lines.pop(-2) == ACTION
     if any("same file." in line or "same bytes as MERGED" in line or "has every entry version" in line for line in lines):

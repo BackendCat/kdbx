@@ -24,13 +24,14 @@ Copy 1 is A, copy 2 is B. Give each file its own password in order, even when eq
 Skip key-only files. After the last password, scripts must end input. Extra input gives status 2.
 With no passwords to read, input stays untouched. Use -- before paths that start with a dash.
 Compare every current field and attachment by UUID, name and bytes. Use --all for current matches too.
-Missing values unique to source history give 1. Locate them with show --history FILE --number N.
+Find earlier versions with show --history FILE --number N. Keep both originals.
 Use list --numbers on the unchanged files for entry numbers. Check reference targets and clocks separately.
 Exit 5: check both copies. A source value is no longer current, even after a deliberate edit, or an entry moved into a bin.
 Also check for a value put back in MERGED or an entry version no source has.
-Exit 1: repeated sources, a copy holding every MERGED version
-or a value that was put back in every copy before this merge.
-Exit 0: all checked values are current and no warning was found. Earlier merges can hide a loss.
+Exit 1: missing values from source history, repeated sources, a copy holding
+every MERGED version or a value put back in every copy before this merge. Exit 5 takes priority.
+Exit 0: current values remain current and earlier values survive somewhere in MERGED.
+This checks individual values. A whole earlier version can be gone. Earlier merges can hide a loss.
 Exit 3 for wrong credentials, 2 for other failures. Discard any partial output.";
 
 const REVIEW: u8 = 1;
@@ -639,6 +640,7 @@ impl Summary {
         self.urgent.extend(self.absent);
         self.urgent.extend(self.signs);
         self.urgent.extend(self.known);
+        let earlier = self.earlier.len();
         self.urgent.extend(self.earlier);
         self.urgent.extend(self.lines);
         if self.moved {
@@ -661,6 +663,9 @@ impl Summary {
                     totals.push_str(&format!(" Of those needing a check, {} missing, {} only in history.", self.missing, self.history));
                 }
                 self.urgent.push(totals);
+            }
+            if earlier > 0 {
+                self.urgent.push(format!("Missing values from earlier versions, counted once per copy and entry: {earlier}. Keep the originals."));
             }
         }
         self.urgent.push(SCOPE.to_string());

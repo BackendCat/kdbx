@@ -164,8 +164,8 @@ Supply one password per line for A and MERGED. A concurrent save can invalidate 
   own references. Protection and group paths do not affect a match. The command refuses duplicate
   current UUIDs. It assigns each earlier version to its enclosing entry. For each entry, a value found only in source history
   and missing from the result gives 1 unless a stronger warning applies.
-  The first such location per value in each copy is shown. Totals count
-  current fields and attachments only. This extra check is tested in
+  The first such location per value in each copy is shown. Missing earlier
+  values have a separate count after the totals for current fields and attachments. This extra check is tested in
   `earlier.py` and `survival.py`. Check complete versions, reference targets
   and clock settings separately.
 - A bin entry can still match. A move into the result's bin or a source bin, including subgroups,
