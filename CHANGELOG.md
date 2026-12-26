@@ -9,6 +9,13 @@
   Setting an absent field to empty leaves it absent. An unchanged entry costs no history and makes no backup.
 - Library callers pass a Unix time to `rename_group`. `set_fields` returns `Ok(None)` for no change or
   `Ok(Some(Edit))` with the document, modification time, number dropped and flag for the replaced entry.
+- A failed report after a save now returns 4, even if both outputs fail. Status 2 means this command did not save FILE.
+  After 4 or an interruption, check FILE and its copies before retrying, especially before a second `add`.
+- End each new entry password with LF or CRLF. Scripts that used EOF must add a newline. The file password can still end at EOF.
+  `--generate` needs no entry password line.
+- An unchanged edit checks again for a competing save and warns about hidden files just as a save does.
+- Narrowed the merge, full disk and interruption promises. A successful merge can lose a change, history or attachment.
+  [Keep and compare both copies](docs/guarantees.md#two-computers). List again after sync. A path cannot identify the bin.
 
 ## 0.2.1 - 2026-12-25
 

@@ -19,7 +19,7 @@ Tests are in `tests/`, named as `file: function`.
 | A file of version 3 or of another one that kdbx can't read is named as that, and not as a wrong password. If the password seems wrong, the message says that a hardware key could be missing | tests | `program.py: messages`, `compare.py: wrong_files` |
 | Without `--reveal`, no `Password` and no protected value is printed, also not of earlier versions, nor found by `find` | tests | `program.py: what_is_hidden`, `values` |
 | No text of a file can send control characters to the terminal or stand for another entry | tests | `program.py: printed_paths`, `values` |
-| A title that fits two entries is refused, and both are listed. A path that only one entry has goes before titles, so a new entry is not taken for a removed one with its title | tests | `program.py: names`, `printed_paths` |
+| A unique matching path goes before a title. If more than one entry still matches, the program lists them and refuses to choose | tests | `program.py: names`, `printed_paths` |
 | `show` tells on the standard error if a value only refers to another entry (`{REF:...}`) | tests | `program.py: references` |
 | Looking changes no file | tests | `program.py: looking` |
 | A crash leaves no core file with passwords, and other programs of the user can't read the memory of this one. If the system does not allow that, the program says so | tests, by what the kernel lets others see | `program.py: no_core_file` |
@@ -36,11 +36,12 @@ Tests are in `tests/`, named as `file: function`.
 | A field change returns the exact number of versions removed. The previous entry is last in history or the returned flag says it was removed | proof for the view and return values, tests for the byte budget | `AreFieldsSet`, [the-replaced-stays-or-is-told](../specs/Lemmas/Revisions.antt), `edits.py: limits_of_keepassxc` |
 | A field edit returns a changed document only for a difference in fields or protection. An absent field given an empty value stays absent | proof for the library, tests for skipping the save | `set_fields`, `Compared`, `with_value`, `revisions.py: empty` |
 | `edit` prints how many versions were removed, whether the one just replaced survived, the backup path and a warning if the entry is ahead | tests | `revisions.py: growth`, `limited`, `rollback` |
-| `remove` moves the entry whole into the bin of the file, and deletes nothing. Without a bin it refuses | proof for the move, tests for the refusals | `recycle`; `edits.py: every_refusal`, `saving.py: commands` |
+| `edit` keeps the entry as it was, as its last earlier version, unless the limits of the file leave none | proof; tests for how much a limit in bytes leaves | `set_fields` (`AreFieldsSet`); `edits.py: limits_of_keepassxc` |
+| `remove` moves the entry whole into the bin of the file, and deletes nothing. It creates a missing bin if enabled and refuses if disabled | proof for the move, tests for creation and refusal | `recycle`, `edits.py: every_edit`, `every_refusal`, `saving.py: commands` |
 | `add`, `edit` and `remove` name the path of the entry. If a number and a title are given and don't fit, nothing is done | tests | `saving.py: commands`, `program.py: names` |
 | Each save draws new random values, and never uses those of a save that failed | proof that they are used, tests that they differ | `IsRenewed`; `whole.py: is_fresh`, `after_an_error` |
 | A generated password has only the 64 characters, each as likely as the others | tests | `saving.py: generating` |
-| An empty new password is refused. At a terminal, one typed in two ways is too | tests | `saving.py: commands`, `program.py: new_password_in_a_terminal` |
+| A typed entry password needs a nonempty line ending in LF or CRLF. Spaces stay. Both terminal answers must be complete and match. The file password can end at EOF. `--generate` reads no entry password | proof that a prefix returned by `before_lf` followed by LF equals its input, tests for the rest | `saving.py: password_lines`, `commands`, `program.py: new_password_in_a_terminal` |
 
 **Keep the file**
 
@@ -49,9 +50,9 @@ Tests are in `tests/`, named as `file: function`.
 | Before FILE gets its new content, that was read back from the disk, opened, and found to be the document that was meant | proof for the comparison, tests for the order | `is_same_as`; `saving.py: every_call`, `another_save_at_any_moment` |
 | Wherever a save is killed, the old file is there, byte for byte, as FILE or beside it | tests | `saving.py: every_call` |
 | The same at a power cut | tests that the calls which wait for the disk come in the right order; no test cuts the power | `saving.py: order_for_the_disk` |
-| A full disk changes nothing, and is told | tests | `saving.py: full_disk`, `every_call` |
+| If the new file cannot be written in full, FILE keeps its old contents. A later disk error can leave a change in place | tests | `saving.py: full_disk`, `every_call`, `lost_report` |
 | No save replaces or removes a `.bak` or any other file, also with many saves in one second | tests | `saving.py: what_a_save_could_harm`, `nothing_removed_after_the_first_name` |
-| Status 2 without `the file is changed, but` means that FILE is as it was; status 4 says what each name holds | tests | `saving.py: every_call`, `report_is_true` |
+| Status 2 means this command did not save FILE. Status 4 means names changed and the save or its report failed, so check FILE and its copies before retrying. Neither output has to work | proof of the 2 or 4 choice in `failure_status` given whether the file changed, tests for when it is called and for other failures | `saving.py: every_call`, `report_is_true`, `lost_report`, `left_over` |
 | Nobody who could not read or write FILE before can do so after a save, or at any moment of it: the new file and the `.bak` have its mode and its access list (`setfacl`), and none if FILE has none | tests | `saving.py: rights` |
 | Owner and group stay, or the save is refused | tests for the group; the owner goes by the same call, and a test of it would need root | `saving.py: group` |
 | A link stays a link. A second hard link or a read-only FILE is refused | tests | `saving.py: kinds_of_files`, `what_a_save_could_harm` |
@@ -82,7 +83,59 @@ save of 4 GiB or more now returns an error. The usual content limit stays at 512
 | KeePassXC reads a changed file as it reads the same change made by hand | tests | `edits.py: edited` |
 | A file that KeePassXC wrote, with history, attachments and custom data, can be changed here, and KeePassXC gives the attachment back | tests | `whole.py: written_by_keepassxc` |
 | In KeePassXC 2.8.0 a later local edit wins over its own ancestor in either merge order, including two changes within one second and a clock rollback | tests | `revisions.py: linear`, `rollback`, `whole.py: merged` |
-| After a killed save the next one works, and names the hidden file that is left. It never names one of a save that is running | tests; while one is running, the next is refused | `saving.py: every_call`, `left_over` |
+| In one example with edits to **different entries**, KeePassXC merged the expected current passwords and paths in both directions. This says nothing about competing versions, history or attachments | tests on that example | `whole.py: merged` |
+| After a successful save or an unchanged edit, the program checks for hidden files under the folder lock. It warns of matches or a failed scan and leaves the files alone | tests | `saving.py: every_call`, `left_over`, `retry` |
+
+## Two computers
+
+**Keep both originals, including any conflict copy, outside sync.** Close other editors and pause sync first. Merge into a third copy.
+A successful merge, even one that reports no changes, can silently omit a password, an earlier version or an attachment.
+Two computers can change the same entry in the same second. Even successive edits in KeePassXC can share a second.
+Different current times do not rule out a tie in history. An edit of a restored copy can pair a new user name with an old password.
+The missing value may be absent from history and every `.bak`, since a backup is the file *before* a save.
+
+| What to check | Why |
+|---|---|
+| Open each input and the result with its own password and key file | KeePassXC keeps the destination's credentials, even an old password. Changing the file password leaves older copies, backups and cloud versions under their old keys. Keep the means to open them |
+| List each copy afresh. Check the entry ID when possible | A listing lasts only until the file changes. Even a number and title together can select another account after a sync, replacement or restore |
+| Check which group is the configured bin | If each copy created a bin, both groups can survive the merge under the same name. Only one is the configured bin. A path cannot establish membership |
+| Keep a readable copy before any save by another editor, even a file password change | A rewrite can drop pieces that editor does not know. A later save here cannot bring them back |
+
+### Compare the copies
+
+For example, run these on `A.kdbx`, then repeat for `B.kdbx` and the reopened `merged.kdbx`. Use a private terminal.
+`--reveal` prints passwords, including old ones. Keep them out of logs and shared scrollback.
+
+```sh
+./kdbx.sh list A.kdbx
+./kdbx.sh show --history --reveal A.kdbx Bank
+keepassxc-cli show --show-attachments A.kdbx Bank
+```
+
+Check all changed entries, including moves and removals. Compare fields in the current **and earlier** versions.
+Use each file's own path. For ambiguous names use a fresh `--number N` here. KeePassXC 2.8 shows the UUID and current
+attachment names and sizes. If you cannot identify the right entry in each file, keep both.
+
+Equal names and sizes can hide different bytes. In a private directory outside sync with just the three database copies,
+export the current attachment from each under a separate name. These files are **unencrypted**. Check that every export succeeds before comparing.
+
+```sh
+keepassxc-cli attachment-export A.kdbx Bank scan A.scan
+keepassxc-cli attachment-export B.kdbx Bank scan B.scan
+keepassxc-cli attachment-export merged.kdbx Bank scan merged.scan
+cmp A.scan merged.scan
+cmp B.scan merged.scan
+```
+
+A difference needs a decision about which versions to keep. These commands cannot check historical attachment bytes or
+unknown extensions. Keep the originals until you can account for everything you need from both, including those pieces.
+
+## If a save stops
+
+After status 4 or a signal, keep copies of FILE, every `FILE.*.bak` and every hidden `.FILE.saving-...` before trying again.
+A signal can come after the save and before the message. Check for the entry before repeating `add` or you can get two.
+A hidden file may be incomplete or hold the only copy of a change. If FILE is missing between two renames, open and compare
+the copies first, then restore a copy of the one you choose. Keep the others until you have checked the restored file.
 
 ## How much memory
 
@@ -95,8 +148,8 @@ Measured with version 0.2.1, the key apart, which takes up to 1 GiB before that:
 | One text of 100 MiB in the document | 0.2 GB | 0.8 GB |
 | One attachment of 100 MiB | 0.3 GB | 0.6 GB |
 
-The last two grow with their length, up to 512 MiB for all of the content. A file can be at both limits, so add them. With less memory the program ends
-by a signal and without a message, and FILE is as it was. For files by others set a limit yourself, such as `ulimit -v 2000000`.
+The last two grow with their length, up to 512 MiB for all of the content. A file can be at both limits, so add them. With less memory the program can end
+by a signal without a message. Check FILE before trying again. For files by others set a limit yourself, such as `ulimit -v 2000000`.
 
 ## What we rely on
 
@@ -120,11 +173,19 @@ by a signal and without a message, and FILE is as it was. For files by others se
   has passed that time. KeePassXC can give your next change an earlier date. Merging with the future copy
   can then remove the new password even from history. See `revisions.py: conflicts`, `different_fields`, `restored`, `limited`.
 - **That `.bak` files are cleared.** Every save adds one of full size. Delete old ones yourself, and keep a few.
+- **The clock.** It dates `.bak` files. Editors can use entry times to choose between changes.
+
+## What we do not promise
+
+- **That a removed or changed password is gone.** Copies may remain in the bin, history or backups. Change it at the service.
+- **That a merge preserves either change.** Check [both copies](#two-computers) even when the clocks are right. If an entry is dated ahead,
+  wait until the clock passes that time before editing it elsewhere. An earlier timestamp can lose even the new password.
+- **That `.bak` files are cleared.** Every save adds one of full size. Retire old copies yourself after checking what you can recover.
 - **That two programs can write at once.** Close the others and pause what syncs the file.
 - **Safety from a program with the user's rights that is meant to harm**, or from one with more rights. Nothing is wiped from memory, and it can get into the swap.
 - **That a program on top of the library leaves no core file.** Only the program can switch them off: `prctl_set_dumpable(4, 0)` before it asks for a password.
 - **Other attributes than the access list of Linux** after a save. Set them again.
-- **That an entry in the bin or an expired one is marked.** The path of the first begins with the name of the bin. For the second use KeePassXC.
+- **That an entry in the bin or an expired one is marked.** Group names can repeat. Check bin membership and expiry in KeePassXC.
 - **Reading old files.** Version 3.1 and older: save it as KDBX 4 in KeePassXC. A `.kdb` of KeePass 1 is called no KeePass file.
 - **Files that need a hardware key.**
 - **Any strength of key, or speed.** Over 1 GiB for Argon2 or 100 million rounds of AES is refused. AES takes about 40 times as long as in

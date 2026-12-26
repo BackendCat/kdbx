@@ -43,9 +43,9 @@ earlier versions: 1, which `--history` prints
 | `remove FILE ENTRY` | Moves the entry to the recycle bin. |
 | `generate` | Prints a random password. `add` and `edit` take `--generate` to draw one, and all three `--length N`. |
 
-ENTRY is a title or path as `list` prints it, `--number N`, or both, which must fit. Numbers are good until the next change. `--help` has the rest.
+ENTRY is a title or path as `list` prints it, `--number N`, or both, which must fit. List again after any change, sync or restore. Even the same number and title can now select another entry. A path alone cannot identify the recycle bin. `--help` has the rest.
 
-Passwords come from the input: that of the file, then a new one, not empty. [kdbx.sh](programs/kdbx_cli/kdbx.sh) hides what is typed.
+Give the file password first unless you use `--no-password`. It can end at EOF. For `add` and `edit --password`, end the new entry password with LF or CRLF. Spaces stay. An empty or unfinished line is refused. [kdbx.sh](programs/kdbx_cli/kdbx.sh) hides what you type. Press Enter both times. `--generate` reads no entry password.
 
 **After an edit**, check how many earlier versions the file removed and whether it kept the one you just replaced.
 If it removed that one, keep the named `.bak` for recovery. Setting a missing URL or user name to empty leaves it absent.
@@ -56,11 +56,12 @@ If `edit` says the entry is ahead, wait until the other clock has passed the pri
 Another editor can date the next change earlier. A merge can then lose it even from history.
 Changes on separate copies can also disappear. Check fields, earlier versions and attachments before deleting either copy.
 
-**A save** writes the new file beside the old one, reads it back from the disk, opens it and compares. Then they exchange names, and the old file becomes `FILE.20261225-062001.bak`, by UTC. No other file is replaced or removed. Owner, group, mode and access list stay, other attributes get lost.
+**A save** writes the new file beside the old one, reads it back from the disk, opens it and compares. It exchanges names where possible. Otherwise it renames the old file first, so FILE can be absent briefly. The old file becomes `FILE.20261225-062001.bak`, by UTC. No other file is replaced or removed. Owner, group, mode and access list stay, other attributes get lost.
 
 - **Close all other editors and pause sync first.** Two simultaneous saves can go unseen, even with status 0.
-- Status 4 says that names were changed, then something went wrong. **After it or a killed save,** first copy FILE, its `.bak` files and each hidden `.FILE.saving-...`, then see `--help`.
-- Old files stay, and open with the password that FILE had then.
+- Status 2 means this command did not save FILE. **Status 4 means names changed and the save or its report failed, so check FILE and its copies before retrying.** This holds even if neither output worked.
+- Treat interruption like status 4. Copy FILE, its `.bak` files and each hidden `.FILE.saving-...` first. Open the copies before repeating `add` or you may get two entries. Even an unchanged edit looks for hidden files and leaves them in place.
+- **Before a merge or a rewrite by another program**, [keep both copies and compare](docs/guarantees.md#two-computers). Even a successful merge can lose a password or attachment. Old copies still open with their old passwords.
 - Refused: beside a lock file of KeePassXC or KeePass, for a read-only FILE or one with a second hard link, and on NFS and older FUSE.
 
 ## The library

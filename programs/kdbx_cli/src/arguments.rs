@@ -18,11 +18,12 @@ TEXT of `find` is looked for in paths, in all fields but the hidden ones, and in
 small letters are the same, character by character.
 ENTRY is a title or a path, as `list` prints it. A path of exactly one entry goes before a title. `--number N`, the number that
 `list` and `find` print, can stand in its place, or beside it, and then both have to fit. Numbers are good until the next change
-of the file. What follows `--` is no option.
+of the file. List again after a sync or restore. Even the same number and title can now mean another entry.
+What follows `--` is no option.
 Protected fields and `Password` are hidden. An entry with a protected title has only its number, and so has one with two
 titles. `(protected)` and `(more than one title)` stand for these, so a title that ends in one of them needs its number too.
 `show` says on the standard error if a value only refers to another entry, by {REF:...}. It does not say if an entry has expired.
-An entry was removed if its path begins with the recycle bin.
+A path cannot tell you whether an entry is in the recycle bin. A merge can leave two groups with that name.
 
 options: --key-file PATH  the key file that belongs to the password
          --no-password    the file has no password, only a key file
@@ -35,9 +36,10 @@ options: --key-file PATH  the key file that belongs to the password
          --length N       draw this many characters, 20 if it isn't said. Each is one of 64: letters, digits, `-` and `_`
          --help           print this
 
-The password of the file is the first line of the input, and a new one of an entry is the next line, which can't be empty. No
-password is taken as an argument, since other programs can see those. A terminal has to hide what is typed: `kdbx.sh` beside
-this program sees to that.
+Give the file password first unless you use `--no-password`. It may end at EOF. For `add` or `edit --password`, give the new
+entry password on a line of its own. End it with LF or CRLF. Spaces stay. Empty or unfinished lines are refused.
+At a terminal use `kdbx.sh` to hide what you type and press Enter after each answer. `--generate` reads no entry password.
+Passwords never go in arguments, which other programs can see.
 
 `add`, `edit` and `remove` write a new file, open it again and compare, and only then give it the name of the old one. The old
 file stays beside it, as FILE.20261225-062001.bak with the time of the save in UTC. No save replaces or removes such a file, so
@@ -46,21 +48,22 @@ out, a new one protects neither these files nor their copies in a cloud. `edit` 
 versions, as many as the file wants, and writes nothing if all is so already. `remove` moves the entry to the recycle bin.
 
 Close all other editors of the file and pause what syncs it, before you change it. Two saves at the same time can go unseen,
-even with status 0. With status 4, or after a save that was cut short, keep copies of FILE, of each FILE.*.bak and of each
-hidden .FILE.saving-..., before you try again. The hidden one can be this change, the old file, a save of another program, or
-only a part of a file. Open the copies, and see which has the latest entries. If FILE is gone, give a copy of that one the name.
-A save names the hidden files that earlier ones left, and leaves them there: delete them when you have what you need.
+even with status 0. After status 4 or an interruption, copy FILE, each FILE.*.bak and each hidden .FILE.saving-... first.
+A hidden file can hold this change, the old file, another save or only part of a file. A save or an unchanged edit names
+such files and leaves them there. Open the copies before retrying. A second `add` can make a duplicate.
+
+Before a merge keep both copies outside sync. Even a successful merge can lose a password, earlier version or attachment,
+especially for changes in the same second. Compare both inputs with the reopened result using `list` and `show --history`.
+Check attachment bytes separately. Keep every copy with data you still need.
 
 Control characters are printed as \\u{...}, and then a backslash as two. In paths and names a backslash is always printed as
 two, in values only behind the word `escaped`.
 
 ends with 0  it was done
           1  nothing was found, more than one entry, or one that has another number
-          2  nothing was saved, and the standard error says why. Only if that says `the file is changed, but`, the save
-             was done and its message could not be printed: don't repeat it
-          3  the password or the key file is wrong
-          4  names were changed, and then something failed or was not as it should be. The standard error says what each
-             name holds. The change may be in FILE: look before you repeat it";
+          2  this command did not save FILE
+          3  the file could not be opened with this key
+          4  names changed and the save or its report failed, so check FILE and its copies before retrying";
 
 const USUAL_LENGTH: usize = 20;
 const MOST_LENGTH: usize = 1024;
