@@ -79,7 +79,7 @@ fn place_in_words(place: Place) -> String {
     let words = match place {
         Place::Header => "its header is malformed, or not what was written",
         Place::Block(number) => return format!("the password is right, and block {number} is not what was written"),
-        Place::End => "there is something behind its end",
+        Place::End => "there is something behind its end. Keep a copy of this file. If KeePassXC opens it, saving a change there drops the extra bytes",
         Place::Packing => "the content can't be unpacked",
         Place::Fields => "the fields of the content don't fit together",
         Place::Document => "the document inside is not one that KeePass writes",

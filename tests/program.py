@@ -306,6 +306,9 @@ def messages():
     ]:
         FILE.write_bytes(seal(payload, **more))
         fails(name, ["list", FILE], NOT_DONE, message)
+    FILE.write_bytes(seal(whole) + bytes(36))
+    fails("a second empty block", ["list", FILE], NOT_DONE,
+          damaged + "there is something behind its end. Keep a copy of this file. If KeePassXC opens it, saving a change there drops the extra bytes")
     for name, shown in [(b"\xfe", r"\x{fe}"), (b"\xff", r"\x{ff}"), (b"\x80", r"\x{80}"), (b"\xc2\x80", r"\u{80}"), (rb"\x{80}", r"\\x{80}")]:
         fails(f"a file named {name}", ["list", os.fsdecode(name)], NOT_DONE, f"{shown}: No such file or directory (os error 2)")
     save(one(title("alpha")))

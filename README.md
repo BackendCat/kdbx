@@ -162,6 +162,7 @@ Then put `"@kdbx//:kdbx"` in your `deps`.
 | Key from the password | Argon2d, Argon2id, AES | Argon2 of version 0x10, with a secret or with associated data |
 | Key files | XML 1.0 and 2.0 in UTF-8, 32 bytes, 64 hexadecimal characters, the hash of any other file | XML key files in UTF-16, or with comments, CDATA or entities |
 | Packing | none, gzip | gzip with flags, or of several members |
+| Behind the last block | nothing | anything else. Keep a copy of this file before saving a change in KeePassXC, which drops the extra bytes |
 | Encoding | UTF-8, and US-ASCII only to read | any other that the document names |
 | Document | the five entities of XML, numbered characters | document types; CDATA, or comments inside a text; entities in attributes and in protected values |
 
