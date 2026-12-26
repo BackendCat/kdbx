@@ -52,8 +52,8 @@ End it with LF or CRLF: an empty or unfinished line is refused, and spaces stay.
 other programs can see those. A terminal has to hide what is typed: `kdbx.sh` beside this program sees to that.
 At a terminal a new entry password can have at most 4094 bytes. For longer ones use a pipe.
 Outside a terminal, `lost`, `add`, `edit` and `remove` wait for EOF after the last password and refuse extra input.
-With no password to read they leave input alone. Take only the password from `pass show`, without the notes:
-`file_password=$(pass show NAME | head -n 1)`.
+With no password to read they leave input alone. In Bash, take only the password and stop if `pass show` fails:
+`file_password=$(set -o pipefail && pass show NAME | sed -n '1p') || exit 1`.
 
 `add`, `edit` and `remove` write a new file, open it again and compare, and only then give it the name of the old one. The old
 file stays beside it, as FILE.20261225-062001.bak with the time of the save in UTC. No save replaces or removes such a file, so

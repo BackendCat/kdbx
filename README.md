@@ -127,10 +127,10 @@ In the example, that shows Work/Mail. You can also use the number alone with `ed
 
 Passwords come from standard input. To set an entry password, give it on its own line after the file password. If that is empty or has no newline at its end, it is refused, as a program that broke off looks the same. [kdbx.sh](programs/kdbx_cli/kdbx.sh) hides what is typed. At a terminal, give at most 4,094 bytes for a new entry password. Use a pipe for longer ones.
 
-In scripts, `lost`, `add`, `edit` and `remove` wait for EOF after the last password and refuse extra input. With no password to read, they leave input alone. Take only the first line of `pass show` so a note cannot become the new password. Keep both `&&` checks.
+In scripts, `lost`, `add`, `edit` and `remove` wait for EOF after the last password and refuse extra input. With no password to read, they leave input alone. Take only the first line of `pass show` so a note cannot become the new password. Use Bash and keep both `&&` checks. With `pipefail` a failed `pass show` stops the edit even if it printed a password first. `sed` reads the rest so it does not close the pipe early.
 
-```sh
-file_password=$(pass show NAME | head -n 1) &&
+```bash
+file_password=$(set -o pipefail && pass show NAME | sed -n '1p') &&
   new_password=$(the-program) &&
   printf '%s\n%s\n' "$file_password" "$new_password" | ./kdbx.sh edit --password FILE ENTRY
 ```
