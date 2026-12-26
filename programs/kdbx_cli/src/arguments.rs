@@ -6,7 +6,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 
 pub const USAGE: &str = "\
-usage: kdbx_cli list [OPTIONS] FILE
+usage: kdbx_cli list [OPTIONS] [--numbers] FILE
        kdbx_cli lost [OPTIONS] FILE
        kdbx_cli lost [--all] [OPTIONS] A [OPTIONS] B ... [OPTIONS] MERGED
        kdbx_cli find [OPTIONS] FILE TEXT
@@ -33,6 +33,7 @@ A path cannot tell you whether an entry is in the recycle bin. A merge can leave
 
 options: --key-file PATH  the key file that belongs to the password
          --no-password    the file has no password, only a key file
+         --numbers        list only numbers. If paths exceed 64 MiB, use this and then show FILE --number N
          --number N       the entry with this number, and with this title or path if that is given too
          --reveal         print hidden values too, such as the password
          --history        print the earlier versions of the entry too, and their earlier versions
@@ -112,6 +113,7 @@ impl Call {
 
 pub enum Task {
     List,
+    Numbers,
     Find(Vec<u8>),
     Show { entry: Selector, reveals: bool, with_history: bool },
     /// `group` is a path as it is printed. `None` is the outermost group.
@@ -145,6 +147,7 @@ pub struct Selector {
 /// The options, each of which only some commands take. What a command takes out is `None` or `false` afterwards.
 #[derive(Default)]
 struct Options {
+    numbers: bool,
     number: Option<usize>,
     length: Option<usize>,
     group: Option<Vec<u8>>,
@@ -169,6 +172,7 @@ impl Options {
             (self.with_history, "--history"),
             (self.asks, "--password"),
             (self.generates, "--generate"),
+            (self.numbers, "--numbers"),
             (self.number.is_some(), "--number"),
             (self.length.is_some(), "--length"),
         ];
@@ -215,6 +219,7 @@ pub fn request(arguments: Vec<OsString>) -> Result<Request, String> {
             b"--version" => return Ok(Request::Version),
             b"--key-file" => key_file = Some(PathBuf::from(value()?)),
             b"--no-password" => has_password = false,
+            b"--numbers" => options.numbers = true,
             b"--number" => options.number = Some(count(value()?)?),
             b"--length" => options.length = Some(count(value()?)?),
             b"--group" => options.group = Some(bytes(value()?)),
@@ -259,6 +264,7 @@ pub fn request(arguments: Vec<OsString>) -> Result<Request, String> {
         return Err("`--no-password` needs `--key-file`".to_string());
     }
     let task = match command.as_bytes() {
+        b"list" if std::mem::take(&mut options.numbers) => Task::Numbers,
         b"list" => Task::List,
         b"find" => Task::Find(text.take().ok_or_else(|| missing("TEXT"))?),
         b"show" => Task::Show {

@@ -19,6 +19,7 @@ import sealing
 import tracing
 from checking import BUILT, ENVIRONMENT, WORK, check, report, run, wait_until_it_has_read
 from expected import one, string, title
+from trees import identity
 from sealing import Stream, content, seal
 
 PROGRAM = BUILT / "kdbx_cli"
@@ -125,26 +126,55 @@ def looking():
 
 def long_paths():
     """Each path repeats the names of its groups. A file of 94 KB could print 13 GB."""
-    refused = "the paths of its groups and entries take more than 64 MiB together, which is refused"
+    refused = "group and entry paths exceed 64 MiB. Use `list --numbers FILE`, then `show FILE --number N`"
     group = "<Group><Name>" + "n" * 99 + "</Name>"
     behind = lambda more: one(title("t")).replace("</Entry></Group>", "</Entry>" + more + "</Group>")
     nested = lambda count: behind((group + "<Entry>" + title("t") + "</Entry>") * count + "</Group>" * count)
-    # An entry and its group in each level: 2 * 100 * (1 + 2 + ... + levels) bytes.
     save(nested(800))
     status, printed, _ = program("list", FILE)
     check("paths of 64 MB", (status, printed.count("\n"), len(printed) > 32_000_000), (DONE, 801, True))
+    del printed
     save(nested(830))
     before = FILE.read_bytes()
-    for arguments in (["list", FILE], ["find", FILE, "zz"], ["show", FILE, "--number", "1"], ["edit", "--generate", FILE, "--number", "1"]):
+    for arguments in (["list", FILE], ["find", FILE, "t"], ["show", FILE, "t"], ["edit", "--generate", FILE, "t"],
+                      ["remove", FILE, "t"], ["add", "--generate", FILE, "new"], ["edit", "--generate", FILE, "--number", "1", "wrong"]):
         fails(f"{arguments[0]}: paths above 64 MiB", arguments, NOT_DONE, refused)
     check("nothing was written", FILE.read_bytes() == before, True)
-    # The name of one group above many entries.
-    save(behind("<Group><Name>" + "n" * 70_000 + "</Name>" + ("<Entry>" + title("t") + "</Entry>") * 1000 + "</Group>"))
-    fails("a long name above many entries", ["list", FILE], NOT_DONE, refused)
+    prints("all numbers", ["list", "--numbers", FILE], list(map(str, range(1, 832))))
+    fails("no entry beyond the end", ["show", FILE, "--number", "832"], NOT_FOUND, NO_ENTRY)
+    prints("last entry", ["show", FILE, "--number", "831"], ["entry 831 (paths over 64 MiB omitted)", "  Title: t"])
+
+    # One group and 1023 entries share 65535 escaped bytes including the slash.
+    # The titles together add 1024 bytes, then 1025. The root name does not count.
+    name = "\\" * 32767
+    def wide(extra):
+        inside = "".join(f"<Entry><UUID>{identity(i)}</UUID>{title('t' if i < 1023 else 'tt' + extra)}</Entry>"
+                         for i in range(1, 1024))
+        return (f"<KeePassFile><Meta></Meta><Root><Group><UUID>{identity(2000)}</UUID><Name>root</Name>"
+                f"<Group><UUID>{identity(2001)}</UUID><Name>{name}</Name>{inside}</Group></Group></Root></KeePassFile>")
+    save(wide(""))
+    status, printed, _ = program("list", FILE)
+    check("exactly 64 MiB", (status, len(printed)), (DONE, 1023 * (65536 + 7) + 1))
+    del printed
+    save(wide("t"))
+    fails("one byte over, after escaping", ["list", FILE], NOT_DONE, refused)
+    fails("ambiguous title cannot expand into a diagnostic", ["show", FILE, "t"], NOT_DONE, refused)
+    status, printed, error = program("lost", FILE)
+    check("lost uses numbers alone", (status, name in printed + error, len(printed) < 1000), (DONE, False, True))
+    merged = WORK / "merged.kdbx"
+    merged.write_bytes(FILE.read_bytes())
+    status, printed, error = program("lost", "--all", FILE, FILE, merged, typed=b"pass\n" * 3)
+    check("a merge uses numbers alone", (status, name in printed + error, "1023" in printed), (1, False, True))
+    status, printed, _ = program("edit", "--title", "last", FILE, "--number", "1023")
+    check("edit by number", (status, "entry 1023 (paths over 64 MiB omitted)" in printed), (DONE, True))
+    status, printed, _ = program("show", FILE, "--number", "1023")
+    check("read back by number", (status, "  Title: last\n" in printed), (DONE, True))
+    status, printed, error = program("remove", FILE, "--number", "1023")
+    check("remove by number", (error or status, "entry 1023 (paths over 64 MiB omitted)" in printed), (DONE, True))
 
 
 def long_entries():
-    """A change of an entry takes time in proportion to what is in it. Each of these took 9 to 25 seconds."""
+    """Editing entries with many fields or retained versions used to take 9 to 25 seconds."""
     many = 20_000
     meta = "<Meta><HistoryMaxItems>{}</HistoryMaxItems><HistoryMaxSize>{}</HistoryMaxSize></Meta>"
     version = "<Entry>" + title("alpha") + string("Password", "old") + "</Entry>"

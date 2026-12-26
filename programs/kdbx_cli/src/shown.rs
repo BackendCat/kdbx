@@ -15,6 +15,26 @@ pub fn shown(text: &[u8]) -> String {
     line
 }
 
+/// Count the same escapes as shown without allocating a second copy of a large name.
+pub fn shown_len(text: &[u8]) -> usize {
+    let mut size = 0;
+    let mut escaped = String::new();
+    for chunk in text.utf8_chunks() {
+        for character in chunk.valid().chars() {
+            if is_dangerous(character) || character == '\\' {
+                escaped.clear();
+                push(&mut escaped, character);
+                size += escaped.len();
+            } else {
+                size += character.len_utf8();
+            }
+        }
+        // An invalid UTF-8 byte has two hex digits in its escape.
+        size += 6 * chunk.invalid().len();
+    }
+    size
+}
+
 fn push(line: &mut String, character: char) {
     if is_dangerous(character) {
         line.push_str(&format!("\\u{{{:x}}}", character as u32));

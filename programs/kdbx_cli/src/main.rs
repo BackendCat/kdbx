@@ -127,10 +127,11 @@ fn look(task: &Task, file: Vec<u8>, secret: &Secret) -> Result<(), Failure> {
     std::alloc::release_kept();
     let vault = read_vault(&content)?;
     drop(content);
-    needs_short_paths(&vault)?;
     let mut rows = rows(&vault);
     match task {
+        Task::Numbers => rows.iter().try_for_each(|row| print(row.number.to_string())),
         Task::Find(text) => {
+            needs_short_paths(&vault)?;
             rows.retain(|row| has_text(&vault, &vault.entries[row.index], text));
             if rows.is_empty() {
                 return Err(nothing_found());
@@ -138,14 +139,17 @@ fn look(task: &Task, file: Vec<u8>, secret: &Secret) -> Result<(), Failure> {
             each_line(&vault, &rows, print)
         }
         Task::Show { entry, reveals, with_history } => {
-            let row = the_row(&vault, rows, entry)?;
-            details(&vault, row.index, *reveals, *with_history)?;
+            let (row, label) = the_row(&vault, rows, entry)?;
+            details(&vault, row.index, label, *reveals, *with_history)?;
             for line in references(&vault, row.index, *with_history) {
                 let _ = note(&line);
             }
             Ok(())
         }
-        _ => each_line(&vault, &rows, print),
+        _ => {
+            needs_short_paths(&vault)?;
+            each_line(&vault, &rows, print)
+        }
     }
 }
 
@@ -153,7 +157,7 @@ fn needs_short_paths(vault: &Vault) -> Result<(), Failure> {
     if has_short_paths(vault) {
         return Ok(());
     }
-    Err(Failure::from("the paths of its groups and entries take more than 64 MiB together, which is refused".to_string()))
+    Err(Failure::from("group and entry paths exceed 64 MiB. Use `list --numbers FILE`, then `show FILE --number N`".to_string()))
 }
 
 /// Makes the change in memory, and then a new file with it.
@@ -170,11 +174,11 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
     let viewed = document.viewed()?;
     let document = viewed.document();
     let vault = viewed.vault();
-    needs_short_paths(vault)?;
     let rows = rows(vault);
 
     let (changed, message, time, history) = match task {
         Task::Add { group, title, values } => {
+            needs_short_paths(vault)?;
             let group = match group {
                 Some(path) => the_group(vault, path)?,
                 None => 0,
@@ -188,15 +192,18 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
                 }
             }
             let path = path(vault, group, &fields);
+            if path.len() > listing::MOST_PATHS / 2 {
+                return Err("the new path is too long to report twice. Shorten the group path or title".to_string().into());
+            }
             let clock = now()?;
             std::alloc::release_kept();
             let changed = viewed.adding_entry(group, fields, &new()?, clock)?;
             (changed, format!("the entry was added: {path}"), clock, None)
         }
         Task::Edit { entry, title, values } => {
-            let row = the_row(vault, rows, entry)?;
+            let (row, path) = the_row(vault, rows, entry)?;
+            let path = save_label(row, path);
             let has = &vault.entries[row.index].fields;
-            let path = printed_path(vault, &vault.entries[row.index]);
             let fields = new_fields(document, has, title.as_ref(), values)?;
             let clock = now()?;
             let history = document.future_history(vault, row.index, clock);
@@ -210,10 +217,10 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
             (edit.document, format!("the entry was changed: {path}\n{versions}"), edit.modified, history)
         }
         Task::Remove(entry) => {
-            let row = the_row(vault, rows, entry)?;
+            let (row, path) = the_row(vault, rows, entry)?;
+            let path = save_label(row, path);
             let clock = now()?;
             let history = document.future_history(vault, row.index, clock);
-            let path = printed_path(vault, &vault.entries[row.index]);
             let time = document.move_time(row.index, clock)?;
             std::alloc::release_kept();
             let changed = viewed.recycling(row.index, b"Recycle Bin", &new()?, opened.header.minor, clock)?;
@@ -315,7 +322,17 @@ fn the_group(vault: &Vault, path: &[u8]) -> Result<usize, Failure> {
     }
 }
 
-fn the_row(vault: &Vault, mut rows: Vec<Row>, selector: &Selector) -> Result<Row, Failure> {
+fn the_row(vault: &Vault, mut rows: Vec<Row>, selector: &Selector) -> Result<(Row, String), Failure> {
+    // A number alone requires neither path matching nor a list of alternatives.
+    // Never ignore a second selector, even when the paths are too long.
+    if let (Some(number), None) = (selector.number, &selector.text) {
+        if !has_short_paths(vault) {
+            let row = rows.into_iter().find(|row| row.number == number).ok_or_else(nothing_found)?;
+            return Ok((row, format!("entry {number} (paths over 64 MiB omitted)")));
+        }
+    } else {
+        needs_short_paths(vault)?;
+    }
     let failure = |message: String| Failure { message, status: NOT_FOUND };
     if let Some(number) = selector.number {
         rows.retain(|row| row.number == number);
@@ -335,7 +352,7 @@ fn the_row(vault: &Vault, mut rows: Vec<Row>, selector: &Selector) -> Result<Row
     }
     match rows.as_slice() {
         [] => Err(nothing_found()),
-        [row] => Ok(*row),
+        [row] => Ok((*row, printed_path(vault, &vault.entries[row.index]))),
         _ => {
             let mut message = "more than one entry is meant. Take one with `--number N`:".to_string();
             each_line(vault, &rows, |line| {
@@ -345,6 +362,15 @@ fn the_row(vault: &Vault, mut rows: Vec<Row>, selector: &Selector) -> Result<Row
             })?;
             Err(failure(message))
         }
+    }
+}
+
+// A failed write can repeat the full save report on standard error.
+fn save_label(row: Row, path: String) -> String {
+    if path.len() > listing::MOST_PATHS / 2 {
+        format!("entry {} (path too long to report twice)", row.number)
+    } else {
+        path
     }
 }
 

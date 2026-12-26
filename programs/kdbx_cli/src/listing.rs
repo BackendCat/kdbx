@@ -2,7 +2,7 @@
 
 use crate::Failure;
 use crate::report::print;
-use crate::shown::{contains, print_value, shown};
+use crate::shown::{contains, print_value, shown, shown_len};
 use kdbx::{Entry, EntryField, Vault};
 
 /// What stands in a path for a protected title, and for two of them.
@@ -11,21 +11,23 @@ const MANY: &[u8] = b"(more than one title)";
 
 /// Bytes of the paths of all groups and entries together. Each repeats the names of the groups around it, so a small file
 /// could print gigabytes.
-const MOST_PATHS: usize = 64 * 1024 * 1024;
+pub const MOST_PATHS: usize = 64 * 1024 * 1024;
 
 pub fn has_short_paths(vault: &Vault) -> bool {
     let mut lengths: Vec<usize> = Vec::with_capacity(vault.groups.len());
     let mut all = 0;
     for group in &vault.groups {
         // A group comes behind the one that it is in. The outermost one is in no path.
-        let length = group.parent.map_or(0, |parent| lengths[parent] + group.name.as_ref().map_or(0, Vec::len) + 1);
+        let length = group.parent.map_or(0, |parent| lengths[parent] + group.name.as_deref().map_or(0, shown_len) + 1);
         lengths.push(length);
         all += length;
+        if all > MOST_PATHS { return false; }
     }
     for entry in vault.entries.iter().filter(|entry| entry.version_of.is_none()) {
-        all += lengths[entry.group];
+        all += lengths[entry.group] + shown_len(path_title(&entry.fields));
+        if all > MOST_PATHS { return false; }
     }
-    all <= MOST_PATHS
+    true
 }
 
 /// An entry as the list has it, without its earlier versions.
@@ -123,12 +125,16 @@ pub fn printed_path(vault: &Vault, entry: &Entry) -> String {
 /// between them. The outermost group is left out, as it has them all.
 pub fn path(vault: &Vault, group: usize, fields: &[EntryField]) -> String {
     let mut names = group_names(vault, group);
-    names.push(match title(fields) {
+    names.push(path_title(fields));
+    shown(&names.join(&b'/'))
+}
+
+fn path_title(fields: &[EntryField]) -> &[u8] {
+    match title(fields) {
         Title::Of(title) => title,
         Title::Hidden => HIDDEN,
         Title::Many => MANY,
-    });
-    shown(&names.join(&b'/'))
+    }
 }
 
 fn group_names<'a>(vault: &'a Vault, index: usize) -> Vec<&'a [u8]> {
@@ -143,9 +149,9 @@ fn group_names<'a>(vault: &'a Vault, index: usize) -> Vec<&'a [u8]> {
 }
 
 /// The path of an entry and all that is in it.
-pub fn details(vault: &Vault, index: usize, reveals: bool, with_history: bool) -> Result<(), Failure> {
+pub fn details(vault: &Vault, index: usize, label: String, reveals: bool, with_history: bool) -> Result<(), Failure> {
     let entry = &vault.entries[index];
-    print(printed_path(vault, entry))?;
+    print(label)?;
     contents(vault, entry, reveals)?;
 
     let versions = versions(vault, index);
