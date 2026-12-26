@@ -11,7 +11,7 @@ from Rattle.kdbx.specs.Reading use change, renamed
 from Rattle.kdbx.specs.Steps use Action, Performs, is_among, now_of, outside, place_behind, placed_from, standing_behind, texts_in
 from Rattle.kdbx.types use
     document-Document as Document, edits-Edit as Edit, expected-HistoryLimits as HistoryLimits, places-ACCESSED as ACCESSED, places-BIN as BIN,
-    places-BIN_CHANGED as BIN_CHANGED, places-BIN_ENABLED as BIN_ENABLED, places-HISTORY as HISTORY, places-ID as ID,
+    places-BIN_CHANGED as BIN_CHANGED, places-BIN_ENABLED as BIN_ENABLED, places-HISTORY as HISTORY, places-ID as ID, places-META as META,
     places-MODIFIED as MODIFIED, places-MOVED as MOVED, places-NAME as NAME, places-NO_ID as NO_ID,
     places-ORIGIN as ORIGIN, places-TIMES as TIMES,
     standing-Placed as Placed, standing-Within as Within, vault-Entry as Entry, vault-EntryField as EntryField,
@@ -401,10 +401,11 @@ RecycledAt entry name id minor now next before after =
     (ready : Document) × ((bin : ℕ)
       × ((ready ≡ before)
         ⊎ ((stamp : ℕ) × Later Within.Meta BIN_CHANGED before now stamp
-          × ((grown named : Document)
+          × ((grown opened named : Document)
           × LacksBin before
           × IsNewGroup 0 name true id now before grown
-          × IsLeafSet Within.Meta BIN (to_base64 id) grown named
+          × IsOpen Within.File META grown opened
+          × IsLeafSet Within.Meta BIN (to_base64 id) opened named
           × IsLeafSet Within.Meta BIN_CHANGED (time_text stamp) named ready
           × Views IsSameView grown ready)))
       × IsBin bin ready

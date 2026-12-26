@@ -20,7 +20,7 @@ use super::expected::{HistoryLimits, is_same, unchanged, with_added, with_filed,
 use super::namespaces::{refuse_around, refuse_inside};
 use super::outline::{Element, children, find, find_leaf, index_of, outline, text_in};
 use super::places::{
-    ACCESSED, BIN, BIN_CHANGED, BIN_ENABLED, ENTRY, FIELD, GROUP, HISTORY, ID, KEY, MODIFIED, MOVED, NAME, NO_ID, ORIGIN,
+    ACCESSED, BIN, BIN_CHANGED, BIN_ENABLED, ENTRY, FIELD, GROUP, HISTORY, ID, KEY, META, MODIFIED, MOVED, NAME, NO_ID, ORIGIN,
     TIMES, VALUE, same,
 };
 use super::settings::truth;
@@ -499,7 +499,8 @@ impl<'a> Viewed<'a> {
                 let stamp = self.document.later(Within::Meta, &BIN_CHANGED, now)?;
                 let (grown, expected) = self.with_new_group(0, name, true, bin_id, now)?;
                 std::alloc::release_kept();
-                let named = grown.with_leaf(Within::Meta, &BIN, &to_base64(bin_id))?;
+                let opened = grown.with_container(Within::File, &META, Within::Meta)?;
+                let named = opened.with_leaf(Within::Meta, &BIN, &to_base64(bin_id))?;
                 std::alloc::release_kept();
                 let ready = named.with_leaf(Within::Meta, &BIN_CHANGED, &writing::time(stamp)?)?;
                 let ready = checked(ready, &expected)?;

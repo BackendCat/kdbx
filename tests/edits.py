@@ -251,6 +251,9 @@ def bare_elements():
     one("empty values", ("set", 1, [("Title", "t", False), ("P", "p", False)]))
     one("a name", ("rename", 0, "n"))
     edited("bare: a bin", content(document(bare), []), ("recycle", 1), by_keepassxc=False, minor=0)
+    for meta in (b"<Meta/>", b"<Meta extra='keep' />"):
+        xml = document(bare).replace(b"<Meta><Generator>made up</Generator></Meta>", meta)
+        edited(f"bare: bin with {meta}", content(xml, []), ("recycle", 1), by_keepassxc=False, minor=0)
     # The entry can't say where it was, as its group has no id.
     refused("bare: from a group with no id", content(document(bare), []), "damaged-document", ("recycle", 1))
 

@@ -358,6 +358,7 @@ edits-impl-Viewed-a-recycle_at-returns known it found =
             is_outside, is_moved))
       | inr way ↦
           let grown = way.in_ok-grown.field-0.0 in
+          let opened = way.in_ok-opened.field-0 in
           let named = way.in_ok-named.field-0 in
           let ready = way.in_ok-ready.field-0 in
           let view = way.in_ok-grown.field-0.1 in
@@ -372,9 +373,10 @@ edits-impl-Viewed-a-recycle_at-returns known it found =
           (ready, (bin,
             inr (way.in_ok-stamp.field-0, subst (λ doc. Later Within.Meta BIN_CHANGED doc known.args.now way.in_ok-stamp.field-0)
               same (way.later-stamp.ensures.value _ way.in_ok-stamp.is),
-              (grown, named, subst LacksBin same (known.bin.ensures.none (known.in_ok-bin.is ∙ ap Ok way.in-None.is)),
+              (grown, opened, named, subst LacksBin same (known.bin.ensures.none (known.in_ok-bin.is ∙ ap Ok way.in-None.is)),
               way.with_new_group-grown.ensures.change _ way.in_ok-grown.is,
-              subst (λ text. IsLeafSet Within.Meta BIN text grown named) is_id
+              way.with_container-opened.ensures.value opened way.in_ok-opened.is,
+              subst (λ text. IsLeafSet Within.Meta BIN text opened named) is_id
                 (way.with_leaf-named.ensures.value named way.in_ok-named.is),
               subst (λ text. IsLeafSet Within.Meta BIN_CHANGED text named ready) is_time
                 (way.with_leaf-ready.ensures.value ready way.in_ok-ready.is),
