@@ -1,12 +1,12 @@
 Refused: expected type `known.in_ok-ok_or.field-0 ≡ known.args.key.now`
 --- a/src/steps.rt
 +++ b/src/steps.rt
-@@ -149,7 +149,7 @@
+@@ -176,7 +176,7 @@
          let around = Standing { around: vec![Within::Entry(entry)], groups: 0, entries: 0 };
-         let keys = placed(around, &pieces[from..to], &KEY).ok_or(DAMAGED)?;
+         let keys = placed(around, &pieces.index(from, to), &KEY).ok_or(DAMAGED)?;
          let own_key = text_there(&keys, own)?.flatten().ok_or(DAMAGED)?;
 -        if !same(&meaning(own_key).ok_or(DAMAGED)?, key) {
 +        if !same(&meaning(own_key).ok_or(DAMAGED)?, own_key) {
              return Err(Error::Unwritable);
          }
-         self.replaced(pieces, start, end, &with_text(&pieces[start..end], &VALUE, protects, text)?)
+         let offset = pieces.cut(start).0.len();

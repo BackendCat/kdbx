@@ -1,7 +1,7 @@
 Refused: `known.in_ok-protected_values.field-0 ≡ opened`
 --- a/src/document.rt
 +++ b/src/document.rt
-@@ -78,7 +78,7 @@
+@@ -121,7 +121,7 @@
  
          let content = read_content(&text)?;
          check(&pieces, &opened, &content.pieces, &sealed)?;
@@ -9,4 +9,4 @@ Refused: `known.in_ok-protected_values.field-0 ≡ opened`
 +        if content.fields != fields || content.mark != self.mark || protected_values(&content, &sealed)? != sealed {
              return Err(Error::Unwritable);
          }
-         seal_container(header, &text, secret, limits, fresh)
+         drop(content);

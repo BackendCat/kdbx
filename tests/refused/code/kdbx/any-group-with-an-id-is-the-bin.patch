@@ -1,7 +1,7 @@
 Refused: let is_other : known.deref-5.result.now ≡ id
 --- a/src/edits.rt
 +++ b/src/edits.rt
-@@ -299,7 +299,7 @@
+@@ -387,7 +387,7 @@
          }
          let Some(bin) = group else { return Ok(None) };
          let own_id = id_in(&pieces, Within::Group(bin), &ID, DAMAGED)?.ok_or(DAMAGED)?;
@@ -9,4 +9,4 @@ Refused: let is_other : known.deref-5.result.now ≡ id
 +        if same(&own_id, &own_id) { Ok(Some(bin)) } else { Err(DAMAGED) }
      }
  
-     /// An error if the entry is in the bin already, or in a group below it.
+     /// An element for others is there and has two tags.

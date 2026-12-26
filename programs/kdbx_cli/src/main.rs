@@ -106,13 +106,15 @@ fn run(call: &Call) -> Result<(), Failure> {
     let secret = Secret { password: password.as_deref(), key_file: key_file.as_deref() };
     match &target {
         Some(target) => change(&call.task, target, &secret),
-        None => look(&call.task, &read(&call.file)?, &secret),
+        None => look(&call.task, read(&call.file)?, &secret),
     }
 }
 
-fn look(task: &Task, file: &[u8], secret: &Secret) -> Result<(), Failure> {
-    let opened = open(file, secret, &Limits::USUAL)?;
-    let content = read_content(&opened.content)?;
+fn look(task: &Task, file: Vec<u8>, secret: &Secret) -> Result<(), Failure> {
+    let text = open(&file, secret, &Limits::USUAL)?.content;
+    drop(file);
+    let content = read_content(&text)?;
+    std::alloc::release_kept();
     let vault = read_vault(&content)?;
     drop(content);
     let mut rows = rows(&vault);
