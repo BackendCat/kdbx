@@ -379,24 +379,10 @@ impl CopyView<'_> {
         self.history(index).rev().find(|&i| self.items.vault.entries[i].version_of == Some(index))
     }
 
-    // Empty-file warnings need any matching attachment. Dating a change needs a unique one.
-    fn attachments_named<'a, 'n>(&'a self, index: usize, name: &'n [u8]) -> impl Iterator<Item = &'a [u8]> + 'n
-    where 'a: 'n {
-        let vault = &self.items.vault;
-        vault.entries[index].attachments.iter().filter(move |f| f.name == name).map(move |f| vault.binaries[f.binary])
-    }
-
     fn newly_empty(&self, index: usize, previous: usize, value: &Value<'_>) -> bool {
-        if value.attachment {
-            self.attachments_named(index, value.name).any(|bytes| bytes.is_empty())
-                && self.attachments_named(previous, value.name).any(|bytes| !bytes.is_empty())
-        } else {
-            let vault = &self.items.vault;
-            let current = &vault.entries[index];
-            let old = &vault.entries[previous];
-            old.fields.iter().any(|field| field.name == value.name && !field.value.is_empty())
-                && !current.fields.iter().any(|field| field.name == value.name && !field.value.is_empty())
-        }
+        let mut now = value.matches_at(self, index);
+        let empty = if value.attachment { now.any(<[u8]>::is_empty) } else { now.all(<[u8]>::is_empty) };
+        empty && value.matches_at(self, previous).any(|bytes| !bytes.is_empty())
     }
 
     fn field_kind(&self, index: usize, slot: usize) -> &'static str {
@@ -463,27 +449,37 @@ fn field_kind(field: &kdbx::EntryField) -> &'static str {
 }
 
 impl Value<'_> {
-    // A repeated name cannot identify a single value.
-    fn at<'a>(&self, copy: &'a CopyView<'_>, index: usize) -> Option<&'a [u8]> {
-        if self.attachment {
-            let mut matches = copy.attachments_named(index, self.name);
-            let bytes = matches.next()?;
-            if matches.next().is_some() { return None; }
-            Some(bytes)
-        } else {
-            let entry = &copy.items.vault.entries[index];
-            let mut matches = entry.fields.iter().filter(|field| field.name == self.name);
-            let field = matches.next()?;
-            if matches.next().is_some() { return None; }
-            Some(&field.value)
-        }
+    // Keep all matches until the caller decides whether it needs one, any or all.
+    fn matches_at<'a, 'n>(&'n self, copy: &'a CopyView<'_>, index: usize) -> impl Iterator<Item = &'a [u8]> + 'n
+    where 'a: 'n {
+        let vault = &copy.items.vault;
+        let entry = &vault.entries[index];
+        let fields = if self.attachment { &[][..] } else { &entry.fields[..] };
+        let files = if self.attachment { &entry.attachments[..] } else { &[][..] };
+        let name = self.name;
+        fields.iter().filter(move |f| f.name == name).map(|f| f.value.as_slice())
+            .chain(files.iter().filter(move |f| f.name == name).map(move |f| vault.binaries[f.binary]))
+    }
+
+    fn unique_at<'a>(&self, copy: &'a CopyView<'_>, index: usize) -> Option<&'a [u8]> {
+        let mut matches = self.matches_at(copy, index);
+        let bytes = matches.next()?;
+        if matches.next().is_some() { return None; }
+        Some(bytes)
+    }
+
+    // As for a version, order can differ but multiplicity matters.
+    fn all_at<'a>(&self, copy: &'a CopyView<'_>, index: usize) -> Vec<&'a [u8]> {
+        let mut values: Vec<_> = self.matches_at(copy, index).collect();
+        values.sort_unstable();
+        values
     }
 
     // Read backwards past any edits that kept the current value.
     fn put_back(&self, copy: &CopyView<'_>, index: usize) -> bool {
         let mut different = false;
         for i in copy.history(index).rev() {
-            if let Some(bytes) = self.at(copy, i) {
+            if let Some(bytes) = self.unique_at(copy, i) {
                 if bytes != self.bytes {
                     different = true;
                 } else if different {
@@ -497,7 +493,7 @@ impl Value<'_> {
     fn start_of_run(&self, copy: &CopyView<'_>, index: usize, bytes: &[u8]) -> usize {
         let mut first = index;
         for i in copy.history(index).rev() {
-            if self.at(copy, i) != Some(bytes) { break; }
+            if self.unique_at(copy, i) != Some(bytes) { break; }
             first = i;
         }
         first
@@ -508,11 +504,11 @@ impl Value<'_> {
         if !source.ordered(index) || !other.ordered(target) { return false; }
         let mut times = BTreeMap::new();
         for i in source.history(index).chain(std::iter::once(index)) {
-            times.insert(source.stamps[i], self.at(source, i));
+            times.insert(source.stamps[i], i);
         }
         for i in other.history(target).chain(std::iter::once(target)) {
-            if let Some(value) = times.get(&other.stamps[i]) {
-                if *value != self.at(other, i) { return false; }
+            if let Some(&j) = times.get(&other.stamps[i]) {
+                if self.all_at(source, j) != self.all_at(other, i) { return false; }
             }
         }
         true
@@ -529,10 +525,10 @@ impl Value<'_> {
 
     fn change(&self, source: &CopyView<'_>, index: usize, result: Option<&[u8]>, copies: &[CopyView<'_>]) -> Change {
         let Some(current) = result else { return Change::Unclear };
-        if self.at(source, index) != Some(self.bytes) {
+        if self.unique_at(source, index) != Some(self.bytes) {
             return Change::Unclear;
         }
-        if source.history(index).any(|i| self.at(source, i) == Some(current)) {
+        if source.history(index).any(|i| self.unique_at(source, i) == Some(current)) {
             return Change::WentBack;
         }
         // Find the start of the last uninterrupted run. A notes edit keeps
@@ -541,9 +537,9 @@ impl Value<'_> {
         let mut winner: Option<(u64, bool)> = None;
         for (number, other) in copies.iter().enumerate() {
             let Some(row) = other.current.get(&source.items.ids[index]) else { continue };
-            if self.at(other, row.index) != Some(current) { continue; }
+            if self.unique_at(other, row.index) != Some(current) { continue; }
             for j in other.history(row.index) {
-                if self.at(other, j) != Some(self.bytes) { continue; }
+                if self.unique_at(other, j) != Some(self.bytes) { continue; }
                 if source.stamps[first] == other.stamps[j] && self.compatible(source, index, other, row.index) {
                     // Date the start of the winning run, not a later unrelated edit.
                     let start = self.start_of_run(other, row.index, current);
@@ -650,7 +646,7 @@ impl Summary {
                 if !value.put_back(merged, row.index) { continue; }
                 let label = format!("{place} {}, {kind} {slot}", row.number);
                 let shows = |source: &CopyView<'_>| source.current.get(&merged.items.ids[row.index])
-                    .is_some_and(|it| value.at(source, it.index) == Some(value.bytes) && value.put_back(source, it.index));
+                    .is_some_and(|it| value.unique_at(source, it.index) == Some(value.bytes) && value.put_back(source, it.index));
                 if !sources.is_empty() && sources.iter().all(shows) {
                     self.known.push(format!("{label}: an older value was current again in every copy before this merge. Check the history once."));
                 } else {
@@ -760,12 +756,12 @@ impl Summary {
                     }
                     Survival::History => {
                         let target = found.map(|it| it.index);
-                        let version = target.and_then(|it| merged.history(it).rev().find(|&i| value.at(merged, i) == Some(value.bytes)).map(|i| i - it));
+                        let version = target.and_then(|it| merged.history(it).rev().find(|&i| value.unique_at(merged, i) == Some(value.bytes)).map(|i| i - it));
                         version.map_or("only in MERGED history".to_string(), |n| format!("only in MERGED history, version {n}"))
                     }
                     Survival::Missing => "missing from MERGED and its history".to_string(),
                 };
-                let result = found.and_then(|target| value.at(merged, target.index));
+                let result = found.and_then(|target| value.unique_at(merged, target.index));
                 let change = value.change(source, index, result, copies);
                 let why = match change {
                     Change::Replaced { copy, entry, time } => {

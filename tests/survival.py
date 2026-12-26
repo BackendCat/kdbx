@@ -1010,6 +1010,26 @@ def repeated(program):
         lines = lost(program, "M", single=True, password=b"pass\n", status=status)
         assert sum("attachment 1 is now empty" in line for line in lines) == int(status == 5)
 
+    def dated(path, versions):
+        def entry(time, refs, old=""):
+            files = "".join(f'<Binary><Key>hidden-map</Key><Value Ref="{i}"/></Binary>' for i in refs)
+            return f"<Entry><UUID>{identity(1)}</UUID>{times(time)}{files}{old}</Entry>"
+
+        history = "".join(entry(*v) for v in versions[:-1])
+        body = entry(*versions[-1], f"<History>{history}</History>")
+        doc = document(f"<Group><UUID>{identity(10)}</UUID><Name>Root</Name>{body}</Group>")
+        Path(path).write_bytes(seal(content(doc, [b"x", b"y", b"z", b"old", b"new"])))
+
+    # The copies must agree at second 100. Neither absence nor another repeated name suffices.
+    first, old, new = (90, [0, 1]), (200, [3]), (300, [4])
+    dated("A", [first, (100, [0, 1]), old])
+    for refs, status in (([1, 0], 0), ([1, 2], 1), ([0, 1, 1], 1), ([], 1)):
+        shared = (100, refs)
+        dated("B", [shared, old, new])
+        dated("M", [first, shared, old, new])
+        lines = lost(program, "--all", "A", "B", "M", status=status)
+        assert ("appears to have been replaced" in lines[0]) == (status == 0)
+
 
 def malformed(program):
     def entry(uid, inside):
