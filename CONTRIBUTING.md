@@ -30,7 +30,7 @@ The tests run a build without proofs. They need Rattle's library, compiled once,
 
 ```sh
 (cd .cache/upstream/rattle && bazel build --output_groups=code //library/{core,os,access,heap,global,alloc,std})
-git clone --branch v0.1.0 https://github.com/BackendCat/passhash.git .cache/passhash
+git clone --branch v1.0.0 https://github.com/BackendCat/passhash.git .cache/passhash
 python3 -m venv .scratch/python
 . .scratch/python/bin/activate
 python3 -m pip install --require-hashes -r tests/requirements.txt

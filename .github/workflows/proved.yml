@@ -100,7 +100,7 @@ jobs:
 
       - name: Sources of passhash and files of the keepass crate, for the tests
         run: |
-          git clone --depth 1 --branch v0.1.0 https://github.com/BackendCat/passhash.git .cache/passhash
+          git clone --depth 1 --branch v1.0.0 https://github.com/BackendCat/passhash.git .cache/passhash
           git clone https://github.com/sseemayer/keepass-rs.git .scratch/keepass
           git -C .scratch/keepass checkout 4abbda8b4c2610695b421f5101098000c1fd349f
 
