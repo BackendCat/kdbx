@@ -1,0 +1,122 @@
+-- Where a length-delimited value ends is independent of what follows it.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.container.specs use
+    IsEnded, sized, values_of, written_dictionary, written_fields, written_header, written_items
+from Rattle.container.types use dictionary-Item as Item, fields-Field as Field, header-Header as Header
+from Rattle.core.specs.Numbers.Bits use little_endian
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from native.List use length, length-append, lengths
+from native.Nat use pow-suc
+from std.List use
+    List, [], append_cancel_right, append_assoc, nil≢cons, head-eq_of_cons-eq, tail-eq_of_cons-eq, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub one-number : (width a b : ℕ)
+    → a < 256 ^ width → b < 256 ^ width → little_endian width a ≡ little_endian width b → a ≡ b
+one-number zero a b small other _ = omega
+one-number (suc width) a b small other same =
+    let low : a % 256 ≡ b % 256 = head-eq_of_cons-eq same in
+    let high = one-number width (a / 256) (b / 256)
+          (omega (pow-suc 256 width)) (omega (pow-suc 256 width)) (tail-eq_of_cons-eq same) in
+    omega only (low, high)
+
+pub split : (a b x y : List ℕ)
+    → length a ≡ length b → a ++ x ≡ b ++ y → (a ≡ b) × (x ≡ y)
+split [] [] x y _ same = (refl, same)
+split [] (_ ∷ _) x y size _ = absurd (omega only size)
+split (_ ∷ _) [] x y size _ = absurd (omega only size)
+split (a ∷ left) (b ∷ right) x y size same =
+    let (rest, behind) = split left right x y (omega only size) (tail-eq_of_cons-eq same) in
+    (λ i. head-eq_of_cons-eq same i ∷ rest i, behind)
+
+pub one-sized : (a b x y : List ℕ)
+    → length a < 2 ^ 32 → length b < 2 ^ 32
+    → sized a ++ x ≡ sized b ++ y → (a ≡ b) × (x ≡ y)
+one-sized a b x y small other same =
+    let left = little_endian 4 (length a) in
+    let right = little_endian 4 (length b) in
+    let (digits, rest) = split left right (a ++ x) (b ++ y) refl
+          (sym (append_assoc left a x) ∙ same ∙ append_assoc right b y) in
+    split a b x y (one-number 4 (length a) (length b) small other digits) rest
+
+pub one-fields : (a b : List Field) (x y : List ℕ)
+    → IsEnded a → IsEnded b
+    → written_fields a ++ x ≡ written_fields b ++ y → (a ≡ b) × (x ≡ y)
+one-fields [] _ _ _ impossible _ _ = absurd impossible
+one-fields (_ ∷ _) [] _ _ _ impossible _ = absurd impossible
+one-fields (a ∷ left) (b ∷ right) x y (small, ends) (other, finishes) same =
+    let id : a.id ≡ b.id = head-eq_of_cons-eq same in
+    let (value, rest) = one-sized a.value.now b.value.now (written_fields left ++ x) (written_fields right ++ y)
+          small other (sym (append_assoc (sized a.value.now) (written_fields left) x)
+            ∙ tail-eq_of_cons-eq same ∙ append_assoc (sized b.value.now) (written_fields right) y) in
+    let first : a ≡ b = λ i. record { id = id i; value = record { now = value i } } in
+    let more : (left ≡ right) × (x ≡ y) =
+      elim ends [
+        | inl last ↦ elim finishes [
+            | inl final ↦ (last.1 ∙ sym final.1,
+                sym (ap (λ it. written_fields it ++ x) last.1) ∙ rest ∙ ap (λ it. written_fields it ++ y) final.1)
+            | inr next ↦ absurd (next.0 (sym id ∙ last.0))
+          ]
+        | inr next ↦ elim finishes [
+            | inl final ↦ absurd (next.0 (id ∙ final.0))
+            | inr later ↦ one-fields left right x y next.1 later.1 rest
+          ]
+      ] in
+    (λ i. first i ∷ more.0 i, more.1)
+
+pub one-header : (a b : Header) (x y : List ℕ)
+    → IsEnded a.fields → IsEnded b.fields → a.minor ≤ 1 → b.minor ≤ 1
+    → written_header a ++ x ≡ written_header b ++ y → (a ≡ b) × (x ≡ y)
+one-header a b x y ends finishes small other same =
+    let digits : little_endian 2 a.minor ≡ little_endian 2 b.minor = cc only same in
+    let minor = one-number 2 a.minor b.minor omega omega digits in
+    let rest : written_fields a.fields ++ x ≡ written_fields b.fields ++ y = cc only same in
+    let (fields, behind) = one-fields a.fields b.fields x y ends finishes rest in
+    (λ i. record { minor = minor i; fields = fields i }, behind)
+
+-- A whole dictionary must fit one field. This bounds every name and value,
+-- including those that no setting asks for.
+pub one-items : (a b : List Item)
+    → length (written_items a) < 2 ^ 32
+    → written_items a ≡ written_items b → a ≡ b
+one-items [] [] _ _ = refl
+one-items [] (_ ∷ _) _ same = absurd (cc only same)
+one-items (_ ∷ _) [] _ same = absurd (cc only same)
+one-items (a ∷ left) (b ∷ right) small same =
+    let kind : a.kind ≡ b.kind = head-eq_of_cons-eq same in
+    let rest : sized a.name.now ++ (sized a.value.now ++ written_items left)
+        ≡ sized b.name.now ++ (sized b.value.now ++ written_items right) =
+      sym (append_assoc (sized a.name.now) (sized a.value.now) (written_items left))
+      ∙ tail-eq_of_cons-eq same ∙ append_assoc (sized b.name.now) (sized b.value.now) (written_items right) in
+    let other : length (written_items (b ∷ right)) < 2 ^ 32 = subst (λ it. length it < 2 ^ 32) same small in
+    let (name, more) = one-sized a.name.now b.name.now (sized a.value.now ++ written_items left)
+          (sized b.value.now ++ written_items right) (grind only (lengths, small)) (grind only (lengths, other)) rest in
+    let (value, last) = one-sized a.value.now b.value.now (written_items left) (written_items right)
+          (grind only (lengths, small)) (grind only (lengths, other)) more in
+    let items = one-items left right (grind only (lengths, small)) last in
+    λ i. record { kind = kind i; name = record { now = name i }; value = record { now = value i } } ∷ items i
+
+pub one-dictionary : (m n : ℕ) (a b : List Item)
+    → length (written_dictionary m a) < 2 ^ 32
+    → written_dictionary m a ≡ written_dictionary n b → (m ≡ n) × (a ≡ b)
+one-dictionary m n a b small same =
+    let items : written_items a ++ [ 0 ] ≡ written_items b ++ [ 0 ] = tail-eq_of_cons-eq (tail-eq_of_cons-eq same) in
+    (head-eq_of_cons-eq same,
+      one-items a b (grind only (lengths, small)) (append_cancel_right (written_items a) (written_items b) [ 0 ] items))
+
+pub field-fits : (id : ℕ) (fields : List Field) (value : List ℕ)
+    → IsEnded fields → values_of id fields ≡ [ value ] → length value < 2 ^ 32
+field-fits _ [] _ impossible _ = absurd impossible
+field-fits id (a ∷ rest) value (small, ends) found =
+    choose (eqb a.id id) found (field-fits id rest value)
+  where
+    choose : (matches : Bool)
+        → cond matches [ a.value.now ] [] ++ values_of id rest ≡ [ value ]
+        → (IsEnded rest → values_of id rest ≡ [ value ] → length value < 2 ^ 32) → length value < 2 ^ 32
+    choose true here _ = subst (λ it. length it < 2 ^ 32) (head-eq_of_cons-eq here) small
+    choose false later recurse = elim ends [
+        | inl last ↦ absurd (nil≢cons (sym (ap (values_of id) last.1) ∙ later))
+        | inr next ↦ recurse next.1 later
+      ]
