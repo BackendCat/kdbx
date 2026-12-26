@@ -69,10 +69,22 @@ or the folder cannot be synced before it, FILE stays in place. Otherwise FILE mo
 Keep sync paused. The program waits for the folder sync after the first rename before it gives
 the new file its final name. A failed wait stops the save with status 4.
 
-After a kill in that gap the backup holds the original and the hidden `.FILE.saving-...` holds
-the checked change. After the second rename FILE holds the change. Copy all of them outside sync
-before inspecting them. Check the entries with `list` and `show` and restore the chosen copy
-under a free name. Keep the others until you have checked the other device too.
+After an interruption, keep sync paused. If you used a symbolic link, look beside
+its target. Use `readlink -f -- LINK` with the name of the link to find the target
+even when FILE is missing.
+
+- Before the first rename, FILE holds the original. A hidden `.FILE.saving-...`
+  may be incomplete.
+- Between renames, the dated `.bak` holds the original and the hidden file holds
+  the checked change.
+- After the second rename, FILE holds the change and the backup holds the original.
+
+Copy every file you find outside sync before inspecting any of them. Use `list`
+and `show` on each copy to identify the entry. **By default, `show` hides passwords.**
+If only the password changed, compare it in KeePassXC or use
+`./kdbx.sh show COPY --number N --reveal` in a private terminal. This prints
+other hidden values too. Copy the version you want to a free name and reopen it.
+Keep the others until you have checked the other device too.
 
 These are process tests on Linux. They simulate a refused exchange and failed system calls.
 They do not test a power cut, a lost reply from a server, or actual FAT or network mounts.
