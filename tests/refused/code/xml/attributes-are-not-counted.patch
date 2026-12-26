@@ -1,4 +1,4 @@
-Refused: grind (heavier, within)
+Refused: let budget : known.loop-rest.left - weight next
 --- a/src/pieces.rt
 +++ b/src/pieces.rt
 @@ -79,7 +79,7 @@
