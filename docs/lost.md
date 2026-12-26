@@ -164,6 +164,7 @@ Stop on any error. Use KeePassXC on WORK to restore the needed values
 from the originals or history. Preserve other changes too. If the
 entry is dated in the future, see [clock recovery](guarantees.md#two-computers).
 
+If paths exceed 64 MiB, check the group in KeePassXC before editing by number.
 For just a password, once you know entry 1 on WORK is the right one,
 run `./kdbx.sh edit --password repair/WORK --number 1` at a private
 terminal. Give WORK's file password, then the desired password twice.

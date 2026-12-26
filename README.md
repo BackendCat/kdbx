@@ -64,6 +64,7 @@ cd kdbx-0.8.0-linux-x86_64
 ./kdbx.sh show "../Phone copy.kdbx" --number 1
 ```
 
+If paths exceed 64 MiB, check the group in KeePassXC before editing by number.
 Use a number that appeared in the list. If entry 1 is the one you want, run
 `./kdbx.sh edit --password "../Phone copy.kdbx" --number 1`.
 Type the file password once and the new entry password twice. Check the result

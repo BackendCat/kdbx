@@ -229,6 +229,7 @@ Run `list --numbers FILE` and then `show FILE --number N`. You can use a
 number alone for `edit` and `remove` too. Check the entry first and list
 again after any change. Adding a title or path to the number still asks
 the program to check both. `lost` uses entry numbers even on short paths.
+If paths exceed 64 MiB, check the group in KeePassXC before editing by number.
 
 Save messages can be repeated on standard error. For a path over 32 MiB,
 `edit` and `remove` report the number instead and `add` refuses such a new path.
