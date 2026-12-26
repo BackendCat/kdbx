@@ -1,12 +1,12 @@
 Refused: has `ENTRY` (expected), right after `is_element`
 --- a/src/steps.rt
 +++ b/src/steps.rt
-@@ -160,7 +160,7 @@
+@@ -178,7 +178,7 @@
          requires { IsDocument self.now.text pieces.now }
          ensures { (it : _) → result ≡ Ok it → Performs (Action.dropped entry) self.now it }
      {
--        if from > to || to > pieces.len() || !is_element(&pieces[from..to], &ENTRY) {
-+        if from > to || to > pieces.len() || !is_element(&pieces[from..to], &HISTORY) {
+-        if from > to || to > pieces.len() || !is_element(&pieces.index(from, to), &ENTRY) {
++        if from > to || to > pieces.len() || !is_element(&pieces.index(from, to), &HISTORY) {
              return Err(Error::Unwritable);
          }
          let history = Within::History(entry);

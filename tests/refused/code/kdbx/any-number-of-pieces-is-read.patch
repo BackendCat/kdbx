@@ -1,12 +1,12 @@
 Refused: `content-read_content` has goals that its tactic doesn't prove
 --- a/src/content.rt
 +++ b/src/content.rt
-@@ -33,7 +33,7 @@
+@@ -34,7 +34,7 @@
      if core::str::from_utf8(document).is_err() {
          return Err(Error::Damaged(Place::Document));
      }
--    let pieces = xml::read_within(document, MOST_PIECES).map_err(unread)?;
-+    let pieces = xml::read_within(document, usize::MAX).map_err(unread)?;
+-    let pieces = xml::tape_within(document, MOST_PIECES).map_err(unread)?;
++    let pieces = xml::tape_within(document, usize::MAX).map_err(unread)?;
      Ok(Content { fields, mark, pieces })
  }
  

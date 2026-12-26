@@ -1,12 +1,12 @@
-Refused: let is_front_too : known.index-else-not-stands_in.result.now ≡ take from pieces
+Refused: let is_front_too : known.index-else-not-stands_in.result ≡ take from pieces
 --- a/src/steps.rt
 +++ b/src/steps.rt
-@@ -164,7 +164,7 @@
+@@ -182,7 +182,7 @@
              return Err(Error::Unwritable);
          }
          let history = Within::History(entry);
--        if !stands_in(&pieces[..from], history) || text_in_place(&pieces[..from], history, &ENTRY)?.is_some() {
-+        if !stands_in(&pieces[..from], history) || text_in_place(&pieces[..0], history, &ENTRY)?.is_some() {
+-        if !stands_in(&pieces.index(0, from), history) || text_in_place(&pieces.index(0, from), history, &ENTRY)?.is_some() {
++        if !stands_in(&pieces.index(0, from), history) || text_in_place(&pieces.index(0, 0), history, &ENTRY)?.is_some() {
              return Err(Error::Unwritable);
          }
          self.replaced(pieces, from, to, &[])

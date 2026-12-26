@@ -1,4 +1,4 @@
-Refused: let is_other : known.deref-10.result.now ≡ id
+Refused: let is_other : known.deref-5.result.now ≡ id
 --- a/src/edits.rt
 +++ b/src/edits.rt
 @@ -299,7 +299,7 @@

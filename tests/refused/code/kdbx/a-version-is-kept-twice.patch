@@ -1,12 +1,12 @@
 Refused: `edits-impl-Document-a-with_history` has goals that its tactic doesn't prove
 --- a/src/edits.rt
 +++ b/src/edits.rt
-@@ -169,7 +169,7 @@
+@@ -269,7 +269,7 @@
      {
          let count = self.version_count(entry)?;
          let ready = self.with_container(Within::Entry(entry), &HISTORY, Within::History(entry))?;
 -        let kept = ready.with_version(entry)?;
-+        let kept = ready.with_dropped_versions(entry, count.min(1))?.with_version(entry)?.with_version(entry)?;
++        let kept = ready.copy().with_dropped_versions(entry, count.min(1))?.with_version(entry)?.with_version(entry)?;
+         drop(ready);
          kept.with_dropped_versions(entry, count.saturating_add(1).saturating_sub(left))
      }
- 

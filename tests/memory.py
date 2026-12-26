@@ -76,12 +76,14 @@ def run(binary, root, original, arguments, limit):
         if status:
             if status == 125:
                 raise RuntimeError("could not set memory limit")
-            print(error[:300], file=sys.stderr)
-            assert path.read_bytes() == original
+            if status not in (-5, -6) and not (status == 2 and b"out of memory" in error):
+                raise RuntimeError(f"{call} failed unexpectedly: {status}, {error[:300]}")
+            if path.read_bytes() != original:
+                raise RuntimeError(f"{call} changed the original on failure")
         elif arguments[0] in ("remove", "add", "edit"):
-            assert path.read_bytes() != original
             backup, = Path(folder).glob("*.bak")
-            assert backup.read_bytes() == original
+            if path.read_bytes() == original or backup.read_bytes() != original:
+                raise RuntimeError(f"{call} did not save and keep an exact backup")
         return int(rss), round(float(elapsed), 3), status
 
 
@@ -92,11 +94,13 @@ CALLS = ["list FILE", "show FILE item-1", "find FILE item-1", "edit --title edit
 def measure(binary, root, count, attached, noisy, limits):
     original, xml, decrypted = fixture(count, attached, noisy)
     for call in CALLS:
-        # This Rattle build reserves 256 MiB for generic tables. The next
-        # one tests a later failure or a complete save. Always try the full run.
+        # The 256 MiB reservation in this build counts toward the virtual
+        # limit. Try startup failure, four times the content over that
+        # reservation, and room for mappings, stacks and allocator slack.
         budgets = [3735552]
         if limits:
-            budgets = [(256 << 10) + 4096, (256 << 10) + decrypted // 256, *budgets]
+            tight = (256 << 10) + decrypted // 256
+            budgets = [(256 << 10) + 4096, tight, tight + (32 << 10), *budgets]
         for limit in budgets:
             rss, elapsed, status = run(binary, root, original, call.split(), limit)
             print(count, attached, xml, decrypted, len(original), call.split()[0], limit, rss, elapsed, status,

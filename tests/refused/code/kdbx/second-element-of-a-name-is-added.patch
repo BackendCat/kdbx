@@ -1,12 +1,12 @@
-Refused: expected type `texts_in known.args.within known.args.name.now known.args.pieces.now ≡ []`
+Refused: has `known.args.within` (expected), right after `texts_in`
 --- a/src/steps.rt
 +++ b/src/steps.rt
-@@ -82,7 +82,7 @@
-                 → Performs (Action.placed within name.now new) self.now it
+@@ -101,7 +101,7 @@
          }
      {
--        if text_in_place(pieces, within, name)?.is_some() || at > pieces.len() || !stands_in(&pieces[..at], within) {
-+        if text_in_place(pieces, Within::Top, name)?.is_some() || at > pieces.len() || !stands_in(&pieces[..at], within) {
+         let pieces = self.pieces()?;
+-        if text_in_place(&pieces.cursor(), within, name)?.is_some() || at > pieces.len() || !stands_in(&pieces.index(0, at), within) {
++        if text_in_place(&pieces.cursor(), Within::Top, name)?.is_some() || at > pieces.len() || !stands_in(&pieces.index(0, at), within) {
              return Err(Error::Unwritable);
          }
-         self.replaced(pieces, at, at, &element(name, inside))
+         let offset = pieces.cut(at).0.len();

@@ -1,10 +1,10 @@
 Refused: `edits-is_bin_wanted` has goals that its tactic doesn't prove
 --- a/src/edits.rt
 +++ b/src/edits.rt
-@@ -486,7 +486,8 @@
+@@ -588,7 +588,8 @@
  {
      let unclear = Error::Unsupported(Feature::Setting("RecycleBinEnabled"));
-     let Some(text) = text_in_place(pieces, Within::Meta, &BIN_ENABLED).map_err(|_| unclear)? else { return Ok(true) };
+     let Some(text) = text_in_place(&pieces.cursor(), Within::Meta, &BIN_ENABLED).map_err(|_| unclear)? else { return Ok(true) };
 -    truth(&meaning(text.ok_or(unclear)?).ok_or(unclear)?, "RecycleBinEnabled")
 +    truth(&meaning(text.ok_or(unclear)?).ok_or(unclear)?, "RecycleBinEnabled")?;
 +    Ok(true)

@@ -1,4 +1,4 @@
-Refused: `edits-impl-Document-a-set_fields` has goals that its tactic doesn't prove
+Refused: `edits-impl-Document-a-setting_fields` has goals that its tactic doesn't prove
 --- a/src/edits.rt
 +++ b/src/edits.rt
 @@ -64,7 +64,7 @@
