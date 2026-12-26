@@ -331,7 +331,7 @@ fn reference(value: &Leaf<'_>, binaries: usize) -> Result<usize, Error>
     ensures {
         (index : _) → result ≡ Ok index
             → (digits : _) × (value.now.value ≡ types.events-Value.Plain [])
-                × specs.Selects types.places-REFERENCE value.now.tag.now.attributes [ digits ]
+                × specs.Selects types.places-REFERENCE value.now.tag.attributes [ digits ]
                 × specs.IsDecimal digits index
                 × (index < binaries)
     }
@@ -340,7 +340,7 @@ fn reference(value: &Leaf<'_>, binaries: usize) -> Result<usize, Error>
     if !text.is_empty() {
         return Err(DAMAGED);
     }
-    let digits = attribute(value.tag, &REFERENCE)?.ok_or(DAMAGED)?;
+    let digits = attribute(&value.tag, &REFERENCE)?.ok_or(DAMAGED)?;
     let index = number(digits, 10).ok_or(DAMAGED)? as usize;
     if index < binaries { Ok(index) } else { Err(DAMAGED) }
 }

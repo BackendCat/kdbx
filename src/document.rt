@@ -11,7 +11,7 @@ use super::events::{is_protected, only_text, read_events};
 use super::vault::{STREAM_KEY, Vault, binaries, protected_values, read_document, streamed};
 use container::{Error, Field, Fresh, Header, Limits, Place, Secret, seal_container, write_fields};
 use encoding::{from_base64, to_base64};
-use xml::{Piece, write_piece};
+use xml::{Piece, Tape, write_piece};
 
 const DAMAGED: Error = Error::Damaged(Place::Document);
 
@@ -30,7 +30,7 @@ impl<'a> Document<'a> {
         let (_, sealed) = read_events(&content.pieces)?;
         let opened = protected_values(content, &sealed)?;
         let text = with_values(&content.pieces, &opened)?;
-        check(&content.pieces, &sealed, &xml::read(&text).ok_or(DAMAGED)?, &opened)?;
+        check(&content.pieces, &sealed, &xml::tape(&text).ok_or(DAMAGED)?, &opened)?;
         Ok(Document { fields: content.fields.clone(), mark: content.mark, text })
     }
 
@@ -39,7 +39,7 @@ impl<'a> Document<'a> {
         ensures { (vault : _) → result ≡ Ok vault → IsViewOf self.now vault }
     {
         let binaries = binaries(&self.fields)?;
-        let pieces = xml::read(&self.text).ok_or(DAMAGED)?;
+        let pieces = xml::tape(&self.text).ok_or(DAMAGED)?;
         let (events, opened) = read_events(&pieces)?;
         let (groups, entries) = read_document(&events, &opened, binaries.len())?;
         if groups.is_empty() {
@@ -66,7 +66,7 @@ impl<'a> Document<'a> {
             (file : _) → result ≡ Ok file → IsSavedAs self.now header.now secret.now limits.now fresh file
         }
     {
-        let pieces = xml::read(&self.text).ok_or(DAMAGED)?;
+        let pieces = xml::tape(&self.text).ok_or(DAMAGED)?;
         let (_, opened) = read_events(&pieces)?;
         let sealed = streamed(fresh.stream_key(), &opened);
         let fields = with_key(&self.fields, fresh.stream_key());
@@ -91,15 +91,15 @@ impl<'a> Document<'a> {
 
 /// The pieces as text, with `values` in the place of what the protected values hold, one after another.
 /// Whoever calls this looks at the result with `check`.
-fn with_values(pieces: &[Piece<'_>], values: &[u8]) -> Result<Vec<u8>, Error> {
+fn with_values(pieces: &Tape<'_>, values: &[u8]) -> Result<Vec<u8>, Error> {
     let mut text = Vec::new();
     let mut left = values;
-    let mut rest = pieces;
+    let mut rest = pieces.cursor();
     while let Some((first, after)) = rest.split_first() {
-        write_piece(first, &mut text);
+        write_piece(&first, &mut text);
         rest = after;
         let Piece::Open(tag) = first else { continue };
-        if !is_protected(tag)? {
+        if !is_protected(&tag)? {
             continue;
         }
         let Some((old, _)) = only_text(after) else { return Err(DAMAGED) };
@@ -110,14 +110,14 @@ fn with_values(pieces: &[Piece<'_>], values: &[u8]) -> Result<Vec<u8>, Error> {
         let (value, others) = left.split_at_checked(count).ok_or(Error::Unwritable)?;
         text.extend_from_slice(&to_base64(value));
         left = others;
-        rest = &after[1..];
+        rest = after.split_first().ok_or(DAMAGED)?.1;
     }
     Ok(text)
 }
 
 /// Finds out whether two documents are the same but for what their protected values hold: `old` in the first one and `new` in
 /// the second.
-fn check(before: &[Piece<'_>], old: &[u8], after: &[Piece<'_>], new: &[u8]) -> Result<(), Error>
+fn check(before: &Tape<'_>, old: &[u8], after: &Tape<'_>, new: &[u8]) -> Result<(), Error>
     ensures { result ≡ Ok tt → IsRestreamed before.now old.now after.now new.now }
 {
     let (events, sealed) = read_events(before)?;
@@ -128,18 +128,24 @@ fn check(before: &[Piece<'_>], old: &[u8], after: &[Piece<'_>], new: &[u8]) -> R
     Ok(())
 }
 
-fn are_alike(before: &[Piece<'_>], after: &[Piece<'_>]) -> Result<bool, Error>
+fn are_alike(before: &Tape<'_>, after: &Tape<'_>) -> Result<bool, Error>
     ensures { result ≡ Ok true → AreAlike before.now after.now }
 {
     if before.len() != after.len() {
         return Ok(false);
     }
     let mut is_value = false;
+    let mut left = before.cursor();
+    let mut right = after.cursor();
     for i in 0..before.len() {
-        if before[i] != after[i] && !(is_value && is_text(&before[i]) && is_text(&after[i])) {
+        let (a, more) = left.split_first().ok_or(DAMAGED)?;
+        let (b, further) = right.split_first().ok_or(DAMAGED)?;
+        left = more;
+        right = further;
+        if a != b && !(is_value && is_text(&a) && is_text(&b)) {
             return Ok(false);
         }
-        is_value = match &before[i] {
+        is_value = match &a {
             Piece::Open(tag) => is_protected(tag)?,
             _ => false,
         };

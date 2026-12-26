@@ -34,7 +34,7 @@ from std.Path use ◌≡◌
 abbrev pub events-read_events {𝓁} : events-read_events-given {𝓁, _}
 events-read_events = record {
   loop-rest = λ now. (events : List Event) (sealed : List ℕ)
-      → Reads (length now.sealed) now.rest.now events sealed
+      → Reads (length now.sealed) now.rest events sealed
       → Reads 0 now.pieces.now (now.events ++ events) (now.sealed ++ sealed);
   loop-rest-measure = λ now. length now.rest;
 }
@@ -107,6 +107,7 @@ abbrev pub document-are_alike {𝓁} : document-are_alike-given {𝓁, _}
 document-are_alike = record {
   loop-i = λ now.
       (now.is_value ≡ true → IsInProtected now.before.now now.i)
+      × (now.left ≡ drop now.i now.before.now) × (now.right ≡ drop now.i now.after.now)
       × ((j : ℕ) (a b : Piece)
           → j < now.i
           → get_elem? now.before.now j ≡ some a

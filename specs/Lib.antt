@@ -129,13 +129,13 @@ pub data Reads : (offset : ℕ) → List Piece → List Event → (sealed : List
       (pieces : List Piece) (events : List Event) (sealed : List ℕ)
       → HasValue tag offset [] value own
       → Reads (offset + length own) pieces events sealed
-      → Reads offset (Piece.Empty tag ∷ pieces) (Event.Leaf (record { tag = record { now = tag }; value = value }) ∷ events) (own ++ sealed)
+      → Reads offset (Piece.Empty tag ∷ pieces) (Event.Leaf (record { tag = tag; value = value }) ∷ events) (own ++ sealed)
   leaf : (offset : ℕ) (tag : Tag) (front : List Piece) (text : List ℕ) (value : Value) (own : List ℕ)
       (pieces : List Piece) (events : List Event) (sealed : List ℕ)
       → IsOnlyText front text
       → HasValue tag offset text value own
       → Reads (offset + length own) pieces events sealed
-      → Reads offset (Piece.Open tag ∷ (front ++ pieces)) (Event.Leaf (record { tag = record { now = tag }; value = value }) ∷ events) (own ++ sealed)
+      → Reads offset (Piece.Open tag ∷ (front ++ pieces)) (Event.Leaf (record { tag = tag; value = value }) ∷ events) (own ++ sealed)
 
 -- What one step of a reader adds, whatever the rest says.
 abbrev pub Steps :
@@ -186,7 +186,7 @@ flat (element name inside behind) = Event.Start (record { now = name }) ∷ (fla
 -- The elements of this name that stand directly in `nodes`: those that hold a text only, and what is inside of the others.
 abbrev pub leaves : (name : List ℕ) → Nodes → List Leaf
 leaves name empty = []
-leaves name (leaf_of it behind) = cond (same it.tag.now.name.now name) [ it ] [] ++ leaves name behind
+leaves name (leaf_of it behind) = cond (same it.tag.name.now name) [ it ] [] ++ leaves name behind
 leaves name (element _ _ behind) = leaves name behind
 
 abbrev pub elements : (name : List ℕ) → Nodes → List Nodes
@@ -221,7 +221,7 @@ IsAttachment opened binaries inside attachment =
       × IsOnly VALUE inside value
       × (attachment.name ≡ text_of opened key.value)
       × (value.value ≡ Value.Plain [])
-      × Selects REFERENCE value.tag.now.attributes [ digits ]
+      × Selects REFERENCE value.tag.attributes [ digits ]
       × IsDecimal digits attachment.binary
       × (attachment.binary < binaries))
 
@@ -292,7 +292,7 @@ pub data Shows (opened : List ℕ) (binaries : ℕ) :
   where
   none_here : (place : Place) (groups entries : ℕ) → Shows opened binaries place groups entries empty [] []
   text : (place : Place) (groups entries : ℕ) (it : Leaf) (behind : Nodes) (own : List Group) (owned : List Entry)
-      → (HoldsNoText (kind place it.tag.now.name.now) → ⊥)
+      → (HoldsNoText (kind place it.tag.name.now) → ⊥)
       → Shows opened binaries place groups entries behind own owned
       → Shows opened binaries place groups entries (leaf_of it behind) own owned
   aside : (place : Place) (groups entries : ℕ) (name : List ℕ) (inside behind : Nodes) (own : List Group) (owned : List Entry)

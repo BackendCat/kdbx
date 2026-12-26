@@ -107,7 +107,7 @@ quiet_entry index around name quiet =
         (λ it. it))
 
 pub leaves-apart : (name : List ℕ) (it : Leaf) (behind : Nodes)
-    → same it.tag.now.name.now name ≡ false → leaves name (leaf_of it behind) ≡ leaves name behind
+    → same it.tag.name.now name ≡ false → leaves name (leaf_of it behind) ≡ leaves name behind
 leaves-apart name it behind apart = ap (λ test. cond test [ it ] [] ++ leaves name behind) apart
 
 pub elements-apart : (name own : List ℕ) (inside behind : Nodes)
@@ -115,7 +115,7 @@ pub elements-apart : (name own : List ℕ) (inside behind : Nodes)
 elements-apart name own inside behind apart = ap (λ test. cond test [ inside ] [] ++ elements name behind) apart
 
 pub leaves-first : (name : List ℕ) (it : Leaf) (behind : Nodes)
-    → same it.tag.now.name.now name ≡ true → leaves name (leaf_of it behind) ≡ it ∷ leaves name behind
+    → same it.tag.name.now name ≡ true → leaves name (leaf_of it behind) ≡ it ∷ leaves name behind
 leaves-first name it behind is = ap (λ test. cond test [ it ] [] ++ leaves name behind) is
 
 pub elements-first : (name own : List ℕ) (inside behind : Nodes)
@@ -148,7 +148,7 @@ mod _ (opened : List ℕ) (binaries : ℕ) where
 
   pub fills-leaf : (place : Place) (it : Leaf) (behind : Nodes)
       (groups groups_after : List Group) (entries entries_after : List Entry)
-      → IsQuiet (kind place it.tag.now.name.now)
+      → IsQuiet (kind place it.tag.name.now)
       → Fills opened binaries place behind groups groups_after entries entries_after
       → Fills opened binaries place (leaf_of it behind) groups groups_after entries entries_after
   fills-leaf Place.Top it behind _ _ _ _ quiet fills = fills
@@ -160,11 +160,11 @@ mod _ (opened : List ℕ) (binaries : ℕ) where
         (name,
           subst (λ leaves. held (λ text. text) (name_at index groups) ++ map (λ it. text_of opened it.value) leaves
               ≡ held (λ text. text) name)
-            (sym (leaves-apart NAME it behind (quiet_group index it.tag.now.name.now quiet))) named,
+            (sym (leaves-apart NAME it behind (quiet_group index it.tag.name.now quiet))) named,
           changed),
         kept)
   fills-leaf (Place.Entry index around) it behind _ _ _ _ quiet (kept, (fields, (attachments, parts, changed))) =
-      let (no_field, no_attachment) = quiet_entry index around it.tag.now.name.now quiet in
+      let (no_field, no_attachment) = quiet_entry index around it.tag.name.now quiet in
       (kept, (fields, (attachments,
         (leaves-apart FIELD it behind no_field ∙ parts.0, parts.1,
           leaves-apart ATTACHMENT it behind no_attachment ∙ parts.2, parts.3), changed)))
@@ -266,8 +266,8 @@ mod _ (opened : List ℕ) (binaries : ℕ) where
 
   pub at_leaf : (place : Place) (it : Leaf) (events : List Event) (groups : List Group) (entries : List Entry)
       (next : List Event → List Group → List Entry → Type 0)
-      → IsQuiet (kind place it.tag.now.name.now)
-      → (HoldsNoText (kind place it.tag.now.name.now) → ⊥)
+      → IsQuiet (kind place it.tag.name.now)
+      → (HoldsNoText (kind place it.tag.name.now) → ⊥)
       → Part opened binaries place events groups entries next
       → Part opened binaries place (Event.Leaf it ∷ events) groups entries next
   at_leaf place it events groups entries next quiet holds
@@ -278,7 +278,7 @@ mod _ (opened : List ℕ) (binaries : ℕ) where
 
   pub at_name : (index : ℕ) (it : Leaf) (events : List Event) (groups : List Group) (entries : List Entry)
       (next : List Event → List Group → List Entry → Type 0)
-      → kind (Place.Group index) it.tag.now.name.now ≡ Kind.Name
+      → kind (Place.Group index) it.tag.name.now ≡ Kind.Name
       → index < length groups
       → name_at index groups ≡ none
       → Part opened binaries (Place.Group index) events
@@ -287,7 +287,7 @@ mod _ (opened : List ℕ) (binaries : ℕ) where
   at_name index it events groups entries next is_name there unnamed
       (nodes, behind, new, new_entries, groups_after, entries_after, is_events, shows, (none_inside, (name, named, changed), kept), more) =
       let own = text_of opened it.value in
-      let is : same it.tag.now.name.now NAME ≡ true = grind only is_name in
+      let is : same it.tag.name.now NAME ≡ true = grind only is_name in
       (leaf_of it nodes, behind, new, new_entries, groups_after, entries_after, ap (λ rest. Event.Leaf it ∷ rest) is_events,
         text (Place.Group index) (length groups) (length entries) it nodes new new_entries
           (λ holds. subst HoldsNoText is_name holds)
@@ -553,14 +553,14 @@ mod _ (opened : List ℕ) (binaries : ℕ) where
   pub name_step : (around : List Place) (place : Place) (index : ℕ) (it : Leaf) (rest : List Event)
       (groups all : List Group) (entries all_entries : List Entry)
       → place ≡ Place.Group index
-      → kind place it.tag.now.name.now ≡ Kind.Name
+      → kind place it.tag.name.now ≡ Kind.Name
       → Exists (length groups) (length entries) place
       → name_at index groups ≡ none
       → Completes opened binaries around place rest (change index (renamed (some (text_of opened it.value))) groups) entries all
           all_entries
       → Completes opened binaries around place (Event.Leaf it ∷ rest) groups entries all all_entries
   name_step around place index it rest groups all entries all_entries is_place =
-      subst (λ place. kind place it.tag.now.name.now ≡ Kind.Name → Exists (length groups) (length entries) place
+      subst (λ place. kind place it.tag.name.now ≡ Kind.Name → Exists (length groups) (length entries) place
           → name_at index groups ≡ none
           → Completes opened binaries around place rest (change index (renamed (some (text_of opened it.value))) groups) entries all
               all_entries

@@ -6,7 +6,7 @@
 use super::declaration::is_ascii;
 use container::{Error, Feature, Place};
 use encoding::from_base64;
-use xml::{Piece, Tag, meaning};
+use xml::{Cursor, Tape, Piece, Tag, meaning};
 
 #[derive(Drop, PartialEq, Eq)]
 pub enum Event<'a> {
@@ -18,7 +18,7 @@ pub enum Event<'a> {
 
 #[derive(Drop, PartialEq, Eq)]
 pub struct Leaf<'a> {
-    pub tag: &'a Tag<'a>,
+    pub tag: Tag<'a>,
     pub value: Value,
 }
 
@@ -30,12 +30,12 @@ pub enum Value {
 }
 
 /// The events, and the encrypted bytes of all protected values, one behind the other.
-pub fn read_events<'a>(pieces: &'a [Piece<'a>]) -> Result<(Vec<Event<'a>>, Vec<u8>), Error>
+pub fn read_events<'a>(pieces: &Tape<'a>) -> Result<(Vec<Event<'a>>, Vec<u8>), Error>
     ensures { (it : _) → result ≡ Ok it → specs.Reads 0 pieces.now it.0 it.1 }
 {
     let mut events = Vec::new();
     let mut sealed = Vec::new();
-    let mut rest = pieces;
+    let mut rest = pieces.cursor();
     while !rest.is_empty() {
         rest = next(rest, &mut events, &mut sealed)?;
     }
@@ -43,16 +43,16 @@ pub fn read_events<'a>(pieces: &'a [Piece<'a>]) -> Result<(Vec<Event<'a>>, Vec<u
 }
 
 /// Adds what the front of `pieces` is, and gives what is behind that front.
-fn next<'a>(pieces: &'a [Piece<'a>], events: &mut Vec<Event<'a>>, sealed: &mut Vec<u8>) -> Result<&'a [Piece<'a>], Error>
-    requires { 0 < length pieces.now }
+fn next<'t, 'a>(pieces: Cursor<'t, 'a>, events: &mut Vec<Event<'a>>, sealed: &mut Vec<u8>) -> Result<Cursor<'t, 'a>, Error>
+    requires { 0 < length pieces }
     ensures {
         (rest : _) → result ≡ Ok rest
-            → (length rest.now < length pieces.now)
-                × specs.Steps (length sealed.old) pieces.now rest.now events.old events.new sealed.old sealed.new
+            → (length rest < length pieces)
+                × specs.Steps (length sealed.old) pieces rest events.old events.new sealed.old sealed.new
     }
 {
-    let after = &pieces[1..];
-    match &pieces[0] {
+    let (first, after) = pieces.split_first().ok_or(Error::Damaged(Place::Document))?;
+    match first {
         Piece::Comment(_) => Ok(after),
         Piece::Instruction(instruction) => {
             is_ascii(instruction)?;
@@ -65,17 +65,17 @@ fn next<'a>(pieces: &'a [Piece<'a>], events: &mut Vec<Event<'a>>, sealed: &mut V
             Ok(after)
         }
         Piece::Empty(tag) => {
-            let value = value(tag, &[], sealed)?;
+            let value = value(&tag, &[], sealed)?;
             events.push(Event::Leaf(Leaf { tag, value }));
             Ok(after)
         }
         Piece::Open(tag) => {
             if let Some((text, behind)) = only_text(after) {
-                let value = value(tag, text, sealed)?;
+                let value = value(&tag, text, sealed)?;
                 events.push(Event::Leaf(Leaf { tag, value }));
                 return Ok(behind);
             }
-            if is_protected(tag)? {
+            if is_protected(&tag)? {
                 return Err(Error::Damaged(Place::Protected));
             }
             events.push(Event::Start(tag.name));
@@ -85,12 +85,12 @@ fn next<'a>(pieces: &'a [Piece<'a>], events: &mut Vec<Event<'a>>, sealed: &mut V
 }
 
 /// The text up to the end tag, if there are no elements before it, and what is behind the end tag.
-pub fn only_text<'a>(pieces: &'a [Piece<'a>]) -> Option<(&'a [u8], &'a [Piece<'a>])>
+pub fn only_text<'t, 'a>(pieces: Cursor<'t, 'a>) -> Option<(&'a [u8], Cursor<'t, 'a>)>
     ensures some {
         (it : _) → result ≡ Some it
-            → (front : _) × (pieces.now ≡ front ++ it.1.now) × specs.IsOnlyText front it.0.now
+            → (front : _) × (pieces ≡ front ++ it.1) × specs.IsOnlyText front it.0.now
     }
-    ensures none { result ≡ None → specs.HasMore pieces.now }
+    ensures none { result ≡ None → specs.HasMore pieces }
 {
     let (first, after) = pieces.split_first()?;
     if let Piece::Close(_, _) = first {

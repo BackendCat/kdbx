@@ -106,7 +106,7 @@ vault-reference-returns known index found =
           let none_in : known.in-Plain.field-0 ≡ [] = grind (lengths, known.is_empty.ensures.value, known.if-not-is_empty.is) in
           (digits.now,
             known.in-Plain.is ∙ ap Value.Plain none_in,
-            subst (λ it. Selects REFERENCE known.args.value.now.tag.now.attributes (held (λ it. it.now) it)) some_digits
+            subst (λ it. Selects REFERENCE known.args.value.now.tag.attributes (held (λ it. it.now) it)) some_digits
               (known.attribute.ensures.value known.in_ok-attribute.field-0 known.in_ok-attribute.is),
             known.number.ensures.value index some_number,
             subst (λ index. index < known.args.binaries) same way.if-index-binaries.is)
@@ -211,9 +211,9 @@ vault-pair-loop-rest-preserved known nodes behind is_rest =
           let (all, is_events, keys, values, no_keys, no_values) = known.loop-rest.invariant (leaf_of it nodes) behind whole in
           elim way.if-same.branch [
             | inl here ↦
-                let is_key : same it.tag.now.name.now KEY ≡ true = sym way.same.ensures.value ∙ here.if-same.is in
-                let not_value : same it.tag.now.name.now VALUE ≡ false =
-                  subst (λ name. same name VALUE ≡ false) (sym (same-is it.tag.now.name.now KEY is_key)) refl in
+                let is_key : same it.tag.name.now KEY ≡ true = sym way.same.ensures.value ∙ here.if-same.is in
+                let not_value : same it.tag.name.now VALUE ≡ false =
+                  subst (λ name. same name VALUE ≡ false) (sym (same-is it.tag.name.now KEY is_key)) refl in
                 let none_yet : known.loop-rest.key ≡ none = grind only (here.is_some.ensures.value, here.if-is_some.is) in
                 (all, is_events,
                   keys ∙ (λ i. held_leaf (λ it. it.now) (none_yet i) ++ leaves-first KEY it nodes is_key i)
@@ -221,11 +221,11 @@ vault-pair-loop-rest-preserved known nodes behind is_rest =
                   values ∙ (λ i. held_leaf (λ it. it.now) (sym (way.value-is ∙ here.value-is) i) ++ leaves-apart VALUE it nodes not_value i),
                   no_keys, no_values)
             | inr here ↦
-                let not_key : same it.tag.now.name.now KEY ≡ false = sym way.same.ensures.value ∙ here.if-same.is in
+                let not_key : same it.tag.name.now KEY ≡ false = sym way.same.ensures.value ∙ here.if-same.is in
                 let keys_now = keys ∙ (λ i. held_leaf (λ it. it.now) (sym (way.key-is ∙ here.key-is) i) ++ leaves-apart KEY it nodes not_key i) in
                 elim here.if-same-else-same.branch [
                   | inl last ↦
-                      let is_value : same it.tag.now.name.now VALUE ≡ true =
+                      let is_value : same it.tag.name.now VALUE ≡ true =
                         sym here.same-else-same.ensures.value ∙ last.if-same-else-same.is in
                       let none_yet : known.loop-rest.value ≡ none =
                         grind only (last.is_some-then-same.ensures.value, last.if-is_some-then-same.is) in
@@ -235,7 +235,7 @@ vault-pair-loop-rest-preserved known nodes behind is_rest =
                               (sym (way.value-is ∙ here.value-is ∙ last.value-is)),
                         no_keys, no_values)
                   | inr last ↦
-                      let not_value : same it.tag.now.name.now VALUE ≡ false =
+                      let not_value : same it.tag.name.now VALUE ≡ false =
                         sym here.same-else-same.ensures.value ∙ last.if-same-else-same.is in
                       (all, is_events, keys_now,
                         values ∙ (λ i. held_leaf (λ it. it.now) (sym (way.value-is ∙ here.value-is ∙ last.value-is) i)
@@ -328,7 +328,7 @@ pub vault-impl-Reader-leaf-returns {𝓁} : vault-impl-Reader-leaf-returns-goal 
 vault-impl-Reader-leaf-returns known found rest =
     let before = known.args.self.old in
     let it = known.args.leaf.now in
-    let own = kind before.place it.tag.now.name.now in
+    let own = kind before.place it.tag.name.now in
     let quiet : IsQuiet own → (HoldsNoText own → ⊥) → known.match-kind.self-groups ≡ before.groups
         → Moves before known.args.self.new (Event.Leaf it ∷ rest) rest =
       λ is_quiet holds kept.
