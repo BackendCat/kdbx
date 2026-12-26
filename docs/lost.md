@@ -5,15 +5,19 @@
 Pause sync and close the editors. **[Copy both files outside sync](guarantees.md#before-the-next-sync).**
 Keep those copies as A and B. Use a new, unused name for MERGED.
 In KeePassXC open A and **Save As MERGED before merging B**.
-Autosave can otherwise overwrite A. Or use the command line.
+Autosave can otherwise overwrite A. On the command line, make a new folder
+outside sync for the result. Here MERGED means `result/MERGED`.
 
 ```sh
-cp A MERGED &&
-keepassxc-cli merge MERGED B &&
-./kdbx.sh lost A B MERGED
+mkdir -m 700 result &&
+cp A result/MERGED &&
+cmp A result/MERGED &&
+keepassxc-cli merge result/MERGED B &&
+./kdbx.sh lost A B result/MERGED
 ```
 
-Stop if copying or merging fails. Check before editing MERGED.
+If `result` exists, choose a fresh folder name throughout. Stop if any step
+before `lost` fails. Check before editing MERGED.
 Give each file's password in order, even if they are the same.
 Copy 1 is A, copy 2 is B. MERGED usually has A's password.
 For more copies, put all the originals before MERGED.
