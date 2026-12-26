@@ -27,7 +27,7 @@ Compare every current field and attachment by UUID, name and bytes. Use --all fo
 Find earlier versions with show --history FILE --number N. Keep both originals.
 Use list --numbers on the unchanged files for entry numbers. Check reference targets and clocks separately.
 Exit 5: check both copies. A current value is gone from MERGED and its history, an older value is current again,
-or MERGED has an entry version no source has.
+an older edit won by date, or MERGED has an entry version no source has.
 Exit 1: both copies changed a value that MERGED keeps in history, an entry moved into a bin,
 missing values from source history, repeated sources, a copy holding
 every MERGED version or a value put back in every copy before this merge. Exit 5 takes priority.
