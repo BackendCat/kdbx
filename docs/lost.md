@@ -2,6 +2,10 @@
 
 ## Before merging
 
+- Keep dated copies outside sync and try opening one with the password and any key file you would need on a replacement device.
+- After changing a password or adding a code, reopen the saved file and check that entry on the other device before editing there.
+- If anything is missing, pause sync, preserve every copy including conflicts and older versions, and recover into a new file.
+
 Pause sync and close the editors on every device. Leave both files in place.
 If you already merged, [look for the originals](#already-merged).
 
@@ -70,7 +74,9 @@ in a trusted editor.
   check the earlier version before clearing history. You may have cleared
   it on purpose or moved the secret to a different field.
 
-The last three warnings refer to MERGED (or FILE with one file).
+Each of the last three warnings gives 1 if every original already shows
+the same deletion conflict or the same change to that entry's attachment
+or field, and 5 otherwise.
 Group numbers count from 1 in file order, including the root.
 
 - **Went back** means MERGED uses a value the named copy remembers

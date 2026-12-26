@@ -199,8 +199,8 @@ Supply one password per line for A and MERGED. A concurrent save can invalidate 
   So does an empty attachment with a nonempty match by name in the last direct history
   entry in file order, or a password or code secret there now empty or absent by name.
   This checks Password, otp, TOTP Seed, TimeOtp-Secret and HmacOtp-Secret, including
-  the Hex, Base32 and Base64 suffixes on the last two. These warnings persist even
-  when all sources agree. See `check_warnings` in `survival.py`.
+  the Hex, Base32 and Base64 suffixes on the last two. A warning alone gives 1 instead of 5 if every original
+  shows the same conflict for that UUID or the same change for that entry UUID and name. See `check_warnings` in `survival.py`.
 - Tests check signs of trouble. **No proof says what caused them.** A current value can precede a
   different one in its own history, even after an intentional restore. With one file this gives 5.
   If every original shows the same return, the return alone gives 1.

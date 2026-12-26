@@ -819,28 +819,66 @@ def check_warnings(program):
     new = replace(old, time=110)
     a, b, result = map(Path, "ABM")
 
+    known = "Every original already shows this."
+
     def check(versions, expected, deleted=()):
-        # Disjoint additions keep the check meaningful even if the shared entry agrees.
-        a.write_bytes(database([(1, [old]), (2, [old])]))
+        # No original contains the entire result. Entry 1 changes position in A.
+        a.write_bytes(database([(2, [old]), (1, [old])]))
         b.write_bytes(database([(1, versions), (3, [old])], deleted=deleted))
         result.write_bytes(database([(1, versions), (2, [old]), (3, [old])], deleted=deleted))
-        for paths in ((result,), (a, b, result)):
-            before = [path.read_bytes() for path in paths]
-            report = run(program, "lost", *paths, password=b"pass\n" * len(paths))
-            assert before == [path.read_bytes() for path in paths]
-            assert not report.stderr and b"hidden-" not in report.stdout
-            assert report.returncode == (5 if expected else 0), report
-            if expected:
-                warning = expected if len(paths) == 1 else b"MERGED " + expected[:1].lower() + expected[1:]
-                assert report.stdout.count(warning) == 1, report
+        status = 5 if expected else 0
+        single = lost(program, result, password=b"pass\n", status=status)
+        mixed = lost(program, a, b, result, status=status)
+        if not expected:
+            return
+        assert sum(expected in line for line in single) == 1
+        warning = "MERGED " + expected[:1].lower() + expected[1:]
+        assert sum(warning in line for line in mixed) == 1
+        assert all(known not in line for line in single + mixed)
+
+        c = Path("C")
+        c.write_bytes(a.read_bytes())
+        a.write_bytes(database([(2, [old]), (1, versions)], deleted=deleted, spare=[b"spare"]))
+        repeated = lost(program, a, b, result, status=1)
+        assert len(repeated) == 2 and warning in repeated[0] and known in repeated[0], repeated
+        # A clean third original still calls for a check.
+        lines = lost(program, a, b, c, result, password=b"pass\n" * 4, status=5)
+        assert warning in lines[0] and known not in lines[0], lines
 
     check([old], None, (99,))
-    check([old], b"Entry 1 also has a deletion record", (1, 1))
-    check([old], b"Group 1 also has a deletion record", (10,))
-    check([old, replace(new, data=b"")], b"Entry 1, attachment 1 is now empty. Check earlier version 1")
-    check([old, replace(new, password="")], b"Entry 1, password is now empty or absent. Check earlier version 1, field 2")
-    check([old, replace(new, code="")], b"Entry 1, one-time code secret is now empty or absent. Check earlier version 1, field 3")
+    check([old], "Entry 1 also has a deletion record", (1, 1))
+    check([old], "Group 1 also has a deletion record", (10,))
+    check([old, replace(new, data=b"")], "Entry 1, attachment 1 is now empty. Check earlier version 1")
+    check([old, replace(new, password="")], "Entry 1, password is now empty or absent. Check earlier version 1, field 2")
+    check([old, replace(new, code="")], "Entry 1, one-time code secret is now empty or absent. Check earlier version 1, field 3")
     check([old, replace(new, password="hidden-other", code="hidden-new", data=b"other")], None)
+
+    # Same row, different UUID. A deletion record without a live entry is not a conflict.
+    a.write_bytes(database([(2, [old])], deleted=[1, 2]))
+    b.write_bytes(database([(1, [old]), (3, [old])], deleted=[1]))
+    result.write_bytes(database([(1, [old]), (2, [old]), (3, [old])], deleted=[1]))
+    assert "entry 1 also has a deletion record" in lost(program, a, b, result, status=5)[0]
+
+    # The same slot and kind can refer to different names on the same entry.
+    for other, current in ((dict(name="hidden-other"), dict(data=b"")),
+                           (dict(field="TOTP Seed"), dict(code=""))):
+        left = [replace(old, **other), replace(new, **other, **current)]
+        right = [old, replace(new, **current)]
+        a.write_bytes(database([(1, left), (2, [old])]))
+        b.write_bytes(database([(1, right), (3, [old])]))
+        result.write_bytes(database([(1, left + right), (2, [old]), (3, [old])]))
+        lines = lost(program, a, b, result, status=5)
+        assert "is now empty" in lines[0] and known not in lines[0], lines
+
+    # All three empties remain current, but A no longer has the history to show a change.
+    empty = replace(new, data=b"", password="", code="")
+    a.write_bytes(database([(1, [empty]), (2, [old])], deleted=[1]))
+    b.write_bytes(database([(1, [old, empty]), (3, [old])], deleted=[1]))
+    result.write_bytes(database([(1, [old, empty]), (2, [old]), (3, [old])], deleted=[1]))
+    lines = lost(program, a, b, result, status=5)
+    assert sum("is now empty" in line and known not in line for line in lines) == 3
+    assert any("deletion record" in line and known in line for line in lines)
+
     empty = replace(old, data=b"", password="", code="")
     result.write_bytes(database([(1, [empty, replace(empty, time=110)])]))
     lost(program, result, password=b"pass\n")

@@ -27,11 +27,11 @@ With no passwords to read, input stays untouched. Use -- before paths that start
 Compare every current field and attachment by UUID, name and bytes. Use --all for current matches too.
 Find earlier versions with show --history FILE --number N. Keep both originals.
 Use list --numbers on the unchanged files for entry numbers. Check reference targets and clocks separately.
-Exit 5: check the signs above in MERGED or check both copies. A current value is gone from MERGED and its history, an older value is current again,
-an older edit won by date, or MERGED has an entry version no source has.
+Exit 5: at least one original lacks a sign found in MERGED, a current value is gone from MERGED
+and its history, a value went back, an older edit won by date, or MERGED has a version no source has.
 Exit 1: both copies changed a value that MERGED keeps in history, an entry moved into a bin,
 missing values from source history, repeated sources, a copy holding
-every MERGED version or a value put back in every copy before this merge. Exit 5 takes priority.
+every MERGED version or a sign above that every original already shows. Exit 5 takes priority.
 Exit 0: each value is current or in MERGED history after an apparent replacement.
 An earlier merge can look like a later edit. If a password named here is the one you use now, take it back from
 history. Use --all to check other replacements.
@@ -140,8 +140,8 @@ fn check_files(arguments: Vec<OsString>) -> Result<u8, Failure> {
     let target = read(&mut handles[last]).map_err(|error| at_file(&result_label, error))?;
     let content = decrypt(&files[last], &readers[last].take(), &target).map_err(|error| at_file(&result_label, error))?;
     let mut merged = view(&content, latest[last], &mut summary.warned).map_err(|error| at_file(&result_label, error))?;
-    summary.check_result(&merged, last == 0);
     if last == 0 {
+        summary.check_result(&merged, &[]);
         summary.look_back(&merged, &[]);
         if summary.signs.is_empty() {
             summary.lines.push("No return to an older value found.".to_string());
@@ -185,6 +185,7 @@ fn check_files(arguments: Vec<OsString>) -> Result<u8, Failure> {
     for (i, source) in sources.iter().enumerate() {
         summary.check(i + 1, source, &merged, &sources);
     }
+    summary.check_result(&merged, &sources);
     summary.look_back(&merged, &sources);
     summary.check_versions(&merged, &sources);
     drop(sources);
@@ -362,6 +363,23 @@ impl CopyView<'_> {
         start..end
     }
 
+    // Compare adjacent versions in document order, regardless of device clocks.
+    fn previous(&self, index: usize) -> Option<usize> {
+        self.history(index).rev().find(|&i| self.items.vault.entries[i].version_of == Some(index))
+    }
+
+    fn newly_empty(&self, index: usize, previous: usize, value: &Value<'_>) -> bool {
+        let current = &self.items.vault.entries[index];
+        if value.attachment {
+            current.attachments.iter().any(|file| file.name == value.name && self.items.vault.binaries[file.binary].is_empty())
+                && value.at(self, previous).is_some_and(|bytes| !bytes.is_empty())
+        } else {
+            let old = &self.items.vault.entries[previous];
+            old.fields.iter().any(|field| field.name == value.name && !field.value.is_empty())
+                && !current.fields.iter().any(|field| field.name == value.name && !field.value.is_empty())
+        }
+    }
+
     fn slots(&self, index: usize) -> impl Iterator<Item = (&'static str, usize, Value<'_>)> {
         let vault = &self.items.vault;
         let entry = &vault.entries[index];
@@ -526,46 +544,71 @@ impl Value<'_> {
 }
 
 impl Summary {
-    // A current match tells us nothing about a conflicting deletion record.
-    // Check the result itself, even when no originals survived.
-    fn check_result(&mut self, result: &CopyView<'_>, single: bool) {
+    fn warning(&mut self, shared: bool, line: String) {
+        if shared {
+            self.known.push(format!("{line} Every original already shows this."));
+        } else {
+            self.signs.push(line);
+        }
+    }
+
+    // The same UUID must be both live and marked deleted in each original.
+    fn check_result(&mut self, result: &CopyView<'_>, sources: &[CopyView<'_>]) {
+        let single = sources.is_empty();
         let group = if single { "Group" } else { "MERGED group" };
         let entry = if single { "Entry" } else { "MERGED entry" };
         let deleted: BTreeSet<_> = result.places.deleted.iter().collect();
+        let mut groups = Vec::new();
+        let mut entries = Vec::new();
+        if !deleted.is_empty() {
+            for source in sources {
+                let records: BTreeSet<_> = source.places.deleted.iter().collect();
+                let live = source.places.groups.iter().map(|(_, id)| id);
+                groups.push(live.filter(|id| records.contains(*id)).collect::<BTreeSet<_>>());
+                entries.push(records.into_iter().filter(|id| source.current.contains_key(*id)).collect::<BTreeSet<_>>());
+            }
+        }
         for (index, id) in &result.places.groups {
             if deleted.contains(id) {
-                self.signs.push(format!("{group} {} also has a deletion record. Keep a separate copy before syncing.", index + 1));
+                let shared = !single && groups.iter().all(|ids| ids.contains(id));
+                self.warning(shared, format!("{group} {} also has a deletion record. Keep a separate copy before syncing.", index + 1));
             }
         }
         for row in rows(&result.items.vault) {
-            let n = row.number;
-            if deleted.contains(&result.items.ids[row.index]) {
-                self.signs.push(format!("{entry} {n} also has a deletion record. Keep a separate copy before syncing."));
+            let id = &result.items.ids[row.index];
+            if deleted.contains(id) {
+                let shared = !single && entries.iter().all(|ids| ids.contains(id));
+                self.warning(shared, format!("{entry} {} also has a deletion record. Keep a separate copy before syncing.", row.number));
             }
-            // Compare adjacent versions in document order, regardless of device clocks.
-            let Some(previous) = result.history(row.index).rev().find(|&i| {
-                result.items.vault.entries[i].version_of == Some(row.index)
-            }) else { continue };
-            let version = previous - row.index;
-            for (_, slot, value) in result.slots(row.index) {
-                if value.attachment && value.bytes.is_empty()
-                    && value.at(result, previous).is_some_and(|bytes| !bytes.is_empty()) {
-                    self.signs.push(format!("{entry} {n}, attachment {slot} is now empty. Check earlier version {version}."));
-                }
+            self.check_empty(result, &row, entry, sources);
+        }
+    }
+
+    fn check_empty(&mut self, result: &CopyView<'_>, row: &Row, entry: &str, sources: &[CopyView<'_>]) {
+        let Some(previous) = result.previous(row.index) else { return };
+        let version = previous - row.index;
+        let n = row.number;
+        let shared = |value: &Value<'_>| !sources.is_empty() && sources.iter().all(|source| {
+            let Some(other) = source.current.get(&result.items.ids[row.index]) else { return false };
+            let Some(last) = source.previous(other.index) else { return false };
+            source.newly_empty(other.index, last, value)
+        });
+        for (_, slot, value) in result.slots(row.index) {
+            if value.attachment && value.bytes.is_empty() && result.newly_empty(row.index, previous, &value) {
+                self.warning(shared(&value), format!("{entry} {n}, attachment {slot} is now empty. Check earlier version {version}."));
             }
-            for (_, slot, value) in result.slots(previous) {
-                if value.attachment || value.bytes.is_empty() { continue; }
-                let label = match value.name {
-                    b"Password" => "password",
-                    b"otp" | b"TOTP Seed" | b"TimeOtp-Secret" | b"TimeOtp-Secret-Hex"
-                    | b"TimeOtp-Secret-Base32" | b"TimeOtp-Secret-Base64" | b"HmacOtp-Secret"
-                    | b"HmacOtp-Secret-Hex" | b"HmacOtp-Secret-Base32" | b"HmacOtp-Secret-Base64" => "one-time code secret",
-                    _ => continue,
-                };
-                let fields = &result.items.vault.entries[row.index].fields;
-                if !fields.iter().any(|field| field.name == value.name && !field.value.is_empty()) {
-                    self.signs.push(format!("{entry} {n}, {label} is now empty or absent. Check earlier version {version}, field {slot}."));
-                }
+        }
+        for (_, slot, value) in result.slots(previous) {
+            if value.attachment || value.bytes.is_empty() { continue; }
+            let label = match value.name {
+                b"Password" => "password",
+                b"otp" | b"TOTP Seed" | b"TimeOtp-Secret" | b"TimeOtp-Secret-Hex"
+                | b"TimeOtp-Secret-Base32" | b"TimeOtp-Secret-Base64" | b"HmacOtp-Secret"
+                | b"HmacOtp-Secret-Hex" | b"HmacOtp-Secret-Base32" | b"HmacOtp-Secret-Base64" => "one-time code secret",
+                _ => continue,
+            };
+            if result.newly_empty(row.index, previous, &value) {
+                self.warning(shared(&value), format!("{entry} {n}, {label} is now empty or absent. Check earlier version {version}, field {slot}."));
             }
         }
     }
