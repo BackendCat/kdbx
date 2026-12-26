@@ -43,3 +43,20 @@ if len(sys.argv) == 2:
         if re.findall(rb"^  Password: (.*)$", shown, re.MULTILINE) != passwords:
             sys.exit("unexpected password in the example or its history")
     print("README output and demo passwords match the archived example")
+
+    # Exercise the actual installed script away from the unpacked directory.
+    files = [program.parent / "lost" / name for name in ("A.kdbx", "B.kdbx", "M.kdbx")]
+    script = program.parent / "lost-demo.sh"
+    before = [p.read_bytes() for p in files]
+    check = subprocess.run([script], cwd=root, stdin=subprocess.DEVNULL,
+                           capture_output=True, timeout=30)
+    if check.returncode != 5 or not re.search(
+        rb"^Copy 1, entry 1, password at field [0-9]+: went back .*only in MERGED history",
+        check.stdout, re.MULTILINE
+    ):
+        sys.exit("lost demo did not report the rollback in the merged history")
+    if any(p in check.stdout + check.stderr for p in (b"new-in-A", b"pretend-bank", b"demo-only")):
+        sys.exit("lost demo printed an example password")
+    if [p.read_bytes() for p in files] != before:
+        sys.exit("lost demo changed a file")
+    print("lost demo found the Bank rollback without changing the three inputs")

@@ -143,6 +143,8 @@ file_password=$(set -o pipefail && pass show NAME | sed -n '1p') &&
 2. **A `.bak` deleted too early.** `edit` says how many earlier versions the limits of the file removed, and if the one just replaced is among them. Then only the `.bak` has the old password. With an attachment above the limit in bytes, usually 6 MiB, that is so at every edit of the entry.
 3. **A merge of copies from two computers.** Keep both originals outside sync. In KeePassXC use **Save As** before merging. [Check one merge](docs/lost.md) before editing the result.
 
+In the unpacked Linux release, run `./lost-demo.sh` to try this check on three sample files. It takes no arguments. Expect status 5.
+
 For example, we changed the Bank password in copy A of `example.kdbx`, then added a note to Bank in B.
 KeePassXC 2.8.0 merged them into a third file without warning. We ran `./kdbx.sh lost A B MERGED`.
 The first line explained why it returned 5.

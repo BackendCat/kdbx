@@ -34,6 +34,9 @@ install -m 755 "$program" "$out/$name/kdbx_cli"
 install -m 755 programs/kdbx_cli/kdbx.sh "$out/$name/"
 tools/licenses.sh "${PASSHASH:-.cache/passhash}" > "$out/$name/LICENSES-OF-OTHERS.txt"
 install -m 644 LICENSE examples/example.kdbx "$out/$name/"
+install -m 755 examples/lost-demo.sh "$out/$name/"
+install -d -m 755 "$out/$name/lost"
+install -m 644 examples/lost/{A,B,M}.kdbx "$out/$name/lost/"
 
 committed=$(git log -1 --format=%ct)
 
