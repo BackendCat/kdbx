@@ -8,7 +8,8 @@ from Rattle.sha256.specs use bytes_of_words, compress, hash_blocks, initial, pad
 from native.List use drop, length, take
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Logic use ◌≢◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 words : (state : List ℕ) → length (bytes_of_words state) ≡ 4 * length state
 unfolding bytes_of_words
@@ -61,3 +62,31 @@ one-sealed codes keys _ _ _ _ _ _ (block n a x rest _ small more) (block m b y l
     let (first, behind) = one-block codes keys n m a b x y small other same in
     let tail = one-sealed codes keys (n + 1) (m + 1) x y rest later more next behind in
     λ i. first i ++ tail i
+
+abbrev Next : (codes : List ℕ) (n : ℕ) (a rest : List ℕ) → Type 0
+Next codes n a rest = (a ≡ [] → rest ≡ []) × (a ≢ [] → (t : List ℕ) × IsSealed codes (n + 1) rest t)
+
+pub first-block : (codes : List ℕ) (n : ℕ) (sealed text : List ℕ) → IsSealed codes n sealed text
+    → (a rest : List ℕ) × (length a < 2 ^ 32) × (length (block_code codes n a) ≡ 32)
+      × (sealed ≡ block_code codes n a ++ (sized a ++ rest)) × Next codes n a rest
+first-block codes _ _ _ (last n) =
+    ([], [], omega, code-length _ _, ap (λ it. block_code codes n [] ++ it) (sym (append-nil (sized []))),
+      (λ _. refl, λ nonempty. absurd (nonempty refl)))
+first-block codes _ _ _ (block n a rest t nonempty small later) =
+    (a, rest, small, code-length _ _, append_assoc (block_code codes n a) (sized a) rest,
+      (λ empty. absurd (nonempty empty), λ _. (t, later)))
+
+pub read-block : (codes : List ℕ) (n : ℕ) (sealed text mark a rest : List ℕ)
+    → IsSealed codes n sealed text → length mark ≡ 32 → length a < 2 ^ 32
+    → sealed ≡ mark ++ (sized a ++ rest)
+    → (mark ≡ block_code codes n a) × Next codes n a rest
+read-block codes n sealed text mark a rest valid width small parts =
+    let (b, tail, fits, size, same, more) = first-block codes n sealed text valid in
+    let (tag, body) = split mark (block_code codes n b) (sized a ++ rest) (sized b ++ tail)
+          (width ∙ sym size) (sym parts ∙ same) in
+    let (equal, later) = one-sized a b rest tail small fits body in
+    (tag ∙ ap (block_code codes n) (sym equal),
+      (λ empty. later ∙ more.0 (sym equal ∙ empty),
+        λ nonempty.
+          let (t, ok) = more.1 (λ empty. nonempty (equal ∙ empty)) in
+          (t, subst (λ it. IsSealed codes (n + 1) it t) (sym later) ok)))

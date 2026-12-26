@@ -44,7 +44,9 @@ blocks-read_blocks = record {
       (now.number + length now.rest.now ≤ length now.sealed.now)
       × ((later : List ℕ)
           → IsSealed now.codes.now now.number now.rest.now later
-          → IsSealed now.codes.now 0 now.sealed.now (now.text ++ later));
+          → IsSealed now.codes.now 0 now.sealed.now (now.text ++ later))
+      × ((all : List ℕ) → IsSealed now.codes.now 0 now.sealed.now all
+          → (later : List ℕ) × IsSealed now.codes.now now.number now.rest.now later);
   blocks-measure = λ now. length now.rest;
 }
 

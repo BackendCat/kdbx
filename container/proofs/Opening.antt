@@ -2,11 +2,17 @@ from RattleGenerated.Prelude use ThisTarget
 mod Opening ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌^◌, ◌≤◌
 from Rattle.container.crate.needs use
+    blocks-read_blocks-returns-then-is_empty-clause-accepts-goal,
+    blocks-read_blocks-returns-then-not-eq-clause-accepts-goal,
+    blocks-read_blocks-returns-in_err-block-clause-accepts-goal,
+    blocks-read_blocks-returns-in_err-found-clause-accepts-goal,
     blocks-read_blocks-blocks-preserved-goal, blocks-read_blocks-returns-then-is_empty-goal,
     header-read_header-returns-goal, keys-composite-returns-goal, open_container-returns-goal
 from Rattle.container.specs use
     Holds, IsCiphertext, IsEnded, IsFilePart, IsSealed, Sets, block_code, cipher_key, code, codes_key,
     password_part, sized, transformed, written_fields, written_header
+from Rattle.container.specs.Lemmas.Blocks use first-block, read-block
+from Rattle.container.specs.Lemmas.Prefixes use split
 from Rattle.container.specs.Lemmas.Steps use drop-next, front_is, last_block, next_block, whole
 from Rattle.container.types use Opened, header-Header as Header
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
@@ -118,7 +124,13 @@ blocks-read_blocks-blocks-preserved known =
           (sym (append_assoc known.blocks.text content.now later) ∙ ap (λ it. it ++ later) (sym grown))
           (known.blocks.invariant.1 (content.now ++ later)
             (next_block codes known.blocks.number rest mark.now content.now behind.now later all is_code some_left small
-              (subst (λ number. IsSealed codes number behind.now later) known.number.is sealed))))
+              (subst (λ number. IsSealed codes number behind.now later) known.number.is sealed))),
+      λ original valid.
+        let (t, remaining) = known.blocks.invariant.2 original valid in
+        let step = read-block codes known.blocks.number rest t mark.now content.now behind.now remaining
+              (grind lengths) small all in
+        let (tail, next) = step.1.1 some_left in
+        (tail, subst (λ it. IsSealed codes it behind.now tail) (sym known.number.is) next))
 
 pub open_container-returns {𝓁} : open_container-returns-goal {𝓁}
 open_container-returns known it found =
@@ -169,3 +181,55 @@ open_container-returns known it found =
               (known.decrypted-packed.ensures.value packed known.in_ok-packed.is))),
         (known.unpacked-content.ensures.value content known.in_ok-content.is).0,
         (known.unpacked-content.ensures.value content known.in_ok-content.is).1))
+
+pub blocks-read_blocks-returns-in_err-found-clause-accepts {𝓁} : blocks-read_blocks-returns-in_err-found-clause-accepts-goal {𝓁}
+blocks-read_blocks-returns-in_err-found-clause-accepts known e text failed valid =
+    let codes = known.args.codes.now in
+    let rest = known.blocks.rest.now in
+    let n = known.blocks.number in
+    let (t, remaining) = known.blocks.invariant.2 text valid in
+    let (a, tail, fits, size, same, more) = first-block codes n rest t remaining in
+    grind (lengths, size, same)
+
+pub blocks-read_blocks-returns-in_err-block-clause-accepts {𝓁} : blocks-read_blocks-returns-in_err-block-clause-accepts-goal {𝓁}
+blocks-read_blocks-returns-in_err-block-clause-accepts known e text failed valid =
+    let codes = known.args.codes.now in
+    let rest = known.blocks.rest.now in
+    let n = known.blocks.number in
+    let (t, remaining) = known.blocks.invariant.2 text valid in
+    let (a, tail, fits, size, same, more) = first-block codes n rest t remaining in
+    let (mark, after) = known.in_ok-found.field-0 in
+    let parts = whole 32 rest mark.now after.now grind grind in
+    let body = (split mark.now (block_code codes n a) after.now (sized a ++ tail)
+          (grind lengths ∙ sym size) (sym parts ∙ same)).1 in
+    known.sized.ensures.accepts grind a tail fits body
+
+pub blocks-read_blocks-returns-then-not-eq-clause-accepts {𝓁} : blocks-read_blocks-returns-then-not-eq-clause-accepts-goal {𝓁}
+blocks-read_blocks-returns-then-not-eq-clause-accepts known e text failed valid =
+    let codes = known.args.codes.now in
+    let rest = known.blocks.rest.now in
+    let n = known.blocks.number in
+    let (t, remaining) = known.blocks.invariant.2 text valid in
+    let (mark, after) = known.in_ok-found.field-0 in
+    let (content, behind) = known.in_ok-block.field-0 in
+    let parts = whole 32 rest mark.now after.now grind grind in
+    let (more, small) = known.sized.ensures.value known.in_ok-block.field-0 grind in
+    let step = read-block codes n rest t mark.now content.now behind.now remaining (grind lengths) small
+          (parts ∙ ap (λ it. mark.now ++ it) more) in
+    grind (with_elements, step.0)
+
+pub blocks-read_blocks-returns-then-is_empty-clause-accepts {𝓁} : blocks-read_blocks-returns-then-is_empty-clause-accepts-goal {𝓁}
+blocks-read_blocks-returns-then-is_empty-clause-accepts known e text failed valid =
+    let codes = known.args.codes.now in
+    let rest = known.blocks.rest.now in
+    let n = known.blocks.number in
+    let (t, remaining) = known.blocks.invariant.2 text valid in
+    let (mark, after) = known.in_ok-found.field-0 in
+    let (content, behind) = known.in_ok-block.field-0 in
+    let parts = whole 32 rest mark.now after.now grind grind in
+    let (more, small) = known.sized.ensures.value known.in_ok-block.field-0 grind in
+    let step = read-block codes n rest t mark.now content.now behind.now remaining (grind lengths) small
+          (parts ∙ ap (λ it. mark.now ++ it) more) in
+    let empty : content.now ≡ [] = grind lengths in
+    let last = step.1.0 empty in
+    grind (lengths, last)
