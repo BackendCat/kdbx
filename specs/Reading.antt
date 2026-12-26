@@ -105,3 +105,17 @@ abbrev pub Closes : (depth : ℕ) (events rest : List Event) → Type 0
 Closes zero events rest = (nodes : Nodes) × (events ≡ flat nodes ++ Event.End ∷ rest)
 Closes (suc depth) events rest =
     (nodes : Nodes) × (later : List Event) × (events ≡ flat nodes ++ Event.End ∷ later) × Closes depth later rest
+
+-- While passing over a subtree, the remaining events first have to close it.
+abbrev pub Finishes : (reader : Reader) (depth : ℕ) (events : List Event) (groups : List Group) (entries : List Entry) → Type 0
+Finishes r zero events groups entries =
+    Completes r.opened.now r.binaries (reverse r.around) r.place events r.groups r.entries groups entries
+Finishes r (suc depth) events groups entries =
+    (rest : List Event) × Closes depth events rest
+        × Completes r.opened.now r.binaries (reverse r.around) r.place rest r.groups r.entries groups entries
+
+abbrev pub Advances : (before after : Reader) (was now : ℕ) (pending left : List Event) → Type 0
+Advances before after was now pending left =
+    IsSound after × (after.opened ≡ before.opened) × (after.binaries ≡ before.binaries)
+    × ((tail : List Event) (groups : List Group) (entries : List Entry)
+        → Finishes after now (left ++ tail) groups entries → Finishes before was (pending ++ tail) groups entries)

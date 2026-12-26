@@ -4,7 +4,7 @@
 //! that is in it, but its encrypted values take their part of the stream.
 
 ghost { from std.List use map };
-ghost { from Rattle.kdbx.specs.Reading use Closes, IsSound, Moves, change, entered, grown, name_at, renamed };
+ghost { from Rattle.kdbx.specs.Reading use Advances, Closes, IsSound, Moves, change, entered, grown, name_at, renamed };
 
 use super::content::Content;
 use super::events::{Event, Leaf, Value, attribute, next, protected};
@@ -152,12 +152,13 @@ pub fn read_document(pieces: &Tape<'_>, expected: &[u8], opened: &[u8], binaries
     let mut pending = Vec::new();
     let mut sealed = Vec::new();
     let mut depth = 0;
+    let mut ignored = 0;
     while !rest.is_empty() {
         let count = pending.len();
         rest = next(rest, &mut pending, &mut sealed)?;
-        reader.feed(&mut pending, count, &mut depth)?;
+        ignored = reader.advance(&mut pending, count, &mut depth, ignored)?;
     }
-    if !pending.is_empty() || sealed != expected {
+    if ignored != 0 || !pending.is_empty() || sealed != expected {
         return Err(DAMAGED);
     }
     if !reader.around.is_empty() {
@@ -168,8 +169,40 @@ pub fn read_document(pieces: &Tape<'_>, expected: &[u8], opened: &[u8], binaries
 }
 
 impl Reader<'_> {
-    /// A field, a binary reference and an element to skip are each one reader step.
-    /// Hold just that step until its end, then forget it.
+    /// Keep only the nesting depth of elements outside the view. The scanner
+    /// still checks all of their text and counts their protected values.
+    fn advance(&mut self, pending: &mut Vec<Event<'_>>, previous: usize, depth: &mut usize, ignored: usize) -> Result<usize, Error>
+        requires { IsSound self.old }
+        ensures { (it : _) → result ≡ Ok it → Advances self.old self.new ignored it pending.old pending.new }
+    {
+        if ignored > 0 {
+            if pending.is_empty() {
+                return Ok(ignored);
+            }
+            if pending.len() != 1 {
+                return Err(DAMAGED);
+            }
+            let next = match &pending[0] {
+                Event::Start(_) => ignored.checked_add(1).ok_or(DAMAGED)?,
+                Event::End => ignored - 1,
+                Event::Leaf(_) => ignored,
+            };
+            pending.clear();
+            return Ok(next);
+        }
+        if previous == 0 && pending.len() == 1 {
+            if let Event::Start(name) = &pending[0] {
+                if let Kind::Other = kind(self.place, name) {
+                    pending.clear();
+                    return Ok(1);
+                }
+            }
+        }
+        self.feed(pending, previous, depth)?;
+        Ok(0)
+    }
+
+    /// Read a field or binary reference as a unit.
     fn feed(&mut self, pending: &mut Vec<Event<'_>>, previous: usize, depth: &mut usize) -> Result<(), Error>
         requires { IsSound self.old }
         ensures {

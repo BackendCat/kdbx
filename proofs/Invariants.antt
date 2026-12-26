@@ -16,7 +16,7 @@ from Rattle.kdbx.specs.Document use IsInProtected, is_text, rekeyed
 from Rattle.kdbx.specs.Edits use
     AreDropped, AreVersions, AreWritten, Each as All, IsOtherId, all_moved, below_new, filed, in_new, spaceless, with_value,
     with_values
-from Rattle.kdbx.specs.Reading use Closes, Completes, IsSound
+from Rattle.kdbx.specs.Reading use Closes, Completes, Finishes, IsSound
 from Rattle.kdbx.specs.Steps use is_among, is_whole, now_of, outside, placed_from, standing_behind, texts_there, without_mark
 from Rattle.kdbx.types use
     document-Document as Document, events-Event as Event, events-Leaf as Leaf, places-KEY as KEY, places-Place as Place, places-VALUE as VALUE,
@@ -249,8 +249,7 @@ vault-read_document = record {
       × (now.reader.opened ≡ now.opened)
       × (now.reader.binaries ≡ now.binaries)
       × ((tail : List Event) (all : List Group) (all_entries : List Entry)
-          → Completes now.opened.now now.binaries (reverse now.reader.around) now.reader.place (now.pending ++ tail) now.reader.groups
-              now.reader.entries all all_entries
+          → Finishes now.reader now.ignored (now.pending ++ tail) all all_entries
           → Completes now.opened.now now.binaries [] Place.Top (seen ++ tail) [] [] all all_entries);
   loop-rest-measure = λ now. length now.rest;
 }
