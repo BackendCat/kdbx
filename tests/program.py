@@ -302,6 +302,16 @@ def wrapper():
         check(f"the wrapper by {name}", run(way, "list", FILE, typed=b"pass\n"), (DONE, "1  alpha\n", ""))
 
 
+def output():
+    save(one(title("alpha")))
+    with open("/dev/null", "rb") as read_only:
+        for command in (["generate"], ["--help"], ["list", FILE], ["find", FILE, "alpha"], ["show", FILE, "alpha"]):
+            done = subprocess.run([PROGRAM, *command], input=b"pass\n", stdout=read_only, stderr=subprocess.PIPE,
+                                  env=ENVIRONMENT, timeout=30)
+            check(f"{command[0]} cannot deliver its output",
+                  (done.returncode, done.stderr.startswith(b"the output can't be written")), (NOT_DONE, True))
+
+
 def stopped_in_a_terminal():
     """After Ctrl+C or Ctrl+\\ at the password, the terminal shows again what is typed."""
     save(one(title("alpha")))
@@ -392,6 +402,7 @@ no_core_file()
 arguments()
 messages()
 wrapper()
+output()
 stopped_in_a_terminal()
 terminal()
 new_password_in_a_terminal()

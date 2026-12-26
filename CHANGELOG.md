@@ -11,6 +11,7 @@
   `Ok(Some(Edit))` with the document, modification time, number dropped and flag for the replaced entry.
 - A failed report after a save now returns 4, even if both outputs fail. Status 2 means this command did not save FILE.
   After 4 or an interruption, check FILE and its copies before retrying, especially before a second `add`.
+- `generate`, `list`, `find`, `show` and `--help` now return 2 if standard output is closed or read-only.
 - End each new entry password with LF or CRLF. Scripts that used EOF must add a newline. The file password can still end at EOF.
   `--generate` needs no entry password line.
 - An unchanged edit checks again for a competing save and warns about hidden files just as a save does.

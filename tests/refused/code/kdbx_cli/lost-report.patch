@@ -1,7 +1,7 @@
 Refused: `report-failure_status` has goals that its tactic doesn't prove
 --- a/src/report.rt
 +++ b/src/report.rt
-@@ -37,5 +37,5 @@
+@@ -46,5 +46,5 @@
  fn failure_status(changed: bool) -> u8
      ensures { (changed ≡ true → result ≡ 4) × (changed ≡ false → result ≡ 2) }
  {

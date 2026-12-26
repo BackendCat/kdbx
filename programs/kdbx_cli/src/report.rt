@@ -12,10 +12,9 @@ pub fn report(mut message: String, backup: Option<&Path>, left_over: io::Result<
     if let Some(path) = backup {
         message.push_str(&format!("\nthe file as it was: {}", shown_path(path)));
     }
-    message.push('\n');
 
-    // Stdout and Stderr count a write to a closed descriptor as a success. Try both even if the first fails.
-    let printed = io::write_all(OUTPUT, message.as_bytes());
+    // Try both even if the first fails.
+    let printed = output(message);
     let warned = match left_over {
         Ok(paths) => paths.iter().try_for_each(|path| {
             let path = shown_path(path);
@@ -27,6 +26,16 @@ pub fn report(mut message: String, backup: Option<&Path>, left_over: io::Result<
         let prefix = if backup.is_some() { "the file is changed, but " } else { "" };
         Failure { message: format!("{prefix}the report can't be written: {error}"), status: failure_status(backup.is_some()) }
     })
+}
+
+pub fn print(lines: Vec<String>) -> Result<(), Failure> {
+    lines.into_iter().try_for_each(output).map_err(|error| Failure::from(format!("the output can't be written: {error}")))
+}
+
+// Stdout and Stderr count a write to a closed descriptor as a success.
+fn output(mut line: String) -> io::Result<()> {
+    line.push('\n');
+    io::write_all(OUTPUT, line.as_bytes())
 }
 
 fn warning(text: &str) -> io::Result<()> {

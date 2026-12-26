@@ -21,6 +21,7 @@ Tests are in `tests/`, named as `file: function`.
 | No text of a file can send control characters to the terminal or stand for another entry | tests | `program.py: printed_paths`, `values` |
 | A unique matching path goes before a title. If more than one entry still matches, the program lists them and refuses to choose | tests | `program.py: names`, `printed_paths` |
 | `show` tells on the standard error if a value only refers to another entry (`{REF:...}`) | tests | `program.py: references` |
+| If a write of the result of `generate` or a lookup returns an error, the program returns 2 | tests | `program.py: output` |
 | Looking changes no file | tests | `program.py: looking` |
 | A crash leaves no core file with passwords, and other programs of the user can't read the memory of this one. If the system does not allow that, the program says so | tests, by what the kernel lets others see | `program.py: no_core_file` |
 | After Ctrl+C at the password, the terminal shows again what is typed. Not after Ctrl+Z | tests | `program.py: stopped_in_a_terminal` |

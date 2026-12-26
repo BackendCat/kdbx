@@ -17,9 +17,10 @@ use kdbx::{
 };
 use listing::{Row, details, groups_at, has_text, is_label, is_printed_as, lines_of, named, path, printed_path, references, rows};
 use password::{generated, new_password, password};
+use report::print;
 use saving::{Target, Trouble, shown_path};
 use std::env;
-use std::io::{self, BufWriter, Write};
+use std::io::{self, Write};
 use std::os::linux;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -68,8 +69,8 @@ fn main() -> ExitCode {
         note("the system doesn't let this program switch off core files, so a crash could write passwords to the disk");
     }
     let result = match request(env::args_os().skip(1).collect()) {
-        Some(Request::Help) => print(&[USAGE.to_string()]),
-        Some(Request::Generate { length }) => generated(length).map_err(Failure::from).and_then(|it| print(&[text(&it)])),
+        Some(Request::Help) => print(vec![USAGE.to_string()]),
+        Some(Request::Generate { length }) => generated(length).map_err(Failure::from).and_then(|it| print(vec![text(&it)])),
         Some(Request::Open(call)) => run(&call),
         None => Err(Failure { message: USAGE.to_string(), status: NOT_DONE }),
     };
@@ -109,15 +110,15 @@ fn look(task: &Task, file: &[u8], secret: &Secret) -> Result<(), Failure> {
             if rows.is_empty() {
                 return Err(nothing_found());
             }
-            print(&lines_of(&vault, &rows))
+            print(lines_of(&vault, &rows))
         }
         Task::Show { entry, reveals, with_history } => {
             let row = the_row(&vault, rows, entry)?;
-            print(&details(&vault, row.index, *reveals, *with_history))?;
+            print(details(&vault, row.index, *reveals, *with_history))?;
             references(&vault, row.index, *with_history).iter().for_each(|line| note(line));
             Ok(())
         }
-        _ => print(&lines_of(&vault, &rows)),
+        _ => print(lines_of(&vault, &rows)),
     }
 }
 
@@ -273,10 +274,4 @@ fn note(text: &str) {
 
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
-}
-
-fn print(lines: &[String]) -> Result<(), Failure> {
-    let mut out = BufWriter::new(io::stdout().lock());
-    let written = lines.iter().try_for_each(|line| writeln!(out, "{line}")).and_then(|()| out.flush());
-    written.map_err(|error| Failure::from(format!("the output can't be written: {error}")))
 }
