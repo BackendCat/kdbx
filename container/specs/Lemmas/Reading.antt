@@ -1,0 +1,65 @@
+-- One interpretation of a KDBX container. Content here is the entire
+-- uncompressed byte string, including the inner header.
+from Prim.Native.Nat use ℕ, ◌-◌, ◌^◌, ◌≤◌
+from Rattle.container.specs use
+    AreBounded, Holds, IsCiphertext, IsEnded, IsPacked, Sets, cipher_key, code, codes_key, transformed, written_header
+from Rattle.container.specs.Lemmas.Blocks use code-length, digest-length, one-sealed
+from Rattle.container.specs.Lemmas.Composite use one-composite
+from Rattle.container.specs.Lemmas.Payload use one-ciphertext, one-packed
+from Rattle.container.specs.Lemmas.Prefixes use one-header, split
+from Rattle.container.specs.Lemmas.Settings use one-settings
+from Rattle.container.types use
+    header-Header as Header, keys-Secret as Secret, settings-Limits as Limits, settings-Settings as Settings
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.sha256.specs use sha256
+from Rattle.sha512.specs use sha512
+from native.List use length
+from std.List use List, append_assoc, ◌++◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+mark-length : (codes head : List ℕ) → length (code codes (2 ^ 64 - 1) head) ≡ 32
+mark-length codes head = code-length (sha512 (little_endian 8 (2 ^ 64 - 1) ++ codes)) head
+
+abbrev file-of : (header : Header) (codes sealed : List ℕ) → List ℕ
+file-of header codes sealed =
+    let head = written_header header in head ++ sha256 head ++ code codes (2 ^ 64 - 1) head ++ sealed
+
+parts : (a b : Header) (c d x y : List ℕ)
+    → IsEnded a.fields → IsEnded b.fields → a.minor ≤ 1 → b.minor ≤ 1
+    → file-of a c x ≡ file-of b d y → (a ≡ b) × (x ≡ y)
+parts a b c d x y ends finishes small other same =
+    let h = written_header a in
+    let k = written_header b in
+    let u = code c (2 ^ 64 - 1) h in
+    let v = code d (2 ^ 64 - 1) k in
+    let (header, tail) = one-header a b (sha256 h ++ (u ++ x)) (sha256 k ++ (v ++ y))
+          ends finishes small other (simp append_assoc ∙ same ∙ simp append_assoc) in
+    let rest = (split (sha256 h) (sha256 k) (u ++ x) (v ++ y) (digest-length h ∙ sym (digest-length k)) tail).1 in
+    (header, (split u v x y (mark-length c h ∙ sym (mark-length d k)) rest).1)
+
+abbrev key : Settings → List ℕ → List ℕ
+key s k = cipher_key s.seed.now (transformed s.derivation k)
+
+abbrev codes : Settings → List ℕ → List ℕ
+codes s k = codes_key s.seed.now (transformed s.derivation k)
+
+pub one-reading : (file : List ℕ) (secret : Secret) (limits : Limits)
+    {a b : Header} {u v : List ℕ}
+    → AreBounded limits
+    → Holds file secret limits a u → Holds file secret limits b v
+    → (a ≡ b) × (u ≡ v)
+one-reading file secret limits {a} {b} {u} {v} bounded
+    (s, (c, x, m, p, sets, fits, possible, ends, small, first, (left, blocks, cipher), packed, _))
+    (t, (d, y, n, q, other, cheap, valid, finishes, minor, second, (right, chunks, encrypted), compressed, _)) =
+    let (header, sealed) = parts a b (codes s c) (codes t d) x y ends finishes small minor (sym left ∙ right) in
+    let settings = one-settings limits a.fields s t bounded ends sets fits possible
+          (subst (λ h. Sets h.fields t) (sym header) other) cheap valid in
+    let composite = one-composite secret c d first second in
+    let text = one-sealed (codes s c) (codes t d) 0 0 x y m n blocks chunks sealed in
+    let plain = one-ciphertext s.cipher (key s c) m p q cipher
+          (subst (λ it. IsCiphertext s.cipher (key s c) q it) (sym text)
+            (subst (λ it. IsCiphertext s.cipher (key s it) q n) (sym composite)
+              (subst (λ it. IsCiphertext it.cipher (key it d) q n) (sym settings) encrypted))) in
+    (header, one-packed s.is_packed p u v packed
+      (subst (λ it. IsPacked s.is_packed it v) (sym plain)
+        (subst (λ it. IsPacked it.is_packed q v) (sym settings) compressed)))
