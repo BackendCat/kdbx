@@ -142,7 +142,7 @@ Check [what can change](docs/guarantees.md#using-another-release) before updatin
 
 From [examples/new_password](examples/new_password/src/main.rs):
 
-<!-- example: examples/new_password/src/main.rs 7-25 -->
+<!-- example: examples/new_password/src/main.rs 8-26 -->
 ```rust
 /// The file with another password in the only entry of this title, and the old one in an earlier version, if the file keeps any.
 /// Don't write it over the old file: write it beside that, open it again and compare with `is_same_as`. Then rename.

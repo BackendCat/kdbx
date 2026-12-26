@@ -2,6 +2,7 @@
 //! first line, the new one of the entry in its second, and nothing behind that.
 
 use kdbx::{Document, Entry, EntryField, Error, Fresh, Limits, Secret, open, read_content};
+use std::io::Write;
 use std::process::ExitCode;
 
 /// The file with another password in the only entry of this title, and the old one in an earlier version, if the file keeps any.
@@ -24,6 +25,13 @@ fn with_password(file: &[u8], secret: &Secret, title: &[u8], new: &[u8], now: u6
     edit.document.seal(&opened.header, secret, &Limits::USUAL, fresh).map(Some)
 }
 
+/// Never touches a file that is there: it may be the only copy.
+fn write_new(path: &str, bytes: &[u8]) -> std::io::Result<()> {
+    let mut file = std::fs::File::create_new(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let mut lines = std::io::stdin().lines().map_while(Result::ok);
@@ -44,9 +52,9 @@ fn main() -> ExitCode {
             println!("already so, so nothing was written");
             ExitCode::SUCCESS
         }
-        Ok(Some(changed)) if std::fs::write(new_path, &changed).is_ok() => ExitCode::SUCCESS,
+        Ok(Some(changed)) if write_new(new_path, &changed).is_ok() => ExitCode::SUCCESS,
         Ok(_) => {
-            eprintln!("the new file can't be written");
+            eprintln!("the new file can't be written, or its name is taken");
             ExitCode::FAILURE
         }
         Err(reason) => {

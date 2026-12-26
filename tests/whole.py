@@ -239,6 +239,8 @@ def example():
     check("the example", run(BUILT / "new_password", path, "Bank", new_path, typed=b"pass\nnew one\n"), (0, "", ""))
     title, password, history = before[place]
     check("it changed this entry alone", passwords(new_path), [*before[:place], (title, "new one", [*history, password]), *before[place + 1:]])
+    written = new_path.read_bytes()
+    check("the example, a name that is taken", (run(BUILT / "new_password", path, "Bank", new_path, typed=b"pass\nnewer\n")[0], new_path.read_bytes() == written), (1, True))
     new_path.unlink()
     for name, title, typed, status in [("no such title", "Nobody", b"pass\nnew\n", 1), ("a second line of a password", "Bank", b"pass\nlogin: me\nnew\n", 2)]:
         check(f"the example, {name}", (run(BUILT / "new_password", path, title, new_path, typed=typed)[0], new_path.exists()), (status, False))
