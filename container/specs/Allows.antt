@@ -14,5 +14,7 @@ allowances = [
   ("open_container", unrestricted),
   ("unpacked", unrestricted),
   ("sealing::packed", unrestricted),
+  ("sealing::seal", unrestricted),
+  ("sealing::seal_owned", unrestricted),
   ("sealing::seal_container", unrestricted),
 ]

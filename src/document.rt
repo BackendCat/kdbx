@@ -9,7 +9,7 @@ ghost { from std.List use map };
 use super::content::{Content, read_content};
 use super::events::{is_protected, only_text, protected, same_events};
 use super::vault::{STREAM_KEY, Vault, binaries, protected_values, read_document, streamed};
-use container::{Error, Field, Fresh, Header, Limits, Place, Secret, read_fields, seal_container, write_fields};
+use container::{Error, Field, Fresh, Header, Limits, Place, Secret, read_fields, seal_owned, write_fields};
 use encoding::{from_base64, to_base64};
 use xml::{Piece, Tape, write_piece};
 
@@ -129,7 +129,7 @@ impl<'a> Document<'a> {
         drop(opened);
         drop(sealed);
         std::alloc::release_kept();
-        seal_container(header, &text, secret, limits, fresh)
+        seal_owned(header, text, secret, limits, fresh)
     }
 }
 

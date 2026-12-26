@@ -10,6 +10,7 @@ use super::fresh::Fresh;
 use super::header::{Header, write_header};
 use super::keys::{Secret, code, composite, keys, transformed};
 use super::settings::{Cipher, Limits, settings};
+use std::marker::Model;
 use aes::aes256_cbc_encrypt;
 use kdbx_chacha20::chacha20;
 use sha256::sha256;
@@ -23,6 +24,54 @@ pub fn seal_container(
         (file : _) → result ≡ Ok file
             → (renewed : _) × specs.IsRenewed fresh header.now renewed
                 × specs.Holds file secret.now limits.now renewed content.now
+    }
+{
+    seal(header, Content::Slice(content), secret, limits, fresh)
+}
+
+/// Like `seal_container`, releasing the input before encrypting a packed file.
+pub fn seal_owned(
+    header: &Header, content: Vec<u8>, secret: &Secret, limits: &Limits, fresh: Fresh,
+) -> Result<Vec<u8>, Error>
+    ensures {
+        (file : _) → result ≡ Ok file
+            → (renewed : _) × specs.IsRenewed fresh header.now renewed
+                × specs.Holds file secret.now limits.now renewed content
+    }
+{
+    seal(header, Content::Bytes(content), secret, limits, fresh)
+}
+
+#[derive(Drop)]
+enum Content<'a> {
+    Slice(&'a [u8]),
+    Bytes(Vec<u8>),
+}
+
+impl<'a> Model for Content<'a> {
+    ghost Value = { List ℕ };
+    ghost Slice = { λ slice. slice.now };
+    ghost Bytes = { λ bytes. bytes };
+}
+
+impl<'a> Content<'a> {
+    fn len(&self) -> usize
+        ensures { result ≡ length self.now }
+    {
+        match self {
+            Content::Slice(slice) => slice.len(),
+            Content::Bytes(bytes) => bytes.len(),
+        }
+    }
+}
+
+fn seal(
+    header: &Header, content: Content, secret: &Secret, limits: &Limits, fresh: Fresh,
+) -> Result<Vec<u8>, Error>
+    ensures {
+        (file : _) → result ≡ Ok file
+            → (renewed : _) × specs.IsRenewed fresh header.now renewed
+                × specs.Holds file secret.now limits.now renewed content
     }
 {
     if content.len() > limits.content {
@@ -42,7 +91,10 @@ pub fn seal_container(
     let transformed = transformed(&settings.derivation, &composite(secret)?, limits);
     let keys = keys(settings.seed, &transformed);
     std::alloc::release_kept();
-    let text = encrypted(settings.cipher, &keys.cipher, &packed(settings.is_packed, content));
+    let packed = packed(settings.is_packed, content);
+    std::alloc::release_kept();
+    let text = encrypted(settings.cipher, &keys.cipher, &packed);
+    drop(packed);
 
     std::alloc::release_kept();
     let mut file = write_header(header.minor, &fields);
@@ -72,11 +124,14 @@ fn renewed<'a>(fields: &[Field<'a>], fresh: &'a Fresh, dictionary: &'a [u8]) -> 
     Ok(renewed)
 }
 
-fn packed(is_packed: bool, content: &[u8]) -> Vec<u8>
-    requires { is_packed ≡ true → length content.now < 2 ^ 32 }
-    ensures { specs.IsPacked is_packed result content.now }
+fn packed(is_packed: bool, content: Content) -> Vec<u8>
+    requires { is_packed ≡ true → length content < 2 ^ 32 }
+    ensures { specs.IsPacked is_packed result content }
 {
-    if is_packed { gzip::pack(content) } else { content.to_vec() }
+    match content {
+        Content::Slice(slice) => if is_packed { gzip::pack(slice) } else { slice.to_vec() },
+        Content::Bytes(bytes) => if is_packed { gzip::pack(&bytes) } else { bytes },
+    }
 }
 
 fn encrypted(cipher: Cipher, key: &[u8; 32], plain: &[u8]) -> Vec<u8>

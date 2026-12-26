@@ -10,7 +10,7 @@ from Rattle.container.crate.needs use
     fields-is_ended-loop-field-preserved-goal, fields-is_ended-returns-goal,
     fields-write_fields-loop-field-preserved-goal, fields-write_fields-returns-goal,
     sealing-encrypted-returns-goal, sealing-renewed-loop-field-preserved-goal,
-    sealing-renewed-returns-goal, sealing-seal_container-returns-goal
+    sealing-renewed-returns-goal, sealing-seal-returns-goal
 from Rattle.container.specs use
     Holds, IsCiphertext, IsEnded, IsRenewed, IsSealed, NoneIsLast, Sets, values_of, block, block_code, cipher_key, code, codes_key, last,
     renewed, same, salted, sized, transformed, written_fields, written_header, written_items
@@ -199,15 +199,15 @@ blocks-write_blocks-returns known =
           (subst (IsSealed codes number (one ++ sized [])) (sym none) (last number)) in
     (all, added ∙ complete, holds)
 
-pub sealing-seal_container-returns {𝓁} : sealing-seal_container-returns-goal {𝓁}
-sealing-seal_container-returns known file found =
+pub sealing-seal-returns {𝓁} : sealing-seal-returns-goal {𝓁}
+sealing-seal-returns known file found =
     let old = known.args.header.now in
-    let content = known.args.content.now in
+    let content = known.args.content in
     let dictionary = known.in_ok-dictionary.field-0 in
     let fields = known.in_ok-fields.field-0 in
     let settings = known.in_ok-settings.field-0 in
     let composite = known.in_ok-composite.field-0 in
-    let packed = known.packed.result in
+    let packed = known.packed-packed.result in
     let text = known.encrypted-text.result in
     let header : Header = record { minor = old.minor; fields = fields } in
     let head = written_header header in
@@ -268,5 +268,5 @@ sealing-seal_container-returns known file found =
           subst (λ key. IsCiphertext settings.cipher key packed text) is_cipher
             (subst (λ it. IsCiphertext settings.cipher known.keys-keys.result.cipher it text) is_packed
               known.encrypted-text.ensures.value)),
-        known.packed.ensures.value,
+        known.packed-packed.ensures.value,
         fits)))

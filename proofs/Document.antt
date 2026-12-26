@@ -57,10 +57,9 @@ document-impl-Document-a-seal-returns known file found =
     let content = known.in_ok-content.field-0 in
     let sealed = known.streamed-sealed.result in
     let text = known.in_ok-text.field-0 in
-    let (renewed, is_renewed, holds) = known.seal_container.ensures.value file found in
+    let (renewed, is_renewed, holds) = known.seal_owned.ensures.value file found in
     let is_read : known.tape.result ≡ Some pieces = grind only (known.ok_or-pieces.ensures.value, known.in_ok-pieces.is) in
     let is_text : known.deref.result.now ≡ document.text = grind with_elements in
-    let is_written : known.deref-9.result.now ≡ text = grind with_elements in
     let is_checked : known.deref-6.result.now ≡ text = grind with_elements in
     let is_old : known.deref-7.result.now ≡ opened = grind with_elements in
     let is_new : known.deref-8.result.now ≡ sealed = grind with_elements in
@@ -82,7 +81,7 @@ document-impl-Document-a-seal-returns known file found =
     let is_document : IsDocument document.text pieces =
       (sym (known.tape.ensures.all pieces is_read ∙ is_text), known.tape.ensures.formed pieces is_read, known.tape.ensures.nested pieces is_read) in
     (renewed, (text, (content, is_renewed,
-      subst (λ it. Holds file known.args.secret.now known.args.limits.now renewed it) is_written holds,
+      holds,
       is_content,
       (same_fields, same_mark, (pieces, (opened, sealed, is_document, are_opened, restreamed))))))
 
