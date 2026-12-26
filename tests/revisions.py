@@ -14,12 +14,17 @@ FUTURE = 2_100_000_000
 BASE = "password Bank"
 
 
-def fixture(old=None, **limits):
+def fixture(old=None, attachment=None, **limits):
     tree = complete(Stream(b"i" * 64), **limits)
     if old is not None:
         tag = "<LastModificationTime>{}</LastModificationTime>"
         tree = tree.replace(tag.format(moment(2)).encode(), tag.format(stamp(old)).encode())
-    A.write_bytes(seal(content(tree, [b"attached"])))
+    binaries = [b"attached"]
+    if attachment:
+        binaries.append(attachment)
+        at = tree.index(b"<AutoType>", tree.index(b">Bank</Value>"))
+        tree = tree[:at] + b'<Binary><Key>scan</Key><Value Ref="1"/></Binary>' + tree[at:]
+    A.write_bytes(seal(content(tree, binaries)))
 
 
 def edit(path, password):
@@ -77,9 +82,165 @@ def empty():
         check(f"empty URL into {target.name}", passwords(MERGED), ["current", BASE])
 
 
+def attach(path, data, replace=False):
+    source = WORK / "scan"
+    source.write_bytes(data)
+    xc("attachment-import", *(["-f"] if replace else []), path, "Bank", "scan", source)
+
+
+def scans(path):
+    # Each file has its own numbering. Read references in earlier versions too.
+    vault = opened(path)
+    return [vault.binaries[int(node.find("Value").get("Ref"))] for entry in versions(path)
+            for node in entry._element.findall("Binary") if node.findtext("Key") == "scan"]
+
+
+def later_than(path):
+    delay = versions(path)[0].mtime.timestamp() + 1.02 - time.time()
+    if 0 < delay < 5:
+        time.sleep(delay)
+
+
+def together(kind):
+    for attempt in range(6):
+        fixture()
+        if time.time() % 1 > .4:
+            time.sleep(1.02 - time.time() % 1)
+        start = int(time.time())
+        if kind == "ancestor":
+            edit(A, "first")
+            shutil.copyfile(A, B)
+            output = edit(B, "second")
+        elif kind == "replace":
+            attach(A, b"original")
+            shutil.copyfile(A, B)
+            attach(B, b"replacement", replace=True)
+        else:
+            shutil.copyfile(A, B)
+            edit(A, "first")
+            if kind == "siblings":
+                edit(B, "second")
+            else:
+                attach(B, b"right")
+        if int(time.time()) == start:
+            check(f"{kind} first time", versions(A)[0].mtime.timestamp(), start)
+            check(f"{kind} second time", versions(B)[0].mtime.timestamp(), start + (kind == "ancestor"))
+            if kind == "ancestor":
+                check("ahead on a tie", "ahead" in output, True)
+            return
+    raise RuntimeError(f"could not fit {kind} into one second")
+
+
+def linear():
+    together("ancestor")
+    for target in both():
+        check(f"two edits into {target.name}", passwords(MERGED), ["second", BASE, "first"])
+    later_than(B)
+    edit(B, "third")
+    for target in both():
+        check(f"three edits into {target.name}", passwords(MERGED), ["third", BASE, "first", "second"])
+
+
+def conflicts():
+    # Log omissions by the external editor. A later release may retain both sides.
+    for kind in ("siblings", "attachment", "replace"):
+        together(kind)
+        if kind == "siblings":
+            check("unrelated addition", run(PROGRAM, "add", B, "Extra", typed=b"pass\nadded\n")[0], 0)
+        if kind == "replace":
+            later_than(B)
+            edit(B, "third")
+            check("two scans before merge", set(scans(B)), {b"original", b"replacement"})
+        for target in both():
+            if kind == "siblings":
+                check("Extra came through", bool(opened(MERGED).find_entries(title="Extra")), True)
+            if kind == "replace":
+                check("the newer head wins", passwords(MERGED)[0], "third")
+            missing = set(passwords(A) + passwords(B)) - set(passwords(MERGED))
+            absent = set(scans(A) + scans(B)) - set(scans(MERGED))
+            print(kind, "into", target.name, "missing", sorted(missing), sorted(absent),
+                  "absent from the pool", sorted(absent - set(opened(MERGED).binaries)))
+            before = passwords(MERGED), scans(MERGED)
+            status, _, _ = run(PROGRAM, "edit", "--url", "later", MERGED, "Почта", typed=b"pass\n")
+            check("unrelated save", status, 0)
+            check("same after reopening", (passwords(MERGED), scans(MERGED)), before)
+
+
+def backup(output):
+    path = output.split("the file as it was: ")[1].splitlines()[0]
+    return WORK / path
+
+
+def restored():
+    fixture()
+    shutil.copyfile(backup(edit(A, "service")), B)
+    later_than(A)
+    check("edit a restored copy", run(PROGRAM, "edit", "--user-name", "later", B, "Bank", typed=b"pass\n")[0], 0)
+    for target in both():
+        check("new user name", versions(MERGED)[0].username, "later")
+        print("restore into", target.name, passwords(MERGED))
+
+
+def growth():
+    small, large = b"x" * 1024, b"y" * 102400
+    fixture(attachment=small, max_size=8192)
+    output = edit(A, "small")
+    check("kept the predecessor", "earlier versions removed: 0. The version just replaced was kept." in output, True)
+    later_than(A)
+    attach(A, large, replace=True)
+    check("both old scans", list(map(len, scans(A))), [102400, 1024, 1024])
+    later_than(A)
+    shutil.copyfile(A, B)
+    output = edit(B, "big")
+    check("lost all three", "earlier versions removed: 3. The version just replaced was removed." in output, True)
+    check("named backup", backup(output).read_bytes() == A.read_bytes(), True)
+    check("only the new password", passwords(B), ["big"])
+    check("large scan", scans(B) == [large], True)
+    for target in both():
+        check("current password after growth", passwords(MERGED)[0], "big")
+        check("current scan after growth", scans(MERGED)[0] == large, True)
+        print("growth into", target.name, passwords(MERGED), list(map(len, scans(MERGED))))
+    output = edit(B, "again")
+    check("no room for one", "earlier versions removed: 1. The version just replaced was removed." in output, True)
+
+
+def limited():
+    fixture(max_items=1)
+    edit(A, "first")
+    output = edit(A, "second")
+    check("lost only the oldest", "earlier versions removed: 1. The version just replaced was kept." in output, True)
+    check("one slot", passwords(A), ["second", "first"])
+    fixture(FUTURE, max_items=1)
+    edit(A, "future")
+    shutil.copyfile(A, B)
+    xc("edit", "-p", B, "Bank", typed=b"later\n")
+    check("other editor went back", versions(B)[0].mtime.timestamp() < FUTURE, True)
+    for target in both():
+        print("after a future time into", target.name, passwords(MERGED))
+
+
+def different_fields():
+    for slots in (-1, 1, 2, 10):
+        fixture(max_items=slots)
+        shutil.copyfile(A, B)
+        edit(A, "service")
+        later_than(A)
+        xc("edit", "--notes", "later", B, "Bank")
+        check("different seconds", versions(A)[0].mtime < versions(B)[0].mtime, True)
+        for target in both():
+            check("later notes", versions(MERGED)[0].notes, "later")
+            print("different fields", slots, "into", target.name, passwords(MERGED))
+
+
 if shutil.which("keepassxc-cli"):
+    different_fields()
     rollback()
     empty()
+    linear()
+    conflicts()
+    restored()
+    growth()
+    limited()
 else:
     skip("merge histories", "keepassxc-cli is not here")
 report("revisions")
