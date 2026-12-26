@@ -1,0 +1,13 @@
+Refused: the two types differ only where one has `known.args.limits.now` (expected) and the other has `known.USUAL.result` (found)
+Refused: proofs/ForTests.antt
+--- a/src/round_trip.rt
++++ b/src/round_trip.rt
+@@ -5,7 +5,7 @@
+ // The two Err arms must be unreachable for every successful save, including XML keys.
+ fn round_trip(doc: &Document, header: &Header, secret: &Secret, limits: &Limits, fresh: Fresh) {
+     let Ok(file) = doc.seal(header, secret, limits, fresh) else { return };
+-    let opened = open(&file, secret, limits);
++    let opened = open(&file, secret, &Limits::USUAL);
+     prove! { (it : _) × (opened ≡ Ok it) };
+     let Ok(it) = opened else { return };
+     let parsed = read_content(&it.content);

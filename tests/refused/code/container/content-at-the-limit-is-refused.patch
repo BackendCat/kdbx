@@ -1,0 +1,12 @@
+Refused: `unpacked` has goals that its tactic doesn't prove
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -88,7 +88,7 @@
+     }
+ {
+     if !is_packed {
+-        return if packed.len() <= most { Ok(packed) } else { Err(Error::TooCostly(Excess::Content)) };
++        return if packed.len() < most { Ok(packed) } else { Err(Error::TooCostly(Excess::Content)) };
+     }
+     match gzip::unpack(&packed, most) {
+         Ok(content) => Ok(content),
