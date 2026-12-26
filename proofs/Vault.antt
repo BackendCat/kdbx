@@ -1,20 +1,22 @@
 -- The reader of groups and entries.
 from RattleGenerated.Prelude use ThisTarget
 mod Vault ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.container.specs use values_of
 from Rattle.container.specs.Lemmas.Equal use equal_bytes, same-is
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
-from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.kdbx.crate.needs use
-    vault-impl-Reader-advance-returns-goal, vault-impl-Reader-advance-returns-in-Other-goal, vault-impl-Reader-advance-returns-then-ignored-gt0-goal,
-    vault-impl-Reader-feed-returns-goal, vault-read_document-loop-rest-preserved-goal,
+    vault-impl-Reader-step-returns-goal,
+    vault-pair-loop-rest-init-goal, vault-pair-returns-in-End-goal, vault-pair-loop-rest-preserved-goal,
+    vault-skip-returns-then-depth-eq0-goal, vault-skip-loop-rest-preserved-goal,
+    vault-impl-Source-t-a-s-pull-returns-in-Some-goal, vault-impl-Source-t-a-s-pull-loop-rest-preserved-goal,
+    vault-read_document-loop-rest-preserved-goal,
     places-same-returns-goal, vault-add_attachment-returns-goal, vault-add_field-returns-goal,
     vault-binaries-loop-field-preserved-goal, vault-binaries-returns-goal, vault-impl-Reader-attachment-returns-goal,
     vault-impl-Reader-field-returns-goal, vault-impl-Reader-leaf-returns-goal, vault-impl-Reader-start-returns-goal,
-    vault-impl-Reader-start-returns-in-Other-goal, vault-impl-Reader-step-returns-goal, vault-pair-loop-rest-preserved-goal,
-    vault-pair-returns-in-End-goal, vault-read_document-returns-goal, vault-reference-returns-goal,
-    vault-set_name-returns-goal, vault-skip-loop-rest-preserved-goal, vault-text-returns-goal
+    vault-impl-Reader-start-returns-in-Other-goal,
+    vault-read_document-returns-goal, vault-reference-returns-goal,
+    vault-set_name-returns-goal, vault-text-returns-goal
 from Rattle.kdbx.crate.proofs.Changes use changed_name, changed_place, first_apart, last_apart, not_this
 from Rattle.kdbx.crate.invariants use held_leaf
 from Rattle.kdbx.crate.proofs.Events use complete, advance
@@ -22,14 +24,14 @@ from Rattle.kdbx.specs use
     Each, Enters, Reads, HoldsNoText, IsAttachment, IsBinary, IsDecimal, IsEntryOf, IsField, IsOnly, Nodes, Selects, Shows,
     binary_values, element, elements, empty, flat, held, is_protected, kind, leaf_of, leaves, none_here, parent, same, text_of
 from Rattle.kdbx.specs.Lemmas.Moves use
-    IsQuiet, around_both, at_entry, at_group, at_inner, at_leaf, at_other, at_place, attachment_step, closes_end, closes_leaf,
+    IsQuiet, at_entry, at_group, at_inner, at_leaf, at_other, at_place, attachment_step, closes_end, closes_leaf,
     closes_start, elements-apart, field_step, fills-nothing, leaves-apart, leaves-first, length-change, moves_in, moves_on,
     moves_out, name_step
-from Rattle.kdbx.specs.Reading use Closes, Completes, Finishes, Exists, IsSound, Moves, change, entered, grown, name_at, renamed
+from Rattle.kdbx.specs.Reading use Scans, shown_event, Closes, Completes, Exists, Moves, change, entered, grown, renamed
 from Rattle.kdbx.types use
     events-Event as Event, events-Leaf as Leaf, events-Value as Value, places-KEY as KEY, places-Kind as Kind,
     places-Place as Place, places-REFERENCE as REFERENCE, places-VALUE as VALUE, vault-Attachment as Attachment,
-    vault-Entry as Entry, vault-EntryField as EntryField, vault-Group as Group, vault-Reader as Reader
+    vault-Entry as Entry, vault-Source as Source, vault-EntryField as EntryField, vault-Group as Group, vault-Reader as Reader
 from RattleGenerated.Prelude use Ok
 from native.Bool use eqb
 from native.Nat use le_refl
@@ -37,7 +39,7 @@ from native.List use drop, drop-take, get_elem?, length, length-append, lengths,
 from std.Bool use cond, false, true
 from std.List use List, [], append-nil, append_assoc, map, map-append, reverse, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
-from std.Option use none, some, some-injective
+from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub places-same-returns {𝓁} : places-same-returns-goal {𝓁}
@@ -152,116 +154,160 @@ vault-binaries-returns known binaries found =
       (append-nil (map (λ it. it.now) known.loop-field.binaries) ∙ ap (map (λ it. it.now)) same)
       (known.loop-field.invariant [] (subst (λ fields. Each IsBinary (binary_values fields) []) (sym ended) tt))
 
+-- Scanning twice accounts for the concatenation of the events and protected bytes.
+joined : (a b c : Source (List ℕ)) (first second : List Event) → Scans a b first → Scans b c second → Scans a c (first ++ second)
+joined a b c first second (xs, (one, eq1, e1, step1)) (ys, (two, eq2, e2, step2)) =
+    (first ++ second, (one ++ two, refl, grind only (e1, e2, append_assoc),
+      λ events sealed reads.
+        let last = step2 events sealed (grind (lengths, e1, e2, reads)) in
+        let earlier = step1 (ys ++ events) (two ++ sealed) (grind (lengths, e1, last)) in
+        grind only (earlier, eq1, eq2, append_assoc)))
+
+pub vault-impl-Source-t-a-s-pull-returns-in-Some {𝓁} : vault-impl-Source-t-a-s-pull-returns-in-Some-goal {𝓁}
+vault-impl-Source-t-a-s-pull-returns-in-Some known it found =
+    let (small, clear, earlier) = known.loop-rest.invariant in
+    let (short, (added, (own, grown, more, step))) = known.next-pieces.ensures.value _ known.in_ok-pieces.is in
+    let mid : Source (List ℕ) = record { pieces = known.loop-rest.rest-pieces; sealed = known.loop-rest.rest-sealed; spare = known.loop-rest.rest-spare; } in
+    let after : Source (List ℕ) = record { pieces = known.in_ok-pieces.field-0; sealed = known.borrow-next-2.new; spare = known.borrow-pop.new; } in
+    let event : known.borrow-next.new ≡ [ known.in-Some.field-0 ] = grind (with_elements, with_lists, lengths) in
+    let both = joined known.args.self mid after [] [ known.in-Some.field-0 ] earlier (added, (own, grind only (grown, clear, event), more, step)) in
+    (grind (small, short), λ longer. grind (small, short), grind only (found, both, shown_event), grind only found)
+
+pub vault-impl-Source-t-a-s-pull-loop-rest-preserved {𝓁} : vault-impl-Source-t-a-s-pull-loop-rest-preserved-goal {𝓁}
+vault-impl-Source-t-a-s-pull-loop-rest-preserved known =
+    let (small, clear, earlier) = known.loop-rest.invariant in
+    let (short, (added, (own, grown, more, step))) = known.next-pieces.ensures.value _ known.in_ok-pieces.is in
+    let mid : Source (List ℕ) = record { pieces = known.loop-rest.rest-pieces; sealed = known.loop-rest.rest-sealed; spare = known.loop-rest.rest-spare; } in
+    let after : Source (List ℕ) = record { pieces = known.in_ok-pieces.field-0; sealed = known.borrow-next-2.new; spare = known.borrow-pop.new; } in
+    let no_events = known.pop.ensures.some known.in-None.is in
+    let none : known.borrow-next.new ≡ [] = grind (with_lists, no_events) in
+    (omega (small, short), grind (with_lists, no_events), joined known.args.self mid after [] [] earlier (added, (own, grind only (grown, clear, none), more, step)))
+
+pub vault-skip-returns-then-depth-eq0 {𝓁} : vault-skip-returns-then-depth-eq0-goal {𝓁}
+vault-skip-returns-then-depth-eq0 known rest found =
+    let (small, seen, earlier, closes) = known.loop-rest.invariant in
+    let (short, scan) = known.required-first.ensures.value _ known.in_ok-first.is in
+    let (nodes, whole) = closes [ Event.End ]
+      (subst (λ d. Closes d [ Event.End ] []) (sym known.if-depth-eq0.is) (empty, refl)) in
+    let both = joined known.args.events known.loop-rest.rest known.in_ok-first.field-0.1 seen [ Event.End ] earlier
+      (grind only (known.in-End.is, scan)) in
+    (grind (found, small, short), nodes, grind only (whole, found, both))
+
 pub vault-skip-loop-rest-preserved {𝓁} : vault-skip-loop-rest-preserved-goal {𝓁}
 vault-skip-loop-rest-preserved known =
     let depth = known.loop-rest.depth in
-    let (first, after) = known.in-Some.field-0 in
-    let (small, closes) = known.loop-rest.invariant in
-    let front : known.loop-rest.rest.now ≡ first.now ∷ after.now = grind with_elements in
-    let shorter = ap length front in
-    elim known.match-first.branch [
-      | inl way ↦
-          (omega (small, shorter, way.depth-is),
-            λ behind later.
-              closes behind
-                (subst (λ rest. Closes depth rest behind) (sym (front ∙ ap (λ it. it ∷ after.now) way.in-Leaf.is))
-                  (closes_leaf depth way.in-Leaf.field-0 after.now behind
-                    (subst (λ depth. Closes depth after.now behind) way.depth-is later))))
-      | inr (inl way) ↦
-          (omega (small, shorter, way.depth-is, way.depth.is),
-            λ behind later.
-              closes behind
-                (subst (λ rest. Closes depth rest behind) (sym (front ∙ ap (λ it. it ∷ after.now) way.in-Start.is))
-                  (closes_start depth way.in-Start.field-0.now after.now behind
-                    (subst (λ depth. Closes depth after.now behind)
-                      (let next : known.match-first.depth ≡ suc depth = omega (way.depth-is, way.depth.is) in next) later))))
-      | inr (inr way) ↦
-          let before : depth ≡ suc known.match-first.depth = omega (way.depth-is, way.depth.is, way.if-depth-eq0.is) in
-          (omega (small, shorter, before),
-            λ behind later.
-              closes behind
-                (subst (λ rest. Closes depth rest behind) (sym (front ∙ ap (λ it. it ∷ after.now) way.in-End.is))
-                  (subst (λ depth. Closes depth (Event.End ∷ after.now) behind) (sym before)
-                    (closes_end known.match-first.depth after.now behind later))))
-    ]
+    let (first, after) = known.in_ok-first.field-0 in
+    let (small, seen, earlier, closes) = known.loop-rest.invariant in
+    let (short, scan) = known.required-first.ensures.value _ known.in_ok-first.is in
+    (omega (short, small), seen ++ [ first ], joined known.args.events known.loop-rest.rest after seen [ first ] earlier scan,
+      λ tail later.
+        subst (λ all. Closes 0 all []) (sym (append_assoc seen [ first ] tail))
+          (closes (first ∷ tail)
+            (elim known.match-first.branch [
+              | inl way ↦
+                  subst (λ it. Closes depth (it ∷ tail) []) (sym way.in-Leaf.is)
+                    (closes_leaf depth way.in-Leaf.field-0 tail []
+                      (subst (λ depth. Closes depth tail []) way.depth-is later))
+              | inr (inl way) ↦
+                  let next : known.match-first.depth ≡ suc depth = grind in
+                  subst (λ it. Closes depth (it ∷ tail) []) (sym way.in-Start.is)
+                    (closes_start depth way.in-Start.field-0.now tail []
+                      (subst (λ depth. Closes depth tail []) next later))
+              | inr (inr way) ↦
+                  let before : depth ≡ suc known.match-first.depth = omega (way.depth-is, way.depth.is, way.if-depth-eq0.is) in
+                  subst (λ it. Closes depth (it ∷ tail) []) (sym way.in-End.is)
+                    (subst (λ depth. Closes depth (Event.End ∷ tail) []) (sym before)
+                      (closes_end known.match-first.depth tail [] later))
+            ])))
+
+unchanged : (src : Source (List ℕ)) → Scans src src []
+unchanged src = ([], ([], refl, sym (append-nil src.sealed), λ events sealed reads. grind only (reads, lengths)))
+
+pub vault-pair-loop-rest-init {𝓁} : vault-pair-loop-rest-init-goal {𝓁}
+vault-pair-loop-rest-init known =
+    (le_refl _, [], unchanged known.args.events, λ nodes. (nodes, refl, refl, refl, refl, refl))
 
 pub vault-pair-returns-in-End {𝓁} : vault-pair-returns-in-End-goal {𝓁}
 vault-pair-returns-in-End known it found =
-    let (first, after) = known.in-Some.field-0 in
-    let front : known.loop-rest.rest.now ≡ Event.End ∷ after.now =
-      grind with_elements ∙ ap (λ it. it ∷ after.now) known.in-End.is in
-    let (nodes, is_events, keys, values, no_keys, no_values) = known.loop-rest.invariant empty after.now front in
+    let (small, seen, earlier, inv) = known.loop-rest.invariant in
+    let (short, scan) = known.required-first.ensures.value _ known.in_ok-first.is in
+    let (nodes, is_events, keys, values, no_keys, no_values) = inv empty in
+    let both = joined known.args.events known.loop-rest.rest known.in_ok-first.field-0.1 (flat nodes) [ Event.End ]
+      (grind only (is_events, earlier, append-nil)) (grind only (known.in-End.is, scan)) in
     let is_key : known.loop-rest.key ≡ some known.in_ok-ok_or.field-0 =
       grind only (known.ok_or.ensures.value, known.in_ok-ok_or.is) in
     let is_value : known.loop-rest.value ≡ some known.in_ok-ok_or-2.field-0 =
       grind only (known.ok_or-in-End.ensures.value, known.in_ok-ok_or-2.is) in
-    let same : (known.in_ok-ok_or.field-0, known.in_ok-ok_or-2.field-0, after) ≡ it = grind only found in
-    subst (λ it. (length it.2.now ≤ length known.args.events.now) × (nodes : Nodes)
-        × (known.args.events.now ≡ flat nodes ++ Event.End ∷ it.2.now) × IsOnly KEY nodes it.0.now × IsOnly VALUE nodes it.1.now) same
-      (omega (ap length is_events, length-append (flat nodes) (Event.End ∷ after.now)), nodes, is_events,
-        (keys ∙ ap (λ key. held_leaf (λ it. it.now) key ++ []) is_key, no_keys),
-        (values ∙ ap (λ value. held_leaf (λ it. it.now) value ++ []) is_value, no_values))
+    let same : (known.in_ok-ok_or.field-0, known.in_ok-ok_or-2.field-0, known.in_ok-first.field-0.1) ≡ it = grind only found in
+    subst (λ it. (length it.2.pieces ≤ length known.args.events.pieces) × (nodes : Nodes)
+        × Scans known.args.events it.2 (flat nodes ++ [ Event.End ]) × IsOnly KEY nodes it.0 × IsOnly VALUE nodes it.1) same
+      (omega (small, short), nodes, both,
+        (keys ∙ ap (λ key. held_leaf key ++ []) is_key, no_keys),
+        (values ∙ ap (λ value. held_leaf value ++ []) is_value, no_values))
 
 pub vault-pair-loop-rest-preserved {𝓁} : vault-pair-loop-rest-preserved-goal {𝓁}
-vault-pair-loop-rest-preserved known nodes behind is_rest =
-    let (first, after) = known.in-Some.field-0 in
-    let front : known.loop-rest.rest.now ≡ first.now ∷ after.now = grind with_elements in
+vault-pair-loop-rest-preserved known =
+    let (small, seen, earlier, inv) = known.loop-rest.invariant in
+    let (first, after) = known.in_ok-first.field-0 in
+    let (short, scan) = known.required-first.ensures.value _ known.in_ok-first.is in
+    let both = joined known.args.events known.loop-rest.rest after seen [ first ] earlier scan in
     elim known.match-first.branch [
       | inl way ↦
           let it = way.in-Leaf.field-0 in
-          let whole : known.loop-rest.rest.now ≡ flat (leaf_of it nodes) ++ Event.End ∷ behind =
-            front ∙ (λ i. way.in-Leaf.is i ∷ (ap (λ it. it.now) (sym way.rest-is) ∙ is_rest) i) in
-          let (all, is_events, keys, values, no_keys, no_values) = known.loop-rest.invariant (leaf_of it nodes) behind whole in
-          elim way.if-same.branch [
-            | inl here ↦
-                let is_key : same it.tag.name.now KEY ≡ true = sym way.same.ensures.value ∙ here.if-same.is in
-                let not_value : same it.tag.name.now VALUE ≡ false =
-                  subst (λ name. same name VALUE ≡ false) (sym (same-is it.tag.name.now KEY is_key)) refl in
-                let none_yet : known.loop-rest.key ≡ none = grind only (here.is_some.ensures.value, here.if-is_some.is) in
-                (all, is_events,
-                  keys ∙ (λ i. held_leaf (λ it. it.now) (none_yet i) ++ leaves-first KEY it nodes is_key i)
-                    ∙ ap (λ key. held_leaf (λ it. it.now) key ++ leaves KEY nodes) (sym (way.key-is ∙ here.key-is)),
-                  values ∙ (λ i. held_leaf (λ it. it.now) (sym (way.value-is ∙ here.value-is) i) ++ leaves-apart VALUE it nodes not_value i),
-                  no_keys, no_values)
-            | inr here ↦
-                let not_key : same it.tag.name.now KEY ≡ false = sym way.same.ensures.value ∙ here.if-same.is in
-                let keys_now = keys ∙ (λ i. held_leaf (λ it. it.now) (sym (way.key-is ∙ here.key-is) i) ++ leaves-apart KEY it nodes not_key i) in
-                elim here.if-same-else-same.branch [
-                  | inl last ↦
-                      let is_value : same it.tag.name.now VALUE ≡ true =
-                        sym here.same-else-same.ensures.value ∙ last.if-same-else-same.is in
-                      let none_yet : known.loop-rest.value ≡ none =
-                        grind only (last.is_some-then-same.ensures.value, last.if-is_some-then-same.is) in
-                      (all, is_events, keys_now,
-                        values ∙ (λ i. held_leaf (λ it. it.now) (none_yet i) ++ leaves-first VALUE it nodes is_value i)
-                          ∙ ap (λ value. held_leaf (λ it. it.now) value ++ leaves VALUE nodes)
-                              (sym (way.value-is ∙ here.value-is ∙ last.value-is)),
-                        no_keys, no_values)
-                  | inr last ↦
-                      let not_value : same it.tag.name.now VALUE ≡ false =
-                        sym here.same-else-same.ensures.value ∙ last.if-same-else-same.is in
-                      (all, is_events, keys_now,
-                        values ∙ (λ i. held_leaf (λ it. it.now) (sym (way.value-is ∙ here.value-is ∙ last.value-is) i)
-                          ++ leaves-apart VALUE it nodes not_value i),
-                        no_keys, no_values)
-                ]
-          ]
+          (grind (way.rest-is, small, short), seen ++ [ Event.Leaf it ], grind only (way.rest-is, both, way.in-Leaf.is),
+            λ nodes.
+              let (all, whole, keys, values, no_keys, no_values) = inv (leaf_of it nodes) in
+              let is_events = append_assoc seen [ Event.Leaf it ] (flat nodes) ∙ whole in
+              elim way.if-same.branch [
+                | inl here ↦
+                    let is_key : same it.tag.name.now KEY ≡ true = sym way.same.ensures.value ∙ here.if-same.is in
+                    let not_value : same it.tag.name.now VALUE ≡ false =
+                      subst (λ name. same name VALUE ≡ false) (sym (same-is it.tag.name.now KEY is_key)) refl in
+                    let none_yet : known.loop-rest.key ≡ none = grind only (here.is_some.ensures.value, here.if-is_some.is) in
+                    (all, is_events,
+                      keys ∙ (λ i. held_leaf (none_yet i) ++ leaves-first KEY it nodes is_key i)
+                        ∙ ap (λ key. held_leaf key ++ leaves KEY nodes) (sym (way.key-is ∙ here.key-is)),
+                      values ∙ (λ i. held_leaf (sym (way.value-is ∙ here.value-is) i) ++ leaves-apart VALUE it nodes not_value i),
+                      no_keys, no_values)
+                | inr here ↦
+                    let not_key : same it.tag.name.now KEY ≡ false = sym way.same.ensures.value ∙ here.if-same.is in
+                    let keys_now = keys ∙ (λ i. held_leaf (sym (way.key-is ∙ here.key-is) i) ++ leaves-apart KEY it nodes not_key i) in
+                    elim here.if-same-else-same.branch [
+                      | inl last ↦
+                          let is_value : same it.tag.name.now VALUE ≡ true =
+                            sym here.same-else-same.ensures.value ∙ last.if-same-else-same.is in
+                          let none_yet : known.loop-rest.value ≡ none =
+                            grind only (last.is_some-then-same.ensures.value, last.if-is_some-then-same.is) in
+                          (all, is_events, keys_now,
+                            values ∙ (λ i. held_leaf (none_yet i) ++ leaves-first VALUE it nodes is_value i)
+                              ∙ ap (λ value. held_leaf value ++ leaves VALUE nodes)
+                                  (sym (way.value-is ∙ here.value-is ∙ last.value-is)),
+                            no_keys, no_values)
+                      | inr last ↦
+                          let not_value : same it.tag.name.now VALUE ≡ false =
+                            sym here.same-else-same.ensures.value ∙ last.if-same-else-same.is in
+                          (all, is_events, keys_now,
+                            values ∙ (λ i. held_leaf (sym (way.value-is ∙ here.value-is ∙ last.value-is) i)
+                              ++ leaves-apart VALUE it nodes not_value i),
+                            no_keys, no_values)
+                    ]
+              ])
       | inr way ↦
           let name = way.in-Start.field-0.now in
-          let (shorter, (inside, is_inside)) = way.skip-rest.ensures.value way.in_ok-rest.field-0 way.in_ok-rest.is in
+          let (shorter, inside, is_inside) = way.skip-rest.ensures.value way.in_ok-rest.field-0 way.in_ok-rest.is in
           let not_key : same name KEY ≡ false = sym way.same-in-Start.ensures.value ∙ way.if-same-in-Start.is in
           let not_value : same name VALUE ≡ false = sym way.same-else-same-2.ensures.value ∙ way.if-same-else-same-2.is in
-          let whole : known.loop-rest.rest.now ≡ flat (element name inside nodes) ++ Event.End ∷ behind =
-            front ∙ ap (λ it. it ∷ after.now) way.in-Start.is
-              ∙ around_both name inside nodes after.now way.in_ok-rest.field-0.now behind is_inside
-                  (ap (λ it. it.now) (sym way.rest-is) ∙ is_rest) in
-          let (all, is_events, keys, values, no_keys, no_values) =
-            known.loop-rest.invariant (element name inside nodes) behind whole in
-          (all, is_events,
-            keys ∙ ap (λ key. held_leaf (λ it. it.now) key ++ leaves KEY nodes) (sym way.key-is),
-            values ∙ ap (λ value. held_leaf (λ it. it.now) value ++ leaves VALUE nodes) (sym way.value-is),
-            no_keys ∙ elements-apart KEY name inside nodes not_key,
-            no_values ∙ elements-apart VALUE name inside nodes not_value)
+          let further = joined known.args.events after way.in_ok-rest.field-0 (seen ++ [ first ]) (flat inside ++ [ Event.End ]) both is_inside in
+          (grind (shorter, small, short, way.rest-is), (seen ++ [ first ]) ++ (flat inside ++ [ Event.End ]),
+            grind only (further, way.rest-is), λ nodes.
+              let (all, whole, keys, values, no_keys, no_values) = inv (element name inside nodes) in
+              let is_events : ((seen ++ [ first ]) ++ (flat inside ++ [ Event.End ])) ++ flat nodes ≡ flat all =
+                grind only (whole, way.in-Start.is, append_assoc, flat) in
+              (all, is_events,
+                keys ∙ ap (λ key. held_leaf key ++ leaves KEY nodes) (sym way.key-is),
+                values ∙ ap (λ value. held_leaf value ++ leaves VALUE nodes) (sym way.value-is),
+                no_keys ∙ elements-apart KEY name inside nodes not_key,
+                no_values ∙ elements-apart VALUE name inside nodes not_value))
     ]
 
 pub vault-impl-Reader-field-returns {𝓁} : vault-impl-Reader-field-returns-goal {𝓁}
@@ -275,27 +321,28 @@ vault-impl-Reader-field-returns known after found =
       value = known.in_ok-text-2.field-0;
       is_protected = known.matches!match-value.value
     } in
-    let told : field.is_protected ≡ is_protected value.now.value =
+    let told : field.is_protected ≡ is_protected value.value =
       elim known.matches!match-value.branch [
         | inl way ↦ way.value-is ∙ ap is_protected (sym way.matches!in-Protected.is)
         | inr way ↦ way.value-is ∙ ap is_protected (sym way.matches!in-Plain.is)
       ] in
     let is : IsField before.opened.now inside field =
-      (key.now, value.now, only_key, only_value, known.text.ensures.value known.in_ok-text.field-0 known.in_ok-text.is,
+      (key, value, only_key, only_value, known.text.ensures.value known.in_ok-text.field-0 known.in_ok-text.is,
         known.text-2.ensures.value known.in_ok-text-2.field-0 known.in_ok-text-2.is, told) in
     let same : later ≡ after = grind only found in
-    subst (λ after. (length after.now ≤ length known.args.rest.now)
-        × ((tail : List Event) → Moves before known.args.self.new (Event.Start known.args.name ∷ (known.args.rest.now ++ tail)) (after.now ++ tail))) same
-      (shorter, λ tail.
-        subst (λ self. Moves before self (Event.Start known.args.name ∷ (known.args.rest.now ++ tail)) (later.now ++ tail)) (sym known.end-self)
-          (moves_on before (Event.Start known.args.name ∷ (known.args.rest.now ++ tail)) (later.now ++ tail) before.groups known.borrow-add_field.new refl
+    subst (λ after. (length after.pieces ≤ length known.args.rest.pieces)
+        × (taken : List Event) × Scans known.args.rest after taken
+        × ((tail : List Event) → Moves before known.args.self.new (Event.Start known.args.name ∷ (taken ++ tail)) tail)) same
+      (shorter, flat inside ++ [ Event.End ], is_rest, λ tail.
+        subst (λ self. Moves before self (Event.Start known.args.name ∷ ((flat inside ++ [ Event.End ]) ++ tail)) tail) (sym known.end-self)
+          (moves_on before (Event.Start known.args.name ∷ ((flat inside ++ [ Event.End ]) ++ tail)) tail before.groups known.borrow-add_field.new refl
             (ap length known.add_field.ensures.value ∙ length-change known.in-Entry.index (grown [ field ] []) before.entries)
             known.requires.sound
             (λ all all_entries completes.
               field_step before.opened.now before.binaries (reverse before.around) before.place known.in-Entry.index
-                known.in-Entry.group name inside field (known.args.rest.now ++ tail) (later.now ++ tail) before.groups all before.entries all_entries
-                known.in-Entry.is known.requires.field (grind only (is_rest, append_assoc)) is
-                (subst (λ entries. Completes before.opened.now before.binaries (reverse before.around) before.place (later.now ++ tail)
+                known.in-Entry.group name inside field ((flat inside ++ [ Event.End ]) ++ tail) tail before.groups all before.entries all_entries
+                known.in-Entry.is known.requires.field (grind only append_assoc) is
+                (subst (λ entries. Completes before.opened.now before.binaries (reverse before.around) before.place tail
                     before.groups entries all all_entries) known.add_field.ensures.value completes))))
 
 pub vault-impl-Reader-attachment-returns {𝓁} : vault-impl-Reader-attachment-returns-goal {𝓁}
@@ -308,23 +355,24 @@ vault-impl-Reader-attachment-returns known after found =
     let (digits, no_text, refers, is_number, small) =
       known.reference.ensures.value known.in_ok-reference.field-0 known.in_ok-reference.is in
     let is : IsAttachment before.opened.now before.binaries inside attachment =
-      (key.now, value.now, (digits, only_key, only_value,
+      (key, value, (digits, only_key, only_value,
         known.text.ensures.value known.in_ok-text.field-0 known.in_ok-text.is, no_text, refers, is_number, small)) in
     let same : later ≡ after = grind only found in
-    subst (λ after. (length after.now ≤ length known.args.rest.now)
-        × ((tail : List Event) → Moves before known.args.self.new (Event.Start known.args.name ∷ (known.args.rest.now ++ tail)) (after.now ++ tail))) same
-      (shorter, λ tail.
-        subst (λ self. Moves before self (Event.Start known.args.name ∷ (known.args.rest.now ++ tail)) (later.now ++ tail)) (sym known.end-self)
-          (moves_on before (Event.Start known.args.name ∷ (known.args.rest.now ++ tail)) (later.now ++ tail) before.groups known.borrow-add_attachment.new
+    subst (λ after. (length after.pieces ≤ length known.args.rest.pieces)
+        × (taken : List Event) × Scans known.args.rest after taken
+        × ((tail : List Event) → Moves before known.args.self.new (Event.Start known.args.name ∷ (taken ++ tail)) tail)) same
+      (shorter, flat inside ++ [ Event.End ], is_rest, λ tail.
+        subst (λ self. Moves before self (Event.Start known.args.name ∷ ((flat inside ++ [ Event.End ]) ++ tail)) tail) (sym known.end-self)
+          (moves_on before (Event.Start known.args.name ∷ ((flat inside ++ [ Event.End ]) ++ tail)) tail before.groups known.borrow-add_attachment.new
             refl
             (ap length known.add_attachment.ensures.value
               ∙ length-change known.in-Entry.index (grown [] [ attachment ]) before.entries)
             known.requires.sound
             (λ all all_entries completes.
               attachment_step before.opened.now before.binaries (reverse before.around) before.place known.in-Entry.index
-                known.in-Entry.group name inside attachment (known.args.rest.now ++ tail) (later.now ++ tail) before.groups all before.entries
-                all_entries known.in-Entry.is known.requires.attachment (grind only (is_rest, append_assoc)) is
-                (subst (λ entries. Completes before.opened.now before.binaries (reverse before.around) before.place (later.now ++ tail)
+                known.in-Entry.group name inside attachment ((flat inside ++ [ Event.End ]) ++ tail) tail before.groups all before.entries
+                all_entries known.in-Entry.is known.requires.attachment (grind only append_assoc) is
+                (subst (λ entries. Completes before.opened.now before.binaries (reverse before.around) before.place tail
                     before.groups entries all all_entries) known.add_attachment.ensures.value completes))))
 
 pub vault-impl-Reader-leaf-returns {𝓁} : vault-impl-Reader-leaf-returns-goal {𝓁}
@@ -378,25 +426,26 @@ vault-impl-Reader-leaf-returns known found rest =
 pub vault-impl-Reader-start-returns-in-Other {𝓁} : vault-impl-Reader-start-returns-in-Other-goal {𝓁}
 vault-impl-Reader-start-returns-in-Other known after found =
     let before = known.args.self.old in
-    let rest = known.args.rest.now in
-    let (shorter, (inside, is_rest)) = known.skip.ensures.value after found in
-    (shorter, λ tail.
-      subst (λ self. Moves before self (Event.Start known.args.name ∷ (rest ++ tail)) (after.now ++ tail)) (sym known.end-self)
-        (moves_on before (Event.Start known.args.name ∷ (rest ++ tail)) (after.now ++ tail) before.groups before.entries refl refl known.requires
+    let (shorter, inside, is_rest) = known.skip.ensures.value after found in
+    let rest = flat inside ++ [ Event.End ] in
+    (shorter, flat inside ++ [ Event.End ], is_rest, λ tail.
+      subst (λ self. Moves before self (Event.Start known.args.name ∷ (rest ++ tail)) tail) (sym known.end-self)
+        (moves_on before (Event.Start known.args.name ∷ (rest ++ tail)) tail before.groups before.entries refl refl known.requires
           (λ all all_entries. at_other before.opened.now before.binaries (reverse before.around) before.place known.args.name.now
-            inside (rest ++ tail) (after.now ++ tail) before.groups all before.entries all_entries known.requires.0
-            (sym known.kind.ensures.value ∙ known.in-Other.is) (grind only (is_rest, append_assoc)))))
+            inside (rest ++ tail) tail before.groups all before.entries all_entries known.requires.0
+            (sym known.kind.ensures.value ∙ known.in-Other.is) (grind only append_assoc))))
 
 pub vault-impl-Reader-start-returns {𝓁} : vault-impl-Reader-start-returns-goal {𝓁}
 vault-impl-Reader-start-returns known after found =
     let before = known.args.self.old in
     let name = known.args.name.now in
     let same : known.args.rest ≡ after = grind only found in
-    subst (λ after. (length after.now ≤ length known.args.rest.now)
-        × ((tail : List Event) → Moves before known.args.self.new (Event.Start known.args.name ∷ (known.args.rest.now ++ tail))
-            (after.now ++ tail))) same
-      (le_refl _, λ tail.
-    let rest = known.args.rest.now ++ tail in
+    subst (λ after. (length after.pieces ≤ length known.args.rest.pieces)
+        × (taken : List Event) × Scans known.args.rest after taken
+        × ((tail : List Event) → Moves before known.args.self.new (Event.Start known.args.name ∷ (taken ++ tail))
+            tail)) same
+      (le_refl _, [], unchanged known.args.rest, λ tail.
+    let rest = tail in
     let events = Event.Start known.args.name ∷ rest in
     let is_kind = known.kind.ensures.value in
     let goes : (inner : Place) → Exists (length before.groups) (length before.entries) inner
@@ -473,57 +522,24 @@ vault-impl-Reader-start-returns known after found =
       ] in
     moves)
 
-pub vault-impl-Reader-step-returns {𝓁} : vault-impl-Reader-step-returns-goal {𝓁}
-vault-impl-Reader-step-returns known rest found =
-    let before = known.args.self.old in
-    let events = known.args.events.now in
-    let after = known.index-rest.result.now in
-    let whole : events ≡ known.element-events.value ∷ after =
-      drop_next events 0 known.element-events.is ∙ ap (λ it. known.element-events.value ∷ it) (sym known.index-rest.ensures.value) in
-    elim known.match-events.branch [
-      | inl way ↦
-          let (shorter, moves) = way.start.ensures.value rest (sym way.value-is ∙ found) in
-          (omega (ap length whole, shorter), λ tail.
-            subst (λ events. Moves before known.args.self.new (events ++ tail) (rest.now ++ tail))
-              (sym (whole ∙ ap (λ it. it ∷ after) way.in-Start.is)) (moves tail))
-      | inr (inl way) ↦
-          let same : known.index-rest.result ≡ rest = grind only (way.value-is, found) in
-          subst (λ rest. (length rest.now < length events) × ((tail : List Event) → Moves before known.args.self.new (events ++ tail) (rest.now ++ tail))) same
-            (omega (ap length whole), λ tail.
-              subst (λ events. Moves before known.args.self.new (events ++ tail) (after ++ tail))
-                (sym (whole ∙ ap (λ it. it ∷ after) way.in-Leaf.is)) (way.leaf.ensures.value way.in_ok-leaf.is (after ++ tail)))
-      | inr (inr way) ↦
-          let same : known.index-rest.result ≡ rest = grind only (way.value-is, found) in
-          let popped : way.pop.result ≡ some way.in_ok-place.field-0 =
-            grind only (way.ok_or-place.ensures.value, way.in_ok-place.is) in
-          subst (λ rest. (length rest.now < length events) × ((tail : List Event) → Moves before known.args.self.new (events ++ tail) (rest.now ++ tail))) same
-            (omega (ap length whole), λ tail.
-              subst (λ events. Moves before known.args.self.new (events ++ tail) (after ++ tail)) (sym (whole ∙ ap (λ it. it ∷ after) way.in-End.is))
-                (moves_out before known.args.self.new (after ++ tail) way.in_ok-place.field-0 way.borrow-pop.new
-                  (last_apart before.around way.in_ok-place.field-0 (sym way.pop.ensures.last ∙ popped)
-                    ∙ ap (λ it. it ++ [ way.in_ok-place.field-0 ]) (sym way.pop.ensures.rest))
-                  way.end-self known.requires.sound))
-    ]
-
 pub vault-read_document-returns {𝓁} : vault-read_document-returns-goal {𝓁}
 vault-read_document-returns known it found =
     let reader = known.loop-rest.reader in
     let opened = known.args.opened.now in
     let binaries = known.args.binaries in
     let (seen, earlier, sound, is_opened, are_binaries, completes) = known.loop-rest.invariant in
-    let reads = complete known.args.pieces.now known.loop-rest.rest seen known.loop-rest.sealed earlier grind in
-    let no_events : known.loop-rest.pending ++ [] ≡ [] = grind (lengths, append-nil) in
+    let reads = complete known.args.pieces.now known.loop-rest.rest.pieces seen known.loop-rest.rest.sealed earlier grind in
     let none_open : reader.around ≡ [] = grind (lengths, with_lists) in
-    let ended : Completes opened binaries (reverse reader.around) reader.place (known.loop-rest.pending ++ []) reader.groups reader.entries
+    let ended : Completes opened binaries (reverse reader.around) reader.place [] reader.groups reader.entries
         reader.groups reader.entries =
-      subst (λ around. Completes opened binaries (reverse around) reader.place (known.loop-rest.pending ++ []) reader.groups reader.entries
+      subst (λ around. Completes opened binaries (reverse around) reader.place [] reader.groups reader.entries
           reader.groups reader.entries) (sym none_open)
-        (empty, [], [], [], reader.groups, reader.entries, no_events,
+        (empty, [], [], [], reader.groups, reader.entries, refl,
           none_here reader.place (length reader.groups) (length reader.entries),
           fills-nothing opened binaries reader.place reader.groups reader.entries,
           (refl, append-nil reader.groups, append-nil reader.entries)) in
     let (nodes, behind, new, new_entries, groups_after, entries_after, is_events, shows, (no_groups, no_entries),
-        (none_behind, are_groups, are_entries)) = completes [] reader.groups reader.entries (grind only (ended, known.if-ignored-ne0.is, is_opened, are_binaries)) in
+        (none_behind, are_groups, are_entries)) = completes [] reader.groups reader.entries (grind only (ended, is_opened, are_binaries)) in
     let same : (reader.groups, reader.entries) ≡ it = grind only found in
     subst (λ it. (nodes : Nodes) × Reads 0 known.args.pieces.now (flat nodes) known.args.expected.now × Shows opened binaries Place.Top 0 0 nodes it.0 it.1) same
       (nodes, grind (with_lists, reads, is_events, none_behind, append-nil),
@@ -532,90 +548,42 @@ vault-read_document-returns known it found =
           (subst (λ entries. Shows opened binaries Place.Top 0 0 nodes new entries)
             (ap (λ it. it ++ new_entries) (sym no_entries) ∙ are_entries) shows))
 
-pub vault-impl-Reader-feed-returns {𝓁} : vault-impl-Reader-feed-returns-goal {𝓁}
-vault-impl-Reader-feed-returns known _ tail =
-    let moved = (known.step.ensures.value known.in_ok-step.field-0 known.in_ok-step.is).1 tail in
-    let ended : known.in_ok-step.field-0.now ≡ [] = grind (lengths, with_lists) in
-    grind (with_elements, with_lists, ended, moved)
-
 pub vault-read_document-loop-rest-preserved {𝓁} : vault-read_document-loop-rest-preserved-goal {𝓁}
 vault-read_document-loop-rest-preserved known =
     let (seen, earlier, _, is_opened, are_binaries, completes) = known.loop-rest.invariant in
-    let (added, (own, grown, more, step)) =
-        (known.next-rest.ensures.value known.in_ok-rest.field-0 known.in_ok-rest.is).1 in
-    let reads = advance known.args.pieces.now known.loop-rest.rest known.in_ok-rest.field-0 seen added
-          known.loop-rest.sealed known.borrow-next-2.new earlier (added, (own, refl, more, step)) in
-    let (sound, opened, binaries, moves) = known.advance-ignored.ensures.value _ known.in_ok-ignored.is in
+    let (shorter, added, scan, moves) = known.step-rest.ensures.value _ known.in_ok-rest.is in
+    let reads = advance known.args.pieces.now known.loop-rest.rest.pieces known.in_ok-rest.field-0.pieces seen added
+          known.loop-rest.rest.sealed known.in_ok-rest.field-0.sealed earlier scan in
+    let (sound, opened, binaries, _) = moves [] in
     (seen ++ added, reads, sound, opened ∙ is_opened, binaries ∙ are_binaries,
       λ tail all entries later.
-        let previous = moves tail all entries later in
-        let done = completes (added ++ tail) all entries
-              (grind only (previous, grown, is_opened, are_binaries, append_assoc)) in
+        let (_, _, _, one) = moves tail in
+        let done = completes (added ++ tail) all entries (one all entries later) in
         grind only (done, append_assoc))
 
-end_ignored : (r : Reader) (depth : ℕ) (tail : List Event) (groups : List Group) (entries : List Entry)
-    → Finishes r depth tail groups entries → Finishes r (suc depth) (Event.End ∷ tail) groups entries
-end_ignored r zero tail groups entries later = (tail, (empty, refl), later)
-end_ignored r (suc d) tail groups entries (rest, closed, later) =
-    (rest, closes_end d tail rest closed, later)
-
-start_ignored : (r : Reader) (depth : ℕ) (name : List ℕ) (tail : List Event) (groups : List Group) (entries : List Entry)
-    → Finishes r (suc (suc depth)) tail groups entries
-    → Finishes r (suc depth) (Event.Start (record { now = name }) ∷ tail) groups entries
-start_ignored r d name tail groups entries (rest, closed, later) =
-    (rest, closes_start d name tail rest closed, later)
-
-leaf_ignored : (r : Reader) (depth : ℕ) (it : Leaf) (tail : List Event) (groups : List Group) (entries : List Entry)
-    → Finishes r (suc depth) tail groups entries → Finishes r (suc depth) (Event.Leaf it ∷ tail) groups entries
-leaf_ignored r d it tail groups entries (rest, closed, later) =
-    (rest, closes_leaf d it tail rest closed, later)
-
-pub vault-impl-Reader-advance-returns {𝓁} : vault-impl-Reader-advance-returns-goal {𝓁}
-vault-impl-Reader-advance-returns known it found =
-    let moves = known.feed.ensures.value (grind only known.in_ok-feed.is) in
-    let (sound, opened, binaries, _) = moves [] in
-    let before : known.args.ignored ≡ 0 = omega known.if-ignored-gt0.is in
-    let after : it ≡ 0 = grind only found in
-    (sound, opened, binaries, λ tail all entries later.
-      let earlier = (moves tail).3 all entries (grind only (later, after, opened, binaries)) in
-      grind only (earlier, before))
-
-pub vault-impl-Reader-advance-returns-in-Other {𝓁} : vault-impl-Reader-advance-returns-in-Other-goal {𝓁}
-vault-impl-Reader-advance-returns-in-Other known it found =
-    let r = known.args.self.old in
-    let name = known.in-Start-deref.field-0.now in
-    let before : known.args.ignored ≡ 0 = omega known.if-ignored-gt0.is in
-    let after : it ≡ 1 = grind only found in
-    let whole : known.args.pending.old ≡ [ Event.Start known.in-Start-deref.field-0 ] = grind (with_elements, with_lists, lengths) in
-    (grind only (known.requires, known.end-self), grind only known.end-self, grind only known.end-self,
-      λ tail all entries later.
-        let step : Finishes r 1 tail all entries = grind (with_elements, after, later) in
-        let (rest, (inside, closed), done) = step in
-        let earlier = at_other r.opened.now r.binaries (reverse r.around) r.place name inside tail rest r.groups all r.entries entries known.requires.0
-          (sym known.kind.ensures.value ∙ known.in-Other.is) closed done in
-        grind only (whole, earlier, before))
-
-pub vault-impl-Reader-advance-returns-then-ignored-gt0 {𝓁} : vault-impl-Reader-advance-returns-then-ignored-gt0-goal {𝓁}
-vault-impl-Reader-advance-returns-then-ignored-gt0 known it found =
-    let r = known.args.self.old in
-    let d = known.args.ignored - 1 in
-    let before : known.args.ignored ≡ suc d = omega known.if-ignored-gt0.is in
-    let whole : known.args.pending.old ≡ [ known.element-value.value ] = grind (with_elements, with_lists, lengths) in
-    let next : it ≡ known.match-deref.next = grind only found in
-    (grind only (known.requires, known.end-self), grind only known.end-self, grind only known.end-self,
-      λ tail all entries later.
-        let has : Finishes r it tail all entries = grind (with_elements, later) in
-        elim known.match-deref.branch [
-          | inl way ↦
-              let more : it ≡ suc (suc d) = grind (with_elements, before, next) in
-              let earlier = start_ignored r d way.in-Start.field-0.now tail all entries (subst (λ n. Finishes r n tail all entries) more has) in
-              grind only (whole, earlier, before, way.in-Start.is)
-          | inr (inl way) ↦
-              let less : it ≡ d = next ∙ way.next-is ∙ way.next.is in
-              let earlier = end_ignored r d tail all entries (subst (λ n. Finishes r n tail all entries) less has) in
-              grind only (whole, earlier, before, way.in-End.is)
-          | inr (inr way) ↦
-              let same = next ∙ way.next-is ∙ before in
-              let earlier = leaf_ignored r d way.in-Leaf.field-0 tail all entries (subst (λ n. Finishes r n tail all entries) same has) in
-              grind only (whole, earlier, before, way.in-Leaf.is)
-        ])
+pub vault-impl-Reader-step-returns {𝓁} : vault-impl-Reader-step-returns-goal {𝓁}
+vault-impl-Reader-step-returns known rest found =
+    let before = known.args.self.old in
+    let events = known.args.events in
+    let after = known.in_ok-first.field-0.1 in
+    let (_, fewer, first, _) = known.pull-first.ensures.value _ known.in_ok-first.is in
+    let short = fewer known.requires.some in
+    let scan : Scans events after [ known.in-Some.field-0 ] = grind only (first, known.in-Some.is, shown_event) in
+    elim known.match-event.branch [
+      | inl way ↦
+          let (shorter, taken, scanned, moves) = way.start.ensures.value rest (sym way.value-is ∙ found) in
+          let start = Event.Start way.in-Start.field-0 in
+          (omega (short, shorter), start ∷ taken,
+            joined events after rest [ start ] taken (grind only (scan, way.in-Start.is)) scanned, moves)
+      | inr (inl way) ↦
+          (grind (short, way.value-is, found), [ Event.Leaf way.in-Leaf.field-0 ],
+            grind only (scan, way.value-is, found, way.in-Leaf.is), way.leaf.ensures.value way.in_ok-leaf.is)
+      | inr (inr way) ↦
+          let popped : way.pop.result ≡ some way.in_ok-place.field-0 =
+            grind only (way.ok_or-place.ensures.value, way.in_ok-place.is) in
+          (grind (short, way.value-is, found), [ Event.End ], grind only (scan, way.value-is, found, way.in-End.is),
+            λ tail. moves_out before known.args.self.new tail way.in_ok-place.field-0 way.borrow-pop.new
+              (last_apart before.around way.in_ok-place.field-0 (sym way.pop.ensures.last ∙ popped)
+                ∙ ap (λ it. it ++ [ way.in_ok-place.field-0 ]) (sym way.pop.ensures.rest))
+              way.end-self known.requires.sound)
+    ]

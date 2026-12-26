@@ -3,13 +3,13 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
 from Rattle.kdbx.specs use
-    Each, HasParts, Nodes, Shows, elements, empty, flat, held, leaves, name_texts
+    Steps, Each, HasParts, Nodes, Shows, elements, empty, flat, held, leaves, name_texts
 from Rattle.kdbx.types use
     events-Event as Event, events-Leaf as Leaf, places-NAME as NAME, places-Place as Place, vault-Attachment as Attachment,
-    vault-Entry as Entry, vault-EntryField as EntryField, vault-Group as Group, vault-Reader as Reader
+    vault-Entry as Entry, vault-EntryField as EntryField, vault-Group as Group, vault-Reader as Reader, vault-Source as Source
 from native.List use length
 from std.List use List, [], reverse, ◌++◌, ◌∷◌
-from std.Option use Option, none
+from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
 abbrev pub change : {A : Type 0} (index : ℕ) (f : A → A) → List A → List A
@@ -106,16 +106,9 @@ Closes zero events rest = (nodes : Nodes) × (events ≡ flat nodes ++ Event.End
 Closes (suc depth) events rest =
     (nodes : Nodes) × (later : List Event) × (events ≡ flat nodes ++ Event.End ∷ later) × Closes depth later rest
 
--- While passing over a subtree, the remaining events first have to close it.
-abbrev pub Finishes : (reader : Reader) (depth : ℕ) (events : List Event) (groups : List Group) (entries : List Entry) → Type 0
-Finishes r zero events groups entries =
-    Completes r.opened.now r.binaries (reverse r.around) r.place events r.groups r.entries groups entries
-Finishes r (suc depth) events groups entries =
-    (rest : List Event) × Closes depth events rest
-        × Completes r.opened.now r.binaries (reverse r.around) r.place rest r.groups r.entries groups entries
+abbrev pub shown_event : Option Event → List Event
+shown_event none = []
+shown_event (some event) = [ event ]
 
-abbrev pub Advances : (before after : Reader) (was now : ℕ) (pending left : List Event) → Type 0
-Advances before after was now pending left =
-    IsSound after × (after.opened ≡ before.opened) × (after.binaries ≡ before.binaries)
-    × ((tail : List Event) (groups : List Group) (entries : List Entry)
-        → Finishes after now (left ++ tail) groups entries → Finishes before was (pending ++ tail) groups entries)
+abbrev pub Scans : Source (List ℕ) → Source (List ℕ) → List Event → Type 0
+Scans before after events = Steps (length before.sealed) before.pieces after.pieces [] events before.sealed after.sealed

@@ -4,7 +4,7 @@
 //! that is in it, but its encrypted values take their part of the stream.
 
 ghost { from std.List use map };
-ghost { from Rattle.kdbx.specs.Reading use Advances, Closes, IsSound, Moves, change, entered, grown, name_at, renamed };
+ghost { from Rattle.kdbx.specs.Reading use Scans, shown_event, IsSound, Moves, change, entered, grown, name_at, renamed };
 
 use super::content::Content;
 use super::events::{Checked, Event, Leaf, Value, attribute, next, protected};
@@ -148,17 +148,11 @@ pub fn read_document(pieces: &Tape<'_>, expected: &[u8], opened: &[u8], binaries
         groups: Vec::new(),
         entries: Vec::new(),
     };
-    let mut rest = pieces.cursor();
-    let mut pending = Vec::new();
-    let mut sealed = Checked::new(expected);
-    let mut depth = 0;
-    let mut ignored = 0;
-    while !rest.is_empty() {
-        let count = pending.len();
-        rest = next(rest, &mut pending, &mut sealed)?;
-        ignored = reader.advance(&mut pending, count, &mut depth, ignored)?;
+    let mut rest = Source { pieces: pieces.cursor(), sealed: Checked::new(expected), spare: Vec::new() };
+    while !rest.pieces.is_empty() {
+        rest = reader.step(rest)?;
     }
-    if ignored != 0 || !pending.is_empty() || sealed.bytes() != expected {
+    if rest.sealed.bytes() != expected {
         return Err(DAMAGED);
     }
     if !reader.around.is_empty() {
@@ -169,82 +163,22 @@ pub fn read_document(pieces: &Tape<'_>, expected: &[u8], opened: &[u8], binaries
 }
 
 impl Reader<'_> {
-    /// Keep only the nesting depth of elements outside the view. The scanner
-    /// still checks all of their text and counts their protected values.
-    fn advance(&mut self, pending: &mut Vec<Event<'_>>, previous: usize, depth: &mut usize, ignored: usize) -> Result<usize, Error>
-        requires { IsSound self.old }
-        ensures { (it : _) → result ≡ Ok it → Advances self.old self.new ignored it pending.old pending.new }
-    {
-        if ignored > 0 {
-            if pending.is_empty() {
-                return Ok(ignored);
-            }
-            if pending.len() != 1 {
-                return Err(DAMAGED);
-            }
-            let next = match &pending[0] {
-                Event::Start(_) => ignored.checked_add(1).ok_or(DAMAGED)?,
-                Event::End => ignored - 1,
-                Event::Leaf(_) => ignored,
-            };
-            pending.clear();
-            return Ok(next);
-        }
-        if previous == 0 && pending.len() == 1 {
-            if let Event::Start(name) = &pending[0] {
-                if let Kind::Other = kind(self.place, name) {
-                    pending.clear();
-                    return Ok(1);
-                }
-            }
-        }
-        self.feed(pending, previous, depth)?;
-        Ok(0)
-    }
-
-    /// Read a field or binary reference as a unit.
-    fn feed(&mut self, pending: &mut Vec<Event<'_>>, previous: usize, depth: &mut usize) -> Result<(), Error>
-        requires { IsSound self.old }
-        ensures {
-            result ≡ Ok tt → (tail : List _) → Moves self.old self.new (pending.old ++ tail) (pending.new ++ tail)
-        }
-    {
-        if previous == pending.len() || pending.is_empty() {
-            return Ok(());
-        }
-        match &pending[pending.len() - 1] {
-            Event::Start(name) => {
-                if *depth != 0 || matches!(kind(self.place, name), Kind::Field | Kind::Attachment | Kind::Other | Kind::Name) {
-                    *depth = depth.checked_add(1).ok_or(DAMAGED)?;
-                }
-            }
-            Event::End => *depth = depth.saturating_sub(1),
-            Event::Leaf(_) => {}
-        }
-        if *depth != 0 {
-            return Ok(());
-        }
-        if !self.step(pending)?.is_empty() {
-            return Err(DAMAGED);
-        }
-        pending.clear();
-        Ok(())
-    }
-
-    /// Takes in the first event, or more of them, and gives the rest.
-    fn step<'e>(&mut self, events: &'e [Event<'e>]) -> Result<&'e [Event<'e>], Error>
-        requires some { 0 < length events.now }
+    fn step<'t, 'a, 's>(&mut self, events: Source<'t, 'a, 's>) -> Result<Source<'t, 'a, 's>, Error>
+        requires some { 0 < length events.pieces }
         requires sound { IsSound self.old }
         ensures {
             (rest : _) → result ≡ Ok rest
-                → (length rest.now < length events.now) × ((tail : List _) → Moves self.old self.new (events.now ++ tail) (rest.now ++ tail))
+                → (length rest.pieces < length events.pieces)
+                    × (taken : List _) × Scans events rest taken
+                    × ((tail : List _) → Moves self.old self.new (taken ++ tail) tail)
         }
     {
-        let rest = &events[1..];
-        match &events[0] {
+        let (first, rest) = events.pull()?;
+        let Some(event) = first else { return Ok(rest) };
+        match event {
             Event::Start(name) => self.start(name, rest),
             Event::Leaf(leaf) => {
-                self.leaf(leaf)?;
+                self.leaf(&leaf)?;
                 Ok(rest)
             }
             Event::End => {
@@ -273,12 +207,13 @@ impl Reader<'_> {
     }
 
     /// Goes into an element of this name, or passes it.
-    fn start<'e>(&mut self, name: &[u8], rest: &'e [Event<'e>]) -> Result<&'e [Event<'e>], Error>
+    fn start<'t, 'a, 's>(&mut self, name: &[u8], rest: Source<'t, 'a, 's>) -> Result<Source<'t, 'a, 's>, Error>
         requires { IsSound self.old }
         ensures {
             (after : _) → result ≡ Ok after
-                → (length after.now ≤ length rest.now)
-                    × ((tail : List _) → Moves self.old self.new (types.events-Event.Start name ∷ (rest.now ++ tail)) (after.now ++ tail))
+                → (length after.pieces ≤ length rest.pieces)
+                    × (taken : List _) × Scans rest after taken
+                    × ((tail : List _) → Moves self.old self.new (types.events-Event.Start name ∷ (taken ++ tail)) tail)
         }
     {
         match kind(self.place, name) {
@@ -317,13 +252,14 @@ impl Reader<'_> {
         self.place = inner;
     }
 
-    fn field<'e>(&mut self, name: &[u8], rest: &'e [Event<'e>]) -> Result<&'e [Event<'e>], Error>
+    fn field<'t, 'a, 's>(&mut self, name: &[u8], rest: Source<'t, 'a, 's>) -> Result<Source<'t, 'a, 's>, Error>
         requires sound { IsSound self.old }
         requires field { specs.kind self.old.place name.now ≡ types.places-Kind.Field }
         ensures {
             (after : _) → result ≡ Ok after
-                → (length after.now ≤ length rest.now)
-                    × ((tail : List _) → Moves self.old self.new (types.events-Event.Start name ∷ (rest.now ++ tail)) (after.now ++ tail))
+                → (length after.pieces ≤ length rest.pieces)
+                    × (taken : List _) × Scans rest after taken
+                    × ((tail : List _) → Moves self.old self.new (types.events-Event.Start name ∷ (taken ++ tail)) tail)
         }
     {
         let Place::Entry { index, .. } = self.place else { return Err(DAMAGED) };
@@ -337,18 +273,19 @@ impl Reader<'_> {
         Ok(after)
     }
 
-    fn attachment<'e>(&mut self, name: &[u8], rest: &'e [Event<'e>]) -> Result<&'e [Event<'e>], Error>
+    fn attachment<'t, 'a, 's>(&mut self, name: &[u8], rest: Source<'t, 'a, 's>) -> Result<Source<'t, 'a, 's>, Error>
         requires sound { IsSound self.old }
         requires attachment { specs.kind self.old.place name.now ≡ types.places-Kind.Attachment }
         ensures {
             (after : _) → result ≡ Ok after
-                → (length after.now ≤ length rest.now)
-                    × ((tail : List _) → Moves self.old self.new (types.events-Event.Start name ∷ (rest.now ++ tail)) (after.now ++ tail))
+                → (length after.pieces ≤ length rest.pieces)
+                    × (taken : List _) × Scans rest after taken
+                    × ((tail : List _) → Moves self.old self.new (types.events-Event.Start name ∷ (taken ++ tail)) tail)
         }
     {
         let Place::Entry { index, .. } = self.place else { return Err(DAMAGED) };
         let (key, value, after) = pair(rest)?;
-        let attachment = Attachment { name: text(self.opened, &key.value)?, binary: reference(value, self.binaries)? };
+        let attachment = Attachment { name: text(self.opened, &key.value)?, binary: reference(&value, self.binaries)? };
         add_attachment(&mut self.entries, index, attachment);
         Ok(after)
     }
@@ -426,23 +363,71 @@ fn reference(value: &Leaf<'_>, binaries: usize) -> Result<usize, Error>
     if index < binaries { Ok(index) } else { Err(DAMAGED) }
 }
 
+/// One event at a time, including inside a field or an attachment.
+/// The spare vector is reused across calls.
+#[derive(Drop)]
+pub struct Source<'t, 'a, 's> {
+    pieces: xml::Cursor<'t, 'a>,
+    sealed: Checked<'s>,
+    spare: Vec<Event<'a>>,
+}
+
+impl<'t, 'a, 's> Source<'t, 'a, 's> {
+    fn pull(self) -> Result<(Option<Event<'a>>, Self), Error>
+        ensures {
+            (it : _) → result ≡ Ok it
+                → (length it.1.pieces ≤ length self.pieces)
+                    × (0 < length self.pieces → length it.1.pieces < length self.pieces)
+                    × Scans self it.1 (shown_event it.0)
+                    × (it.0 ≡ None → it.1.pieces ≡ [])
+        }
+    {
+        let mut rest = self;
+        rest.spare.clear();
+        while !rest.pieces.is_empty() {
+            rest.pieces = next(rest.pieces, &mut rest.spare, &mut rest.sealed)?;
+            if let Some(event) = rest.spare.pop() {
+                if !rest.spare.is_empty() {
+                    return Err(DAMAGED);
+                }
+                return Ok((Some(event), rest));
+            }
+        }
+        Ok((None, rest))
+    }
+
+    fn required(self) -> Result<(Event<'a>, Self), Error>
+        ensures {
+            (it : _) → result ≡ Ok it
+                → (length it.1.pieces < length self.pieces) × Scans self it.1 [ it.0 ]
+        }
+    {
+        if self.pieces.is_empty() {
+            return Err(DAMAGED);
+        }
+        let (event, after) = self.pull()?;
+        Ok((event.ok_or(DAMAGED)?, after))
+    }
+}
+
 /// The only `Key` and the only `Value` up to the end of an element that has started, and what is behind it.
-fn pair<'a>(events: &'a [Event<'a>]) -> Result<(&'a Leaf<'a>, &'a Leaf<'a>, &'a [Event<'a>]), Error>
+fn pair<'t, 'a, 's>(events: Source<'t, 'a, 's>) -> Result<(Leaf<'a>, Leaf<'a>, Source<'t, 'a, 's>), Error>
     ensures {
         (it : _) → result ≡ Ok it
-            → (length it.2.now ≤ length events.now)
-                × (nodes : _) × (events.now ≡ specs.flat nodes ++ types.events-Event.End ∷ it.2.now)
-                × specs.IsOnly types.places-KEY nodes it.0.now
-                × specs.IsOnly types.places-VALUE nodes it.1.now
+            → (length it.2.pieces ≤ length events.pieces)
+                × (nodes : _) × Scans events it.2 (specs.flat nodes ++ [ types.events-Event.End ])
+                × specs.IsOnly types.places-KEY nodes it.0
+                × specs.IsOnly types.places-VALUE nodes it.1
     }
 {
     let mut key = None;
     let mut value = None;
     let mut rest = events;
-    while let Some((first, after)) = rest.split_first() {
+    while !rest.pieces.is_empty() {
+        let (first, after) = rest.required()?;
         rest = after;
         match first {
-            Event::End => return Ok((key.ok_or(DAMAGED)?, value.ok_or(DAMAGED)?, after)),
+            Event::End => return Ok((key.ok_or(DAMAGED)?, value.ok_or(DAMAGED)?, rest)),
             Event::Leaf(leaf) => {
                 if same(leaf.tag.name, &KEY) {
                     if key.is_some() {
@@ -458,9 +443,9 @@ fn pair<'a>(events: &'a [Event<'a>]) -> Result<(&'a Leaf<'a>, &'a Leaf<'a>, &'a 
             }
             Event::Start(name) => {
                 if same(name, &KEY) || same(name, &VALUE) {
-                    return Err(not_only_text(after));
+                    return Err(not_only_text(rest));
                 }
-                rest = skip(after)?;
+                rest = skip(rest)?;
             }
         }
     }
@@ -468,22 +453,24 @@ fn pair<'a>(events: &'a [Event<'a>]) -> Result<(&'a Leaf<'a>, &'a Leaf<'a>, &'a 
 }
 
 /// What is behind the end of an element that has started.
-fn skip<'a>(events: &'a [Event<'a>]) -> Result<&'a [Event<'a>], Error>
+fn skip<'t, 'a, 's>(events: Source<'t, 'a, 's>) -> Result<Source<'t, 'a, 's>, Error>
     ensures {
         (rest : _) → result ≡ Ok rest
-            → (length rest.now ≤ length events.now) × Closes 0 events.now rest.now
+            → (length rest.pieces ≤ length events.pieces)
+                × (nodes : _) × Scans events rest (specs.flat nodes ++ [ types.events-Event.End ])
     }
 {
     let mut depth = 0_usize;
     let mut rest = events;
-    while let Some((first, after)) = rest.split_first() {
+    while !rest.pieces.is_empty() {
+        let (first, after) = rest.required()?;
         rest = after;
         match first {
             Event::Leaf(_) => {}
-            Event::Start(_) => depth += 1,
+            Event::Start(_) => depth = depth.checked_add(1).ok_or(DAMAGED)?,
             Event::End => {
                 if depth == 0 {
-                    return Ok(after);
+                    return Ok(rest);
                 }
                 depth -= 1;
             }
@@ -493,9 +480,22 @@ fn skip<'a>(events: &'a [Event<'a>]) -> Result<&'a [Event<'a>], Error>
 }
 
 /// Why an element that should hold a text only does not: there are elements in it, or only comments or instructions.
-fn not_only_text(inside: &[Event<'_>]) -> Error {
-    match inside.first() {
-        Some(Event::End) => Error::Unsupported(Feature::MixedText),
-        _ => DAMAGED,
+fn not_only_text(inside: Source<'_, '_, '_>) -> Error {
+    // Read to the end so a scanner error, including mixed text after a
+    // nested element, still reaches the caller.
+    let behind = match inside.pull() {
+        Err(error) => return error,
+        Ok((Some(Event::End), _)) => return Error::Unsupported(Feature::MixedText),
+        Ok((Some(Event::Start(_)), rest)) => skip(rest),
+        Ok((Some(Event::Leaf(_)), rest)) => Ok(rest),
+        Ok((None, _)) => return DAMAGED,
+    };
+    let rest = match behind {
+        Err(error) => return error,
+        Ok(rest) => rest,
+    };
+    match skip(rest) {
+        Err(error) => error,
+        Ok(_) => DAMAGED,
     }
 }

@@ -81,6 +81,8 @@ def texts():
         refuses(f"{name} in a value", title(value), "unsupported-mixed-text")
     refuses("an element in a value", title("<One>A</One>"), "damaged-document")
     refuses("an element behind a text", title("A<One/>"), "unsupported-mixed-text")
+    refuses("a text behind an element", title("<One/>A"), "unsupported-mixed-text")
+    refuses("a text behind a nested element", title("<One><Two/></One>A"), "unsupported-mixed-text")
     for name, value in {"0": "&#0;", "1": "&#x1;", "FFFE": "&#xFFFE;", "a surrogate": "&#xD800;"}.items():
         refuses(f"a reference to the character {name}", title(f"A{value}B"), "damaged-document")
 
