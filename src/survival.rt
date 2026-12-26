@@ -177,10 +177,10 @@ fn has_bytes(pool: &[&[u8]], index: usize, bytes: &[u8]) -> bool
     same(pool[index], bytes)
 }
 
-/// One slot per field and attachment. Unprotected strings other than Password have no verdict.
+/// One verdict per field and attachment, regardless of protection.
 #[derive(Drop)]
 pub struct Report {
-    pub fields: Vec<Option<Survival>>,
+    pub fields: Vec<Survival>,
     pub attachments: Vec<Survival>,
 }
 
@@ -215,7 +215,7 @@ fn id_at(ids: &[Vec<u8>], i: usize) -> &[u8]
     &ids[i]
 }
 
-fn fields_in(merged: &Inventory<'_>, id: &[u8], fields: &[EntryField]) -> Vec<Option<Survival>>
+fn fields_in(merged: &Inventory<'_>, id: &[u8], fields: &[EntryField]) -> Vec<Survival>
     ensures { result ≡ map (string_class merged.now id.now) fields.now }
 {
     let mut checks = Vec::new();
@@ -225,13 +225,10 @@ fn fields_in(merged: &Inventory<'_>, id: &[u8], fields: &[EntryField]) -> Vec<Op
     checks
 }
 
-fn check_field(merged: &Inventory<'_>, id: &[u8], field: &EntryField) -> Option<Survival>
+fn check_field(merged: &Inventory<'_>, id: &[u8], field: &EntryField) -> Survival
     ensures { result ≡ string_class merged.now id.now field.now }
 {
-    if !field.is_protected && !same(&field.name, b"Password") {
-        return None;
-    }
-    Some(classify(merged, Value { id, name: &field.name, bytes: &field.value, attachment: false }))
+    classify(merged, Value { id, name: &field.name, bytes: &field.value, attachment: false })
 }
 
 fn files_in(merged: &Inventory<'_>, id: &[u8], pool: &[&[u8]], files: &[Attachment]) -> Vec<Survival>

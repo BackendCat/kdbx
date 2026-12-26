@@ -75,14 +75,13 @@ class_of merged value =
     cond (occurs merged value true 0 merged.vault.entries) Survival.Current
         (cond (occurs merged value false 0 merged.vault.entries) Survival.History Survival.Missing)
 
--- Password is included even in files which do not protect it.
-abbrev pub string_class : Inventory → List ℕ → EntryField → Option Survival
+-- Every string has a verdict, including empty and unprotected fields.
+abbrev pub string_class : Inventory → List ℕ → EntryField → Survival
 string_class merged id field =
-    cond (field.is_protected || same field.name [ 80, 97, 115, 115, 119, 111, 114, 100 ])
-        (some (class_of merged (record {
-            id = record { now = id }; name = record { now = field.name };
-            bytes = record { now = field.value }; attachment = false;
-        }))) none
+    class_of merged (record {
+        id = record { now = id }; name = record { now = field.name };
+        bytes = record { now = field.value }; attachment = false;
+    })
 
 abbrev pub file_class : Inventory → List ℕ → List (RefValue (List ℕ)) → Attachment → Survival
 file_class merged id pool file =
