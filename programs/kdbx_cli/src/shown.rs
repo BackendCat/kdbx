@@ -1,35 +1,50 @@
 //! Text from a file, as it is safe to print.
 
+use crate::{Failure, report};
+
 /// The text with every character escaped that could change what the terminal shows of the rest, and with every backslash
 /// doubled. Bytes that are no UTF-8 get `x`, as `u` stands for a character. So two texts look alike only if they are the same.
 pub fn shown(text: &[u8]) -> String {
     let mut line = String::new();
     for chunk in text.utf8_chunks() {
         for character in chunk.valid().chars() {
-            if is_dangerous(character) {
-                line.push_str(&format!("\\u{{{:x}}}", character as u32));
-            } else if character == '\\' {
-                line.push_str("\\\\");
-            } else {
-                line.push(character);
-            }
+            push(&mut line, character);
         }
         chunk.invalid().iter().for_each(|byte| line.push_str(&format!("\\x{{{byte:x}}}")));
     }
     line
 }
 
-pub struct ShownLines {
-    pub lines: Vec<String>,
-    pub is_escaped: bool,
+fn push(line: &mut String, character: char) {
+    if is_dangerous(character) {
+        line.push_str(&format!("\\u{{{:x}}}", character as u32));
+    } else if character == '\\' {
+        line.push_str("\\\\");
+    } else {
+        line.push(character);
+    }
 }
 
-/// The lines of a value. A value without dangerous characters stays as it is, so that a password with a backslash can be
-/// taken from the screen.
-pub fn shown_lines(text: &str) -> ShownLines {
-    let is_escaped = text.chars().any(|character| character != '\n' && is_dangerous(character));
-    let line = |part: &str| if is_escaped { shown(part.as_bytes()) } else { part.to_string() };
-    ShownLines { lines: text.split('\n').map(line).collect(), is_escaped }
+/// Decide escaping for the whole value before writing any of it. A safe
+/// password with a backslash must be usable as printed.
+pub fn print_value(name: &str, text: &str) -> Result<(), Failure> {
+    let escaped = text.chars().any(|character| character != '\n' && is_dangerous(character));
+    let mark = if escaped { ", escaped" } else { "" };
+    let mut line = format!("  {name}{mark}: ");
+    for character in text.chars() {
+        if character == '\n' {
+            line.push_str("\n    ");
+        } else if escaped {
+            push(&mut line, character);
+        } else {
+            line.push(character);
+        }
+        if line.len() >= 16384 {
+            report::part(&line)?;
+            line.clear();
+        }
+    }
+    report::print(line)
 }
 
 /// Control characters, and those that turn the direction of text.

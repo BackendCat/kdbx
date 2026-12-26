@@ -15,7 +15,7 @@ use arguments::{Call, NewPassword, Request, Selector, Task, USAGE, Values, reque
 use kdbx::{
     Document, EntryField, Error, Fresh, Limits, Secret, Vault, new_id, open, read_content, read_vault,
 };
-use listing::{Row, details, groups_at, has_text, is_label, is_printed_as, lines_of, named, path, printed_path, references, rows};
+use listing::{Row, details, groups_at, has_text, is_label, is_printed_as, each_line, named, path, printed_path, references, rows};
 use password::{end_of_input, generated, new_password, password};
 use report::{note, print};
 use saving::{Target, Trouble, shown_path, stamp};
@@ -76,9 +76,9 @@ fn main() -> ExitCode {
         let _ = note("the system doesn't let this program switch off core files, so a crash could write passwords to the disk");
     }
     let result = match request(env::args_os().skip(1).collect()) {
-        Ok(Request::Help) => print(vec![USAGE.to_string()]),
-        Ok(Request::Version) => print(vec![format!("kdbx {VERSION}")]),
-        Ok(Request::Generate { length }) => generated(length).map_err(Failure::from).and_then(|it| print(vec![text(&it)])),
+        Ok(Request::Help) => print(USAGE.to_string()),
+        Ok(Request::Version) => print(format!("kdbx {VERSION}")),
+        Ok(Request::Generate { length }) => generated(length).map_err(Failure::from).and_then(|it| print(text(&it))),
         Ok(Request::Open(call)) => run(&call),
         Err(reason) => Err(Failure { message: format!("{reason}. `--help` has all calls"), status: NOT_DONE }),
     };
@@ -122,17 +122,17 @@ fn look(task: &Task, file: &[u8], secret: &Secret) -> Result<(), Failure> {
             if rows.is_empty() {
                 return Err(nothing_found());
             }
-            print(lines_of(&vault, &rows))
+            each_line(&vault, &rows, print)
         }
         Task::Show { entry, reveals, with_history } => {
             let row = the_row(&vault, rows, entry)?;
-            print(details(&vault, row.index, *reveals, *with_history))?;
+            details(&vault, row.index, *reveals, *with_history)?;
             for line in references(&vault, row.index, *with_history) {
                 let _ = note(&line);
             }
             Ok(())
         }
-        _ => print(lines_of(&vault, &rows)),
+        _ => each_line(&vault, &rows, print),
     }
 }
 
@@ -317,8 +317,13 @@ fn the_row(vault: &Vault, mut rows: Vec<Row>, selector: &Selector) -> Result<Row
         [] => Err(nothing_found()),
         [row] => Ok(*row),
         _ => {
-            let lines = lines_of(vault, &rows).join("\n");
-            Err(failure(format!("more than one entry is meant. Take one with `--number N`:\n{lines}")))
+            let mut message = "more than one entry is meant. Take one with `--number N`:".to_string();
+            each_line(vault, &rows, |line| {
+                message.push('\n');
+                message.push_str(&line);
+                Ok(())
+            })?;
+            Err(failure(message))
         }
     }
 }

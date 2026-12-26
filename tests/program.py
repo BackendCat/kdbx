@@ -159,6 +159,11 @@ def values():
            ["bytes", "  Title: bytes", "  Password: (no UTF-8 text, 2 bytes)"])
     fails("a version is no entry", ["show", FILE, "old"], NOT_FOUND, NO_ENTRY)
 
+    long = "x" * 16370 + "\u00e9" * 9000
+    save(entries(title("long") + string("Notes", "a\\" + long + "\nend&#9;")))
+    prints("a final tab requires escaping even before the first output chunk", ["show", FILE, "long"],
+           ["long", "  Title: long", "  Notes, escaped: a\\\\" + long, r"    end\u{9}"])
+
 
 def what_is_hidden():
     """A password is hidden whatever its flag says, and a protected title is nowhere printed or found."""

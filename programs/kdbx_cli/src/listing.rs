@@ -1,6 +1,8 @@
 //! The lines that are printed for entries.
 
-use crate::shown::{contains, shown, shown_lines};
+use crate::Failure;
+use crate::report::print;
+use crate::shown::{contains, print_value, shown};
 use kdbx::{Entry, EntryField, Vault};
 
 /// What stands in a path for a protected title, and for two of them.
@@ -21,10 +23,10 @@ pub fn rows(vault: &Vault) -> Vec<Row> {
 }
 
 /// A line for each row: its number and its path.
-pub fn lines_of(vault: &Vault, rows: &[Row]) -> Vec<String> {
+pub fn each_line(vault: &Vault, rows: &[Row], write: impl FnMut(String) -> Result<(), Failure>) -> Result<(), Failure> {
     let width = rows.last().map(|row| row.number.to_string().len()).unwrap_or_default();
     let line = |row: &Row| format!("{:width$}  {}", row.number, printed_path(vault, &vault.entries[row.index]));
-    rows.iter().map(line).collect()
+    rows.iter().map(line).try_for_each(write)
 }
 
 pub fn has_text(vault: &Vault, entry: &Entry, text: &[u8]) -> bool {
@@ -122,27 +124,27 @@ fn group_names<'a>(vault: &'a Vault, index: usize) -> Vec<&'a [u8]> {
 }
 
 /// The path of an entry and all that is in it.
-pub fn details(vault: &Vault, index: usize, reveals: bool, with_history: bool) -> Vec<String> {
+pub fn details(vault: &Vault, index: usize, reveals: bool, with_history: bool) -> Result<(), Failure> {
     let entry = &vault.entries[index];
-    let mut lines = vec![printed_path(vault, entry)];
-    lines.extend(contents(vault, entry, reveals));
+    print(printed_path(vault, entry))?;
+    contents(vault, entry, reveals)?;
 
     let versions = versions(vault, index);
     if versions.is_empty() {
-        return lines;
+        return Ok(());
     }
     if !with_history {
-        lines.push(format!("earlier versions: {}, which `--history` prints", versions.len()));
-        return lines;
+        print(format!("earlier versions: {}, which `--history` prints", versions.len()))?;
+        return Ok(());
     }
     for (number, version) in (1..).zip(&versions) {
-        lines.push(match version.of {
+        print(match version.of {
             Some(newer) => format!("earlier version {number}, of version {newer}"),
             None => format!("earlier version {number}"),
-        });
-        lines.extend(contents(vault, version.entry, reveals));
+        })?;
+        contents(vault, version.entry, reveals)?;
     }
-    lines
+    Ok(())
 }
 
 /// A line for each printed value that is not what it looks like: it refers to a value of another entry, which is not looked up.
@@ -165,8 +167,9 @@ pub fn references(vault: &Vault, index: usize, with_history: bool) -> Vec<String
 /// Whether the value has a reference of KeePass in it: `{REF:P@I:...}` with the field that it stands for, and the field to
 /// look for the text in.
 fn refers(value: &[u8]) -> bool {
-    value.to_ascii_lowercase().windows(9).any(|it| {
-        it.starts_with(b"{ref:") && b"tupani".contains(&it[5]) && it[6] == b'@' && b"tupanio".contains(&it[7]) && it[8] == b':'
+    value.windows(9).any(|it| {
+        it[0] == b'{' && it[..5].eq_ignore_ascii_case(b"{ref:") && b"tupani".contains(&it[5].to_ascii_lowercase())
+            && it[6] == b'@' && b"tupanio".contains(&it[7].to_ascii_lowercase()) && it[8] == b':'
     })
 }
 
@@ -186,28 +189,23 @@ fn versions<'a>(vault: &'a Vault, index: usize) -> Vec<Version<'a>> {
     versions
 }
 
-fn contents(vault: &Vault, entry: &Entry, reveals: bool) -> Vec<String> {
-    let mut lines = Vec::new();
+fn contents(vault: &Vault, entry: &Entry, reveals: bool) -> Result<(), Failure> {
     for field in &entry.fields {
         let name = shown(&field.name);
         if is_hidden(field) && !reveals {
             let state = if field.value.is_empty() { "(empty)" } else { "(hidden, `--reveal` prints it)" };
-            lines.push(format!("  {name}: {state}"));
+            print(format!("  {name}: {state}"))?;
             continue;
         }
         let Ok(value) = str::from_utf8(&field.value) else {
-            lines.push(format!("  {name}: (no UTF-8 text, {} bytes)", field.value.len()));
+            print(format!("  {name}: (no UTF-8 text, {} bytes)", field.value.len()))?;
             continue;
         };
-        let value = shown_lines(value);
-        let mark = if value.is_escaped { ", escaped" } else { "" };
-        let mut parts = value.lines.iter();
-        lines.push(format!("  {name}{mark}: {}", parts.next().map(String::as_str).unwrap_or_default()));
-        lines.extend(parts.map(|part| format!("    {part}")));
+        print_value(&name, value)?;
     }
     for attachment in &entry.attachments {
         let count = vault.binaries[attachment.binary].len();
-        lines.push(format!("  attachment: {}, {count} bytes", shown(&attachment.name)));
+        print(format!("  attachment: {}, {count} bytes", shown(&attachment.name)))?;
     }
-    lines
+    Ok(())
 }
