@@ -8,3 +8,4 @@ pub mod Blocks
 pub mod Payload
 pub mod Digits
 pub mod Suffix
+pub mod XmlKey

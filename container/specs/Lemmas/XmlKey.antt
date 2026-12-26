@@ -1,0 +1,70 @@
+from Prim.Native.Nat use ℕ
+from Rattle.aes.specs.Lemmas.Ranges use from-bytes
+from Rattle.container.specs use IsKeyIn, IsXmlFile, behind_declaration, without_blanks, without_spaces
+from Rattle.container.specs.Lemmas.Digits use Clear, clear-data, one-data
+from Rattle.container.specs.Lemmas.Suffix use Ending, closing, compact, cut, ending, spaces-cat
+from Rattle.container.types use key_file-BYTE_ORDER_MARK as BYTE_ORDER_MARK
+from Rattle.encoding.specs use AreBytes
+from Rattle.xml.specs use AreFormed, written, written_all, written_tag
+from Rattle.xml.types use pieces-Piece as Piece, pieces-Tag as Tag
+from native.List use length
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev Located : (file payload : List ℕ) → Type 0
+Located file payload =
+    (x a b c : List ℕ) × Clear 60 a × Clear 60 b × Clear 60 c
+    × (without_spaces file ≡ (((x ++ 62 ∷ payload) ++ 60 ∷ a) ++ 60 ∷ b) ++ 60 ∷ c)
+
+one-place : (file u v : List ℕ) → Clear 62 u → Clear 62 v → Located file u → Located file v → u ≡ v
+one-place file u v pu pv (x, a, b, c, pa, pb, pc, left) (y, d, e, f, pd, pe, pf, right) =
+    let l = x ++ 62 ∷ u in
+    let r = y ++ 62 ∷ v in
+    let first = cut 60 ((l ++ 60 ∷ a) ++ 60 ∷ b) ((r ++ 60 ∷ d) ++ 60 ∷ e) c f pc pf (sym left ∙ right) in
+    let second = cut 60 (l ++ 60 ∷ a) (r ++ 60 ∷ d) b e pb pe first.0 in
+    let third = cut 60 l r a d pa pd second.0 in
+    (cut 62 x y u v pu pv third.0).1
+
+locate : (file x w a b c d e f : List ℕ)
+    → Clear 60 a → Clear 60 b → Clear 60 c → d ≡ 60 ∷ a → e ≡ 60 ∷ b → f ≡ 60 ∷ c
+    → without_spaces file ≡ x ++ (w ++ (d ++ (e ++ (f ++ []))))
+    → (before : List ℕ) → x ≡ before ++ [ 62 ] → Located file w
+locate file x w a b c d e f pa pb pc ad be cf same before parts =
+    (before, a, b, c, pa, pb, pc, same
+      ∙ (λ i. parts i ++ (w ++ (ad i ++ (be i ++ (cf i ++ [])))))
+      ∙ simp (append_assoc, append-nil))
+
+tail-of : (file : List ℕ) (ps : List Piece) → AreFormed ps
+    → (file ≡ written_all ps) ⊎ (file ≡ BYTE_ORDER_MARK ++ written_all ps)
+    → Ending file (without_blanks (behind_declaration ps))
+tail-of file ps valid (inl p) = subst (λ it. Ending it (without_blanks (behind_declaration ps))) (sym p) (ending [] ps valid)
+tail-of file ps valid (inr p) = subst (λ it. Ending it (without_blanks (behind_declaration ps))) (sym p) (ending BYTE_ORDER_MARK ps valid)
+
+extract : (file key : List ℕ) → IsXmlFile file key
+    → (tag : Tag) × ((v w : List ℕ) × IsKeyIn tag v w key × Located file (without_spaces w))
+extract file key (ps, source, _, valid, xml) =
+    let (outer, meta, version, inner, tag, (v, w, (end1, end2, end3, end4, end5, shape, ends, _, _, _, _, _, payload))) = xml in
+    let (ok, (x, same)) = subst (Ending file) shape (tail-of file ps valid source) in
+    let (a, ad, pa) = closing end3 ends.2 (ok 9 end3 refl) in
+    let (b, be, pb) = closing end4 ends.3 (ok 10 end4 refl) in
+    let (c, cf, pc) = closing end5 ends.4 (ok 11 end5 refl) in
+    let start = [ Piece.Open outer, Piece.Open meta, Piece.Open version, Piece.Text (record { now = v }),
+                  end1, end2, Piece.Open inner ] in
+    let pre = x ++ compact start in
+    let raw = 60 ∷ written_tag tag in
+    let head = pre ++ without_spaces (written (Piece.Open tag)) in
+    let before = pre ++ without_spaces raw in
+    let parts : head ≡ before ++ [ 62 ] =
+          ap (λ it. pre ++ it) (spaces-cat raw [ 62 ]) ∙ sym (append_assoc pre (without_spaces raw) [ 62 ]) in
+    (tag, (v, w, payload, locate file head (without_spaces w) a b c (without_spaces (written end3))
+      (without_spaces (written end4)) (without_spaces (written end5)) pa pb pc ad be cf
+      (same ∙ simp (append_assoc, append-nil, compact)) before parts))
+
+pub one-xml-key : (file a b : List ℕ) → AreBytes a → AreBytes b → length a ≡ 32 → length b ≡ 32
+    → IsXmlFile file a → IsXmlFile file b → a ≡ b
+one-xml-key file a b p q l r left right =
+    let (s, (u, w, x, first)) = extract file a left in
+    let (t, (v, z, y, second)) = extract file b right in
+    one-data s t u v w z a b (from-bytes a p) (from-bytes b q) l r x y
+      (one-place file (without_spaces w) (without_spaces z) (clear-data s u w a x) (clear-data t v z b y) first second)
