@@ -134,13 +134,12 @@ impl<'a> Document<'a> {
     fn move_at(self, entry: usize, group: usize, minor: u16, now: u64) -> Result<Document<'a>, Error>
         ensures { (moved : _) → result ≡ Ok moved → IsMoved entry group minor now self moved }
     {
-        let before = self.view()?;
+        let (said, before) = self.with_origin(entry, minor)?;
         if before.entries.get(entry).is_none_or(|it| it.version_of.is_some()) {
             return Err(Error::NotThere);
         }
         self.refuse_unknown_at(Within::Group(group))?;
         self.refuse_unknown_inside(entry)?;
-        let said = self.with_origin(entry, minor)?;
         drop(self);
         let timed = said.with_times(entry, true, now)?;
 
@@ -228,7 +227,6 @@ impl<'a> Document<'a> {
         let text = writing::time(next)?;
         let named = self.with_leaf(Within::Group(group), &NAME, &writing::escaped(name)?)?;
         let ready = named.with_container(Within::Group(group), &TIMES, times)?;
-        drop(named);
         let changed = ready.with_leaf(times, &MODIFIED, &text)?;
         drop(ready);
         let edited = changed.with_leaf(times, &ACCESSED, &text)?;
@@ -273,7 +271,6 @@ impl<'a> Document<'a> {
     {
         let count = self.version_count(entry)?;
         let ready = self.with_container(Within::Entry(entry), &HISTORY, Within::History(entry))?;
-        drop(self);
         let kept = ready.with_version(entry)?;
         drop(ready);
         kept.with_dropped_versions(entry, count.saturating_add(1).saturating_sub(left))
@@ -385,7 +382,6 @@ impl<'a> Document<'a> {
         let text = writing::time(now)?;
         let times = Within::Times(entry);
         let ready = self.with_container(Within::Entry(entry), &TIMES, times)?;
-        drop(self);
         let changed = ready.with_leaf(times, &MODIFIED, &text)?;
         drop(ready);
         let seen = changed.with_leaf(times, &ACCESSED, &text)?;
@@ -394,17 +390,17 @@ impl<'a> Document<'a> {
     }
 
     /// The entry says in which group it is, before it leaves that.
-    fn with_origin(&self, entry: usize, minor: u16) -> Result<Document<'a>, Error>
-        ensures { (it : _) → result ≡ Ok it → SaysOrigin entry minor self.now it }
+    fn with_origin(&self, entry: usize, minor: u16) -> Result<(Document<'a>, Vault<'a>), Error>
+        ensures origin { (it : _) → result ≡ Ok it → SaysOrigin entry minor self.now it.0 }
+        ensures view { (it : _) → result ≡ Ok it → IsViewOf self.now it.1 }
     {
-        if minor == 0 {
-            return Ok(self.copy());
-        }
         let view = self.view()?;
+        if minor == 0 {
+            return Ok((self.copy(), view));
+        }
         let home = view.entries.get(entry).ok_or(Error::NotThere)?.group;
-        drop(view);
         let id = id_in(&self.pieces()?, Within::Group(home), &ID, Error::Unsupported(Feature::GroupId(home)))?.ok_or(DAMAGED)?;
-        self.with_leaf(Within::Entry(entry), &ORIGIN, &to_base64(&id))
+        Ok((self.with_leaf(Within::Entry(entry), &ORIGIN, &to_base64(&id))?, view))
     }
 
     /// The group that is the recycle bin. `None` if there is none and the file wants one.
@@ -448,8 +444,8 @@ impl<'a> Document<'a> {
     }
 
     /// An element for others is there and has two tags.
-    fn with_container(&self, within: Within, name: &[u8], own: Within) -> Result<Document<'a>, Error>
-        ensures { (it : _) → result ≡ Ok it → IsOpen within name.now self.now it }
+    fn with_container(self, within: Within, name: &[u8], own: Within) -> Result<Document<'a>, Error>
+        ensures { (it : _) → result ≡ Ok it → IsOpen within name.now self it }
     {
         let pieces = self.pieces()?;
         let elements = outline(&pieces, within)?;
@@ -461,7 +457,9 @@ impl<'a> Document<'a> {
             return self.with_opened(&pieces, element.start, within, name);
         }
         text_in_place(&pieces.cursor(), within, name)?.ok_or(DAMAGED)?;
-        Ok(self.copy())
+        drop(elements);
+        drop(pieces);
+        Ok(self)
     }
 
     /// The only element of this name directly in another one holds this text. If there is none, it is new.
