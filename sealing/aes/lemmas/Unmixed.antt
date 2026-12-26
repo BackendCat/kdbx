@@ -1,7 +1,7 @@
 -- `MixColumns` twice adds four times the sum of a byte and the one two rows away, and four times is no change.
 from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
-from Rattle.aes.crate.proofs.Bytes use byte-small, vector
-from Rattle.aes.crate.proofs.Columns use double-is, double-linear, double-small, doubled, mix
+from Rattle.aes.specs.Lemmas.Bytes use byte-small, vector
+from Rattle.aes.specs.Lemmas.Column use double-is, double-linear, double-small, doubled, mix
 from Rattle.aes.specs.State use block_of, byte_at
 from Rattle.fips197.specs.Aes use mix_byte, mix_columns, xtimes
 from native.Bits use
@@ -80,12 +80,9 @@ mixed-twice f s =
       one 12 13 14 15 i, one 13 14 15 12 i, one 14 15 12 13 i, one 15 12 13 14 i
     ]
 
-pub unmixed : (state : List ℕ) (lane : ℕ)
-    → mix_columns (mix_columns (mix_columns (mix_columns (block_of state lane)))) ≡ block_of state lane
-unfolding block_of
-unmixed state lane =
-    let f : ℕ → ℕ = λ i. byte_at state (16 * (i % 4) + 4 * (i / 4) + lane) in
-    let s : (i : ℕ) → f i < 256 = λ i. byte-small state _ in
+pub four : (f : ℕ → ℕ) → ((i : ℕ) → f i < 256)
+    → mix_columns (mix_columns (mix_columns (mix_columns (vector f)))) ≡ vector f
+four f s =
     ap (λ block. mix_columns (mix_columns block)) (mixed-twice f s)
     ∙ mixed-twice (across f) (λ i. small-twice (f i) _ (s i))
     ∙ λ i. [
@@ -94,3 +91,11 @@ unmixed state lane =
       again (f 8) (f 10) i, again (f 9) (f 11) i, again (f 10) (f 8) i, again (f 11) (f 9) i,
       again (f 12) (f 14) i, again (f 13) (f 15) i, again (f 14) (f 12) i, again (f 15) (f 13) i
     ]
+
+pub unmixed : (state : List ℕ) (lane : ℕ)
+    → mix_columns (mix_columns (mix_columns (mix_columns (block_of state lane)))) ≡ block_of state lane
+unfolding block_of
+unmixed state lane =
+    let f : ℕ → ℕ = λ i. byte_at state (16 * (i % 4) + 4 * (i / 4) + lane) in
+    let s : (i : ℕ) → f i < 256 = λ i. byte-small state _ in
+    four f s

@@ -1,0 +1,31 @@
+from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌<◌
+from Rattle.fips197.specs.Aes use mix_byte, xtimes
+from native.Bits use
+    bit_xor-lt-two-pow, bit_xor-zero, bit_xor_assoc, bit_xor_comm, digit_laws, eq_of_test_bit-eq,
+    test_bit, test_bit-bit_xor, test_bit-mod-two-pow, test_bit-mul-two, test_bit_def
+from native.Bool use eqb, leb
+from std.Bool use beq, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+-- The carry goes to positions 0, 1, 3 and 4.
+abbrev pub doubled : ℕ → ℕ
+doubled b = bit_xor (b * 2 % 256) (cond (test_bit b 7) 27 0)
+
+pub double-is : (b : ℕ) → b < 256 → xtimes b ≡ doubled b
+double-is b small = grind_qf (test_bit_def b 7, bit_xor-zero (b * 2 % 256))
+
+pub double-small : (b : ℕ) → doubled b < 256
+double-small b = bit_xor-lt-two-pow 8 _ _ omega grind_qf
+
+pub double-linear : (a b : ℕ) → doubled (bit_xor a b) ≡ bit_xor (doubled a) (doubled b)
+double-linear a b = eq_of_test_bit-eq _ _ λ p. simp (test_bit-mod-two-pow 8, digit_laws) grind_qf
+
+pub mix : (a b c d : ℕ)
+    → a < 256
+    → b < 256
+    → bit_xor (xtimes (bit_xor a b)) (bit_xor b (bit_xor c d)) ≡ mix_byte a b c d
+mix a b c d sa sb =
+    rw (double-is _ (bit_xor-lt-two-pow 8 a b sa sb), double-is a sa, double-is b sb, double-linear,
+        bit_xor_assoc, bit_xor_assoc (doubled b) b (bit_xor c d))
+      refl

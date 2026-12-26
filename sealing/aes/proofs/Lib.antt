@@ -1,6 +1,5 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
-pub mod Bytes
 pub mod Chaining
 pub mod Circuit
 pub mod Columns
@@ -11,7 +10,6 @@ pub mod Moves
 pub mod Slices
 pub mod Transpose
 pub mod Unboxed
-pub mod Unmixed
 from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.aes.crate.invariants use at, exchanged, next_key_word
 from Rattle.aes.crate.needs use
@@ -36,7 +34,7 @@ from Rattle.aes.crate.needs use
     state-swaps-returns-goal, state-unbitslice-loop-row-preserved-goal,
     state-unbitslice-returns-goal, state-undo_shift_rows-loop-p-preserved-goal,
     state-undo_shift_rows-returns-goal
-from Rattle.aes.crate.proofs.Bytes use Table, byte-small, lane-eq, lookup, read-byte, xor-byte
+from Rattle.aes.specs.Lemmas.Bytes use Table, byte-small, lane-eq, lookup, read-byte, xor-byte
 from Rattle.aes.crate.proofs.Circuit use input, plus, substitute, times, toggle
 from Rattle.aes.crate.proofs.Columns use combine, straight, unshifted
 from Rattle.aes.crate.proofs.Expansion use

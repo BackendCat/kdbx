@@ -3,3 +3,6 @@ pub mod Filled
 pub mod Flipped
 pub mod Masked
 pub mod Schedule
+pub mod Bytes
+pub mod Column
+pub mod Unmixed

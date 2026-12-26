@@ -9,7 +9,7 @@ from Rattle.aes.crate.needs use
     inverse-undo_affine-returns-goal, inverse-undo_mix_columns-returns-goal,
     inverse-undo_sub_bytes-returns-goal
 from Rattle.aes.crate.proofs.Unboxed use unboxed, undone-lane
-from Rattle.aes.crate.proofs.Unmixed use unmixed
+from Rattle.aes.specs.Lemmas.Unmixed use unmixed
 from Rattle.aes.specs.Aes128 use after_rounds
 from Rattle.aes.specs.Inverse use undo_affine
 from Rattle.aes.specs.Lemmas.Filled use filled-next
