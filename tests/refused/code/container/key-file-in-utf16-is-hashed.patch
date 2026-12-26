@@ -1,9 +1,9 @@
 Refused: `key_file-key_of` has goals that its tactic doesn't prove
 --- a/src/key_file.rt
 +++ b/src/key_file.rt
-@@ -18,7 +18,7 @@
- pub fn key_of(file: &[u8]) -> Result<[u8; 32], Error>
-     ensures { (key : _) → result ≡ Ok key → specs.IsKeyOf file.now key }
+@@ -19,7 +19,7 @@
+     ensures accepts { (e k : _) → result ≡ Err e → specs.KeyBytes k → specs.IsKeyOf file.now k → ⊥ }
+     ensures value { (key : _) → result ≡ Ok key → specs.IsKeyOf file.now key }
  {
 -    if contains(&without_zeros(file), &START) {
 +    if contains(file, &START) {
