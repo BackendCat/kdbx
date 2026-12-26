@@ -18,8 +18,7 @@ TEXT of `find` is looked for in paths, in all fields but the hidden ones, and in
 small letters are the same, character by character.
 ENTRY is a title or a path, as `list` prints it. A path of exactly one entry goes before a title. `--number N`, the number that
 `list` and `find` print, can stand in its place, or beside it, and then both have to fit. Numbers are good until the next change
-of the file. List again after a sync or restore. Even the same number and title can now mean another entry.
-What follows `--` is no option.
+of the file, also by a sync. What follows `--` is no option.
 Protected fields and `Password` are hidden. An entry with a protected title has only its number, and so has one with two
 titles. `(protected)` and `(more than one title)` stand for these, so a title that ends in one of them needs its number too.
 `show` says on the standard error if a value only refers to another entry, by {REF:...}. It does not say if an entry has expired.
@@ -36,28 +35,30 @@ options: --key-file PATH  the key file that belongs to the password
          --length N       draw this many characters, 20 if it isn't said. Each is one of 64: letters, digits, `-` and `_`
          --help           print this
 
-Give the file password first unless you use `--no-password`. It may end at EOF. For `add` or `edit --password`, give the new
-entry password on a line of its own. End it with LF or CRLF. Spaces stay. Empty or unfinished lines are refused.
-At a terminal use `kdbx.sh` to hide what you type and press Enter after each answer. `--generate` reads no entry password.
-Passwords never go in arguments, which other programs can see.
+The password of the file is the first line of the input, and may end at EOF. A new one of an entry is a line of its own.
+End it with LF or CRLF: an empty or unfinished line is refused, and spaces stay. No password is taken as an argument, since
+other programs can see those. A terminal has to hide what is typed: `kdbx.sh` beside this program sees to that.
 
 `add`, `edit` and `remove` write a new file, open it again and compare, and only then give it the name of the old one. The old
 file stays beside it, as FILE.20261225-062001.bak with the time of the save in UTC. No save replaces or removes such a file, so
 old versions and old passwords are there until you delete them. Each opens with the password that FILE had then. If that got
 out, a new one protects neither these files nor their copies in a cloud. `edit` keeps the entry as it was among its earlier
-versions, as many as the file wants, and writes nothing if all is so already. `remove` moves the entry to the recycle bin.
+versions, as many as the file wants, and says how many went. It writes nothing if all is so already. `remove` moves the
+entry to the recycle bin.
 
 Close all other editors of the file and pause what syncs it, before you change it. Two saves at the same time can go unseen,
 even with status 0. After status 4 or an interruption, copy FILE, each FILE.*.bak and each hidden .FILE.saving-... first.
-A hidden file can hold this change, the old file, another save or only part of a file. A save or an unchanged edit names
-such files and leaves them there. Open the copies before retrying. A second `add` can make a duplicate.
+A hidden file can hold this change, the old file, another save or only part of a file. Open the copies before you try again,
+or a second `add` makes a second entry. If FILE is gone, give a copy of the right one the name. A save, and an edit that
+changes nothing, name such files and leave them there: delete them when you have what you need.
 
-Before a merge keep both copies outside sync. Even a successful merge can lose a password, earlier version or attachment,
-especially for changes in the same second. Compare both inputs with the reopened result using `list` and `show --history`.
-Check attachment bytes separately. Keep every copy with data you still need.
+A merge in KeePassXC can lose a password, an earlier version or an attachment without a word, also with right clocks. So keep
+both copies until you have compared every changed entry in them and in the merged file, by `show --history --reveal`. An entry
+that changes gets a later time than it had. If `edit` or `remove` says that it is ahead of the clock, a change of this entry
+in another program can be lost in a merge until then.
 
-Control characters are printed as \\u{...}, and then a backslash as two. In paths and names a backslash is always printed as
-two, in values only behind the word `escaped`.
+Control characters are printed as \\u{...}, bytes that are no UTF-8 as \\x{...}, and then a backslash as two. In paths and
+names a backslash is always printed as two, in values only behind the word `escaped`.
 
 ends with 0  it was done
           1  nothing was found, more than one entry, or one that has another number

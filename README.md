@@ -43,39 +43,23 @@ earlier versions: 1, which `--history` prints
 | `remove FILE ENTRY` | Moves the entry to the recycle bin. |
 | `generate` | Prints a random password. `add` and `edit` take `--generate` to draw one, and all three `--length N`. |
 
-ENTRY is a title or path as `list` prints it, `--number N`, or both, which must fit. List again after any change, sync or restore. Even the same number and title can now select another entry. A path alone cannot identify the recycle bin. `--help` has the rest.
+ENTRY is a title or path as `list` prints it, `--number N`, or both, which must fit. List again after any change or sync, as a number can be another entry then. `--help` has the rest.
 
-Give the file password first unless you use `--no-password`. It can end at EOF. For `add` and `edit --password`, end the new entry password with LF or CRLF. Spaces stay. An empty or unfinished line is refused. [kdbx.sh](programs/kdbx_cli/kdbx.sh) hides what you type. Press Enter both times. `--generate` reads no entry password.
-
-For a script, use the shell's built-in `printf` with single-line passwords. Keep tracing off and the variables private.
-
-```sh
-printf '%s\n%s\n' "$file_password" "$new_password" | ./kdbx.sh edit --password FILE ENTRY
-```
-
-If a program supplies the new password, wait for it to succeed before adding the newline. An unconditional `echo` could
-turn a failed program's partial output into your password. This works whether or not the program ends its answer with LF.
+Passwords come from the input: that of the file, then a new one on a line of its own. If that is empty or has no newline at its end, it is refused, as a program that broke off looks the same. [kdbx.sh](programs/kdbx_cli/kdbx.sh) hides what is typed. In a script keep the `&&`, or what a failed program printed so far becomes your password:
 
 ```sh
 new_password=$(the-program) &&
   printf '%s\n%s\n' "$file_password" "$new_password" | ./kdbx.sh edit --password FILE ENTRY
 ```
 
-**After an edit**, check how many earlier versions the file removed and whether it kept the one you just replaced.
-If it removed that one, keep the named `.bak` for recovery. Setting a missing URL or user name to empty leaves it absent.
-With no change there is no new version, save or backup.
+**An edit** says how many earlier versions the limits of the file removed. If the one just replaced is among them, only the `.bak` has it. An edit that changes nothing writes nothing.
 
-**Before merging**, keep both copies. A change here gets a later whole second than the entry it replaces, even if the clock went back.
-If `edit` says the entry is ahead, wait until the other clock has passed the printed UTC time before editing there.
-Another editor can date the next change earlier. A merge can then lose it even from history.
-Changes on separate copies can also disappear. Check fields, earlier versions and attachments before deleting either copy.
-
-**A save** writes the new file beside the old one, reads it back from the disk, opens it and compares. It exchanges names where possible. Otherwise it renames the old file first, so FILE can be absent briefly. The old file becomes `FILE.20261225-062001.bak`, by UTC. No other file is replaced or removed. Owner, group, mode and access list stay, other attributes get lost.
+**A save** writes the new file beside the old one, reads it back from the disk, opens it and compares. Then they exchange names, and the old file becomes `FILE.20261225-062001.bak`, by UTC. Where a file system can't exchange names, FILE is missing for a moment. No other file is replaced or removed. Owner, group, mode and access list stay, other attributes get lost.
 
 - **Close all other editors and pause sync first.** Two simultaneous saves can go unseen, even with status 0.
-- Status 2 means this command did not save FILE. **Status 4 means names changed and the save or its report failed, so check FILE and its copies before retrying.** This holds even if neither output worked.
-- Treat interruption like status 4. Copy FILE, its `.bak` files and each hidden `.FILE.saving-...` first. Open the copies before repeating `add` or you may get two entries. Even an unchanged edit looks for hidden files and leaves them in place.
-- **Before a merge or a rewrite by another program**, [keep both copies and compare](docs/guarantees.md#two-computers). Even a successful merge can lose a password or attachment. Old copies still open with their old passwords.
+- Status 2 means that FILE was not saved. **Status 4 means that names changed, and then the save or its report failed.** After it or a killed save, first copy FILE, its `.bak` files and each hidden `.FILE.saving-...`, and look into them before you try again: a second `add` makes a second entry.
+- **With copies on two computers, keep both until you have [compared them](docs/guarantees.md#two-computers).** A merge in KeePassXC can lose a password without a word, also with right clocks. If `edit` or `remove` says that an entry is ahead of the clock, change it nowhere else before that time.
+- Old files stay, and open with the password that FILE had then.
 - Refused: beside a lock file of KeePassXC or KeePass, for a read-only FILE or one with a second hard link, and on NFS and older FUSE.
 
 ## The library
@@ -101,8 +85,9 @@ fn with_password(file: &[u8], secret: &Secret, index: usize, new: &[u8], now: u6
 
 - `open` checks the header and each block before it decrypts, then unpacks. `read_content` gives all of the content, byte for byte: fields, and pieces of the document.
 - `read_vault` views it as groups, entries, fields, attachments and earlier versions.
-- `Document` can be changed: `set_fields`, `add_entry`, `move_entry`, `recycle`, `add_group`, `rename_group`. Pass a Unix time in seconds, also for a group rename. A change gives a new document.
-- For `set_fields`, `Ok(None)` means there is nothing to save. In `Ok(Some(edit))`, `edit.document` has time `edit.modified` on the entry. `edit.dropped` counts all versions removed, including the one just replaced if `edit.replaced_dropped` is true.
+- `Document` can be changed: `set_fields`, `add_entry`, `move_entry`, `recycle`, `add_group`, `rename_group`. Each takes the time in seconds since 1970 and gives a new one.
+- An entry that changes gets a later time than it had, which can be ahead of the clock: `modified` of an `Edit`, and `move_time` before `move_entry` and `recycle`. Wait for it before you share the file.
+- `set_fields` gives `None` if nothing changes. An `Edit` has the `document`, how many earlier versions were `dropped`, and whether the one just replaced is among them (`replaced_dropped`).
 - `seal` makes the file, under the header and secret that you give it. Its random parts are new: `Fresh` works once.
 - A crash can leave a core file with passwords. Call `prctl_set_dumpable(4, 0)` first, as `kdbx_cli` does.
 
@@ -111,9 +96,9 @@ fn with_password(file: &[u8], secret: &Secret, index: usize, new: &[u8], now: u6
 You need x86-64 Linux with AVX2.
 
 ```sh
-curl -LO https://github.com/BackendCat/kdbx/releases/download/v0.2.1/kdbx-0.2.1-linux-x86_64.tar.gz
-curl -LO https://github.com/BackendCat/kdbx/releases/download/v0.2.1/kdbx-0.2.1-linux-x86_64.tar.gz.sha256
-sha256sum -c kdbx-0.2.1-linux-x86_64.tar.gz.sha256 && tar -xf kdbx-0.2.1-linux-x86_64.tar.gz
+curl -LO https://github.com/BackendCat/kdbx/releases/download/v0.3.0/kdbx-0.3.0-linux-x86_64.tar.gz
+curl -LO https://github.com/BackendCat/kdbx/releases/download/v0.3.0/kdbx-0.3.0-linux-x86_64.tar.gz.sha256
+sha256sum -c kdbx-0.3.0-linux-x86_64.tar.gz.sha256 && tar -xf kdbx-0.3.0-linux-x86_64.tar.gz
 ```
 
 Or build and prove it:
@@ -129,7 +114,7 @@ bazel_dep(name = "kdbx")
 git_override(
     module_name = "kdbx",
     remote = "https://github.com/BackendCat/kdbx.git",
-    tag = "v0.2.1",
+    tag = "v0.3.0",
 )
 
 bazel_dep(name = "passhash")
@@ -161,7 +146,7 @@ Then put `"@kdbx//:kdbx"` in your `deps`.
 | Encoding | UTF-8, and US-ASCII only to read | any other that the document names |
 | Document | the five entities of XML, numbered characters | document types; CDATA, or comments inside a text; entities in attributes and in protected values |
 
-A file that needs a hardware key gives the error for a wrong password. Attachments and the file's own password can't be changed. Edits are refused if times of the entry are text, if its versions have versions, if two fields have the name to change, near names of an XML namespace, and at settings or ids that programs read differently.
+A file that needs a hardware key gives the error for a wrong password. Attachments and the file's own password can't be changed. Edits are refused if times of the entry or group are text, if its versions have versions, if two fields have the name to change, near names of an XML namespace, and at settings or ids that programs read differently.
 
 `Limits::USUAL` refuses files that want more than 1 GiB for Argon2, 32 GiB for memory times passes, 100 million rounds of AES, or 512 MiB of content. A document of more than 16,777,216 pieces is refused too. **Memory can be more:** 20,000 entries with three earlier versions each took 1.0 GB to read and 2.1 GB to change, and a small hostile file [2.6 and 4.7 GB](docs/guarantees.md#how-much-memory).
 
@@ -171,22 +156,22 @@ A file that needs a hardware key gives the error for a wrong password. Attachmen
 
 AnTT checks these theorems, without axioms or gaps. [container/specs](container/specs/Lib.antt) and [specs](specs/Lib.antt) state them.
 
-- **`open`:** the file is exactly the header, its SHA-256, its HMAC under this password and key file, and blocks with the right HMAC each. The content is what they decrypt and unpack to, within limits.
+- **`open`:** the file is exactly the header, its SHA-256, its HMAC under this password and key file, and blocks with the right HMAC each. The content is what they decrypt and unpack to, within limits. No other header or content fits the file.
 - **`read_content`:** the fields and pieces, written one after another, are the content. Tags match.
 - **`read_vault`:** all groups, entries, versions, fields and attachments of the document are there, in order, each value in its own field and entry.
-- **`seal`:** the file is, as `open` defines it, one with this secret and all fields and pieces of the document in their order. Only the protected values are encrypted anew, and open to the same bytes. All header fields but the random ones are the old ones.
+- **`seal`:** the file is, as `open` defines it, one with this secret and all fields and pieces of the document in their order. Only the protected values are encrypted anew, and open to the same bytes. All header fields but the random ones are the old ones. `open` and `read_content` take the file again, and it is the same document.
 - **Edits:** each has the steps of [Edits](specs/Edits.antt), in this order, and a step keeps all pieces before and behind its place. The view afterwards is the one before with exactly this edit.
-  - Across successive changes of one entry, each edit and move advances its stored modification time. A move also advances its location time.
+  - Over any edits and moves of an entry, its times only rise.
   - A value goes into the field with its key. A name, time or setting goes into the only element for it, or a new one if there is none.
-  - After a change of fields, the earlier versions are the end of the old list and one copy of the entry as it was, without its history. The limits can leave none.
+  - After a change of fields, the earlier versions are the end of the old list and one copy of the entry as it was, without its history. The limits can leave none, and `Edit` says so.
   - The bin is the group whose id the settings have, if they want one, and the entry isn't in it. It is made only if there is none. From 4.1 on, the entry says where it was.
 - **Parts:** hashes, ciphers and gzip compute what the `specs` folders define.
 - No input makes the library panic or run forever. Without enough memory, it aborts by a signal.
 
 ## What is not proved
 
-- What the terminal program does. [Tests](docs/guarantees.md#promises) kill it before each system call, let each fail, and simulate a full disk.
-- That an error is the right one, that every good file is read, or that random is random.
+- What the terminal program does, but for two small decisions. [Tests](docs/guarantees.md#promises) kill it before each system call, let each fail, and simulate a full disk.
+- That an error is the right one, that every good file of another program is read, or that random is random.
 - That the definitions are those of the standards and of KeePass. Tests compare with [pykeepass](https://github.com/libkeepass/pykeepass) and KeePassXC.
 - Time and access to memory: Argon2 reads it by the password. Nothing is wiped.
 

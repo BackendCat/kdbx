@@ -42,6 +42,8 @@ tests/run.sh
   and who may read the files. It traces the program, so `kernel.yama.ptrace_scope` has to be 0 or 1.
 - `tests/whole.py` compares whole files after the program changed them: tree, header, attachments, and what has to be random. With
   `keepassxc-cli` it also changes files that KeePassXC wrote, and lets it merge copies.
+- `tests/revisions.py` merges copies with `keepassxc-cli` and looks at what is left, and checks how the program waits for a time just ahead.
+- `tests/year.py` replays a year of changes and conflict copies. `tests/run.sh` leaves it out, as it takes some minutes.
 - `tests/compare.py` compares with pykeepass, and with files that KeePassXC saves if `keepassxc-cli` is there. `tests/run.sh FOLDER` adds
   the test files of the [keepass](https://github.com/sseemayer/keepass-rs) crate, `tests/resources` in its repository.
 
