@@ -88,6 +88,19 @@ Tests are in `tests/`, named as `file: function`.
 | Two copies with changes of **different** entries: KeePassXC merged both changes, in either order. For one entry changed twice see [below](#two-computers) | tests of one example | `whole.py: merged` |
 | A save, and an edit that changes nothing, name each hidden file that a killed save left, or say that they can't look. They leave it there | tests | `saving.py: every_call`, `left_over`, `retry` |
 
+## Before the next sync
+Pause sync and close the editors. Start with a known good FILE. Choose a new
+folder outside sync on a disk with space. Here it is `$HOME/before-sync`.
+```sh
+mkdir -m 700 "$HOME/before-sync" &&
+cp FILE "$HOME/before-sync/copy.kdbx" &&
+cmp FILE "$HOME/before-sync/copy.kdbx" &&
+./kdbx.sh list "$HOME/before-sync/copy.kdbx"
+```
+Stop on any error. Check the entries. If sync already restored an old file,
+a late copy saves that old state. Old copies keep old passwords.
+Another folder on the same full disk gives no room.
+
 ## Two computers
 
 **A merge in KeePassXC can lose a password without a word, also with right clocks and with changes in different seconds. So keep both copies until

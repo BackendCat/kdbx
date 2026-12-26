@@ -2,7 +2,7 @@
 
 ## Before merging
 
-Pause sync and close the editors. **Copy both files outside sync.**
+Pause sync and close the editors. **[Copy both files outside sync](guarantees.md#before-the-next-sync).**
 Keep those copies as A and B. Use a new, unused name for MERGED.
 In KeePassXC open A and **Save As MERGED before merging B**.
 Autosave can otherwise overwrite A. Or use the command line.
