@@ -63,8 +63,8 @@ impl<'a> Document<'a> {
     {
         let before = self.view()?;
         self.refuse_unknown_inside(entry)?;
+        self.refuse_unclear(entry, &fields)?;
         if unchanged(&before, entry, &fields).ok_or(Error::NotThere)? {
-            self.check_unchanged(entry, &fields)?;
             return Ok(None);
         }
 
@@ -250,8 +250,8 @@ impl<'a> Document<'a> {
         self.with_dropped(&pieces, oldest.start, oldest.end.saturating_add(1), entry)
     }
 
-    // A match with the first of two fields is ambiguous. Keep the same refusals as a write.
-    fn check_unchanged(&self, entry: usize, fields: &[EntryField]) -> Result<(), Error> {
+    /// Two fields of a name that is to change, or times that can't be read. Also if nothing would change, as that can't be told then.
+    fn refuse_unclear(&self, entry: usize, fields: &[EntryField]) -> Result<(), Error> {
         let pieces = self.pieces()?;
         let elements = outline(&pieces)?;
         let own = found(&elements, Within::Entry(entry))?;
@@ -323,9 +323,6 @@ impl<'a> Document<'a> {
         ensures { (it : _) → result ≡ Ok it → IsTimed entry moves now self.now it }
     {
         self.time_at(Within::Times(entry), &ACCESSED)?;
-        if !moves {
-            self.time_at(Within::Times(entry), &MOVED)?;
-        }
         let text = writing::time(now)?;
         let times = Within::Times(entry);
         let ready = self.with_container(Within::Entry(entry), &TIMES, times)?;

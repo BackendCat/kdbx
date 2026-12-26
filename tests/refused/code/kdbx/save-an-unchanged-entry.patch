@@ -1,10 +1,12 @@
 Refused: `edits-impl-Document-a-set_fields` has goals that its tactic doesn't prove
 --- a/src/edits.rt
 +++ b/src/edits.rt
-@@ -64,5 +64,5 @@
+@@ -64,7 +64,7 @@
          let before = self.view()?;
          self.refuse_unknown_inside(entry)?;
+         self.refuse_unclear(entry, &fields)?;
 -        if unchanged(&before, entry, &fields).ok_or(Error::NotThere)? {
 +        if !unchanged(&before, entry, &fields).ok_or(Error::NotThere)? {
-             self.check_unchanged(entry, &fields)?;
              return Ok(None);
+         }
+ 

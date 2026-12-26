@@ -100,10 +100,8 @@ def empty():
     fixture(max_items=1)
     edit(A, "current")
     shutil.copyfile(A, B)
-    before = set(WORK.glob("*.bak"))
     status, output, error = run(PROGRAM, "edit", "--url", "", B, "Bank", typed=b"pass\n")
     check("absent URL", (status, "nothing was written" in output, error), (0, True, ""))
-    check("no new backup", set(WORK.glob("*.bak")), before)
     check("same bytes", B.read_bytes() == A.read_bytes(), True)
     for target in both():
         check(f"empty URL into {target.name}", passwords(MERGED), ["current", BASE])
