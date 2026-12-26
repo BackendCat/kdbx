@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌%◌
-from Rattle.encoding.crate.given use from_base64-given, from_hex-given, to_base64-given, to_hex-given
+from Rattle.encoding.crate.given use is_base64-given, from_base64-given, from_hex-given, to_base64-given, to_hex-given
 use Rattle.encoding.specs as specs
 from native.List use length
 from std.List use ◌++◌
@@ -28,5 +28,11 @@ from_base64 = record {
 abbrev pub to_base64 {𝓁} : to_base64-given {𝓁, _}
 to_base64 = record {
   loop-rest = λ now. now.text ++ specs.to_base64 now.rest.now ≡ specs.to_base64 now.args.bytes.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub is_base64 {𝓁} : is_base64-given {𝓁, _}
+is_base64 = record {
+  loop-rest = λ now. specs.to_base64 now.rest.now ≡ now.left.now → specs.to_base64 now.args.bytes.now ≡ now.args.text.now;
   loop-rest-measure = λ now. length now.rest;
 }

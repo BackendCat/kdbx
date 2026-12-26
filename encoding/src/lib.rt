@@ -129,3 +129,20 @@ fn base64_value(symbol: u8) -> Option<u8>
         _ => None,
     }
 }
+
+/// Check a long value in parts. A cut after a whole number of triples
+/// never introduces padding in the middle.
+pub fn is_base64(bytes: &[u8], text: &[u8]) -> bool
+    ensures { result ≡ true → specs.to_base64 bytes.now ≡ text.now }
+{
+    let mut rest = bytes;
+    let mut left = text;
+    while rest.len() > 12288 {
+        let (part, after) = rest.split_at(12288);
+        let coded = to_base64(part);
+        let Some(more) = left.strip_prefix(coded.as_slice()) else { return false };
+        rest = after;
+        left = more;
+    }
+    to_base64(rest).as_slice() == left
+}

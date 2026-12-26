@@ -3,6 +3,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.encoding.crate.needs use
+    is_base64-loop-rest-preserved-goal,
     from_base64-loop-rest-init-goal, from_base64-loop-rest-preserved-goal,
     from_base64-returns-clause-refused-goal,
     from_base64-returns-in_err-base64_value-2-clause-refused-goal,
@@ -26,7 +27,7 @@ from Rattle.encoding.specs.Lemmas.Groups use
     no_pad, no_part, none_left, one_left, refuses_group, symbol_injective, to_base64-append, to_base64-nil, two_left
 from Rattle.encoding.specs.Lemmas.Steps use
     no_hex, no_odd_hex, to_hex-append, to_hex-cons, to_hex-nil, to_hex-one
-from native.List use drop, elements, length, lengths
+from native.List use drop, elements, length, lengths, take-append-drop
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
@@ -299,3 +300,14 @@ to_base64-returns known =
               ∙ known.loop-rest.invariant
         ]
     ]
+
+pub is_base64-loop-rest-preserved {𝓁} : is_base64-loop-rest-preserved-goal {𝓁}
+is_base64-loop-rest-preserved known later =
+    let (part, after) = known.split_at-part.result in
+    let full : length part.now % 3 ≡ 0 = grind (with_elements, lengths) in
+    let joined = to_base64-append part.now after.now full in
+    let bytes : part.now ++ after.now ≡ known.loop-rest.rest.now =
+      grind only (known.split_at-part.ensures.front, known.split_at-part.ensures.rest, take-append-drop) in
+    let coded : known.loop-rest.left.now ≡ to_base64 part.now ++ known.in-Some.field-0.now =
+      grind (with_elements, with_lists, take-append-drop) in
+    known.loop-rest.invariant (grind only (joined, bytes, coded, later))
