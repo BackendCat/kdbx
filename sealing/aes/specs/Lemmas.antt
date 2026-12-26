@@ -7,3 +7,4 @@ pub mod Bytes
 pub mod Column
 pub mod Unmixed
 pub mod Ranges
+pub mod Unique

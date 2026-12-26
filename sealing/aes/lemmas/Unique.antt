@@ -1,0 +1,97 @@
+-- Invert each step of a round at the level of the FIPS definition.
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌<◌
+from Rattle.aes.specs.Inverse use undo_affine
+from Rattle.aes.specs.Lemmas.Bytes use Table, checked, every, lookup, vector, vector-eq
+from Rattle.aes.specs.Lemmas.Ranges use Small, at, expanded-small, shifted, valid-rounds
+from Rattle.aes.specs.Lemmas.Unmixed use four
+from Rattle.fips197.specs.Aes use
+    add_round_key, byte, cipher, cipher_expanded, expanded, inv, mix_columns, round_key, rounds,
+    sbox, shift_rows, sub_bytes
+from native.Bits use bit_xor_cancel_right
+from native.Bool use eqb, eqb-eq-true_iff
+from native.List use ext_get_or, length
+from std.Bool use true
+from std.List use List, [], map, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+as-vector : (s : List ℕ) → length s ≡ 16 → vector (byte s) ≡ s
+as-vector s size =
+    let P : ℕ → Type 0 = λ i. byte (vector (byte s)) i ≡ byte s i in
+    let table : Table 16 P =
+      (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+      (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, tt)))))))))))))))) in
+    ext_get_or 0 (vector (byte s)) s (sym size) (lookup 16 P table)
+
+unkey : (k a : List ℕ) → length a ≡ 16 → add_round_key (add_round_key a k) k ≡ a
+unkey k a size =
+    vector-eq (λ i. bit_xor (bit_xor (byte a i) (byte k i)) (byte k i)) (byte a)
+      (λ i _. bit_xor_cancel_right (byte a i) (byte k i)) ∙ as-vector a size
+
+one-add : (k a b : List ℕ) → length a ≡ 16 → length b ≡ 16
+    → add_round_key a k ≡ add_round_key b k → a ≡ b
+one-add k a b left right same = sym (unkey k a left) ∙ ap (λ s. add_round_key s k) same ∙ unkey k b right
+
+unmix : (s : List ℕ) → Small s → length s ≡ 16 → mix_columns (mix_columns (mix_columns (mix_columns s))) ≡ s
+unmix s small size =
+    ap (λ a. mix_columns (mix_columns (mix_columns (mix_columns a)))) (sym (as-vector s size))
+    ∙ four (byte s) (at s small) ∙ as-vector s size
+
+abbrev unshift : List ℕ → List ℕ
+unshift s = [
+  byte s 0, byte s 13, byte s 10, byte s 7,
+  byte s 4, byte s 1, byte s 14, byte s 11,
+  byte s 8, byte s 5, byte s 2, byte s 15,
+  byte s 12, byte s 9, byte s 6, byte s 3
+]
+
+abbrev inverse : ℕ → ℕ
+inverse b = undo_affine (bit_xor (sbox (undo_affine (bit_xor b 0x63))) 0x63)
+
+all-back : every 256 (λ b. eqb (inverse (sbox b)) b) ≡ true
+unfolding sbox inv
+all-back = refl
+
+back : (s : List ℕ) → Small s → length s ≡ 16 → map inverse (unshift (shift_rows (sub_bytes s))) ≡ s
+back s small size =
+    vector-eq (λ i. inverse (sbox (byte s i))) (byte s)
+      (λ i _. (eqb-eq-true_iff _ _).0 (checked 256 (λ b. eqb (inverse (sbox b)) b) all-back (byte s i) (at s small i)))
+    ∙ as-vector s size
+
+one-shift : (a b : List ℕ) → Small a → Small b → length a ≡ 16 → length b ≡ 16
+    → shift_rows (sub_bytes a) ≡ shift_rows (sub_bytes b) → a ≡ b
+one-shift a b p q left right same =
+    sym (back a p left) ∙ ap (λ it. map inverse (unshift it)) same ∙ back b q right
+
+round-size : (keys input : List ℕ) (n : ℕ) → length (rounds keys input n) ≡ 16
+unfolding rounds
+round-size keys input zero = refl
+round-size keys input (suc n) = refl
+
+one-rounds : (keys a b : List ℕ) (n : ℕ) → Small keys → Small a → Small b → length a ≡ 16 → length b ≡ 16
+    → rounds keys a n ≡ rounds keys b n → a ≡ b
+unfolding rounds
+one-rounds keys a b zero valid p q left right same = one-add (round_key keys 0) a b left right same
+one-rounds keys a b (suc n) valid p q left right same =
+    let x = rounds keys a n in
+    let y = rounds keys b n in
+    let u = shift_rows (sub_bytes x) in
+    let v = shift_rows (sub_bytes y) in
+    let mixed = one-add (round_key keys (suc n)) (mix_columns u) (mix_columns v) refl refl same in
+    let equal : u ≡ v = sym (unmix u (shifted x) refl)
+          ∙ ap (λ it. mix_columns (mix_columns (mix_columns it))) mixed ∙ unmix v (shifted y) refl in
+    one-rounds keys a b n valid p q left right
+      (one-shift x y (valid-rounds keys a n valid p) (valid-rounds keys b n valid q)
+        (round-size keys a n) (round-size keys b n) equal)
+
+pub one-cipher : (key a b : List ℕ) → Small key → Small a → Small b → length a ≡ 16 → length b ≡ 16
+    → cipher key a ≡ cipher key b → a ≡ b
+unfolding cipher cipher_expanded
+one-cipher key a b valid p q left right same =
+    let keys = expanded key in
+    let fits = expanded-small key valid in
+    let x = rounds keys a 13 in
+    let y = rounds keys b 13 in
+    let equal = one-add (round_key keys 14) (shift_rows (sub_bytes x)) (shift_rows (sub_bytes y)) refl refl same in
+    one-rounds keys a b 13 fits p q left right
+      (one-shift x y (valid-rounds keys a 13 fits p) (valid-rounds keys b 13 fits q)
+        (round-size keys a 13) (round-size keys b 13) equal)
