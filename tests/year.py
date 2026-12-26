@@ -3,6 +3,7 @@
 import random
 import shutil
 import subprocess
+from datetime import datetime, timezone
 
 from checking import BUILT, ENVIRONMENT, WORK, check, opened, report, run, saved_by_keepassxc, skip
 from sealing import Stream, content, seal
@@ -13,10 +14,15 @@ FILE = WORK / "A.kdbx"
 PEER = WORK / "B.kdbx"
 MERGED = WORK / "merged.kdbx"
 KEY = b"pass\n"
+AHEAD = datetime(2040, 1, 1, tzinfo=timezone.utc)
 UNFINISHED = ("the new password can't be read: missing newline. Nothing was changed. "
               "To end the line use printf '%s\\n' \"$new_password\"\n")
 WRONG_KEY = ("the password or the key file is wrong, or the file needs a hardware key too, which can't be used here. "
              "(Or somebody changed the start of the file so that it looks whole.)\n")
+
+
+def bank(path):
+    return opened(path).find_entries(title="Bank", first=True)
 
 
 def compare(day, path):
@@ -40,13 +46,29 @@ def fork(day):
     for path in FILE, PEER:
         password = f"{day}-{path.stem}"
         status, _, error = saved_by_keepassxc("edit", "-p", path, "Bank", typed=KEY + password.encode() + b"\n")
-        check(f"{day} edit {path.name}: {error}", (status, opened(path).find_entries(title="Bank", first=True).password), (0, password))
+        check(f"{day} edit {path.name}: {error}", (status, bank(path).password), (0, password))
 
     MERGED.write_bytes(FILE.read_bytes())
     status, _, error = saved_by_keepassxc("merge", "-s", MERGED, PEER, typed=KEY)
     check(f"{day} merge: {error}", status, 0)
     for path in PEER, MERGED:
         compare(day, path)
+
+
+def edited_twice(day):
+    """Within one second, or after a day with a clock years ahead, each change is later and nothing gets lost."""
+    for password in (f"{day}-1", f"{day}-2"):
+        old = bank(FILE).mtime
+        status, output, error = run(PROGRAM, "edit", "--password", FILE, "Bank", typed=KEY + password.encode() + b"\n")
+        check(f"{day} edit to {password}", (status, "ahead of the clock" in output, error), (0, old >= AHEAD, ""))
+        check(f"{day} later", bank(FILE).mtime > old, True)
+    check(f"{day} both", [bank(FILE).history[-1].password, bank(FILE).password], [f"{day}-1", f"{day}-2"])
+
+
+def clock_ahead():
+    vault = opened(FILE)
+    vault.find_entries(title="Bank", first=True).mtime = AHEAD
+    vault.save()
 
 
 def year():
@@ -56,9 +78,13 @@ def year():
     for day in range(1, 366):
         if day % 30 == 0:
             fork(day)
+        if day == 100:
+            clock_ahead()
+        if day % 7 == 0:
+            edited_twice(day)
         before = FILE.read_bytes()
         backups = set(WORK.glob("*.bak"))
-        password = opened(FILE).find_entries(title="Bank", first=True).password.encode()
+        password = bank(FILE).password.encode()
         command, typed, expected = rng.choice([
             (edit, KEY + password + b"\r\n", (0, "already so, so nothing was written: Bank\n", "")),
             (edit, KEY + b"part", (2, "", UNFINISHED)),
