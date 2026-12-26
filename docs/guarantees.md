@@ -149,11 +149,13 @@ Supply one password per line for A and MERGED. A concurrent save can invalidate 
   reference targets and clock settings separately.
 - A bin entry can still match. A move into the result's bin or a source bin, including subgroups,
   gives 5. Check both bins if two groups have that name. A deletion record cannot replace a value.
-- For a probable replacement the winning source must have the displaced value in history, dated to
+- For a date to appear, the named source must have the displaced value in history, dated to
   the second when its last uninterrupted run began in the other source. Dates must increase and
   shared seconds must agree for that value. The displayed UTC date starts the winning run visible
   in that source. Later changes to other fields leave it alone. Conflicting histories call for a check.
-  Independent edits can coincide. An earlier merge can make a loss look like a replacement.
+  The date gives no evidence of intent. An earlier merge can put the losing value in the
+  other file's history, just as a deliberate edit can. Both give 5, even with matching dates.
+  The choice of status and the labels are tested in `survival.py`, including `prior_merge`.
 - Tests check both signs of trouble. **No proof says what caused them.** A current value can precede a
   different one in its own history, even after an intentional restore. This is the only check with
   one file. If every original shows the same return, the merge did not cause it and it gives 1, not 5.

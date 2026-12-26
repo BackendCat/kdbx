@@ -33,9 +33,12 @@ reported for each unchanged file. Inspect the entries and their histories
 in a trusted editor.
 
 - **Went back** means MERGED uses a value the named copy remembers
-  as old. Look in that copy for the newer value.
+  as old. Check which value you still need.
 - **Check both** means the order is unclear or a value is missing.
-  Check even if the value survives in history. Check deletions and
+  A date in UTC points to the first version in the named copy's
+  history or current entry from which the MERGED value stayed the same.
+  A previous merge can leave the same history as a deliberate change.
+  Even an expected change gives 5. Check deletions and
   the recycle bin before emptying it.
 - An old value may have returned after a different one. Check whether
   you restored it on purpose. A version no source has can mean you
@@ -45,9 +48,7 @@ in a trusted editor.
   history is cut. **If you never checked it, check it now**: an
   earlier merge can have lost the newer value.
 
-**1 - Check the list against your changes.** Each probable replacement
-names the old copy and the copy with the change, with its date in UTC.
-Leave changes you recognize alone. Investigate unfamiliar ones as for 5.
+**1 - Check the originals and any return already in every copy.**
 If the check may be empty, verify the originals. Two paths may lead
 to the same file, or one copy may already contain the whole result.
 

@@ -91,11 +91,12 @@ KeePassXC 2.8.0 merged them into a third file without warning. We ran `./kdbx.sh
 The first line explained why it returned 5.
 
 ```text
-Copy 1, entry 1, password at field 3: went back (this copy is probably right), only in MERGED history (merged entry 1)
+Copy 1, entry 1, password at field 3: went back (check both), only in MERGED history (merged entry 1)
 ```
 
 Bank had the note and the old password. Keep A and B and [recover into a separate copy](docs/lost.md#recover-into-a-separate-copy).
-Status 5 means check now. At 1, review the changes and the choice of originals.
+Status 5 means check now. Even an intended change gets 5 if an original value is no longer current.
+At 1, review the choice of originals and any return to an older value already in every copy.
 **Even 0 says nothing about earlier merges.** Autosave can already have overwritten an original.
 
 If an entry is ahead of the clock, wait as directed before changing it elsewhere. A **date in history** is different. Another copy with that version current can bring the old password back. If it wins, [recover on a separate copy](docs/guarantees.md#two-computers) with KeePassXC. Check it, then replace all working copies without merging again.

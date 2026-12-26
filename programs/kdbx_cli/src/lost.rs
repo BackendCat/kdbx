@@ -25,9 +25,9 @@ Skip key-only files. After the last password, scripts must end input. Extra inpu
 With no passwords to read, input stays untouched. Use -- before paths that start with a dash.
 Compare every current field and attachment by UUID, name and bytes. Use --all for current matches too.
 Use list --numbers on the unchanged files for entry numbers. Check reference targets and clocks separately.
-Exit 5: check both copies. A value went back, has no clear replacement or moved into a bin.
+Exit 5: check both copies. A source value is no longer current, even after a deliberate edit, or an entry moved into a bin.
 Also check for a value put back in MERGED or an entry version no source has.
-Exit 1: probable replacements, repeated sources, a copy holding every MERGED version
+Exit 1: repeated sources, a copy holding every MERGED version
 or a value that was put back in every copy before this merge.
 Exit 0: all checked values are current and no warning was found. Earlier merges can hide a loss.
 Exit 3 for wrong credentials, 2 for other failures. Discard any partial output.";
@@ -65,7 +65,6 @@ struct Summary {
     warned: bool,
     urgent: Vec<String>,
     absent: Vec<String>,
-    probable: Vec<String>,
     signs: Vec<String>,
     known: Vec<String>,
 }
@@ -361,7 +360,7 @@ struct Value<'a> {
     attachment: bool,
 }
 
-enum Change { Replaced { copy: usize, entry: usize, time: u64 }, WentBack, Unclear }
+enum Change { Dated { copy: usize, entry: usize, time: u64 }, WentBack, Unclear }
 
 fn field_kind(field: &kdbx::EntryField) -> &'static str {
     match field.name.as_slice() {
@@ -451,7 +450,7 @@ impl Value<'_> {
                     // Date the start of the winning run, not a later unrelated edit.
                     let start = self.start_of_run(other, row.index, current);
                     if let Some(time) = other.stamps[start] {
-                        return Change::Replaced { copy: number + 1, entry: row.number, time };
+                        return Change::Dated { copy: number + 1, entry: row.number, time };
                     }
                 }
             }
@@ -554,17 +553,13 @@ impl Summary {
                 let result = found.and_then(|target| value.at(merged, target.index));
                 let change = value.change(source, index, result, copies);
                 let why = match change {
-                    Change::Replaced { copy, entry, time } => {
+                    Change::Dated { copy, entry, time } => {
                         let date = crate::saving::version_date(time);
-                        let mut line = format!("{label}, {kind} {slot}{empty}: probably replaced (copy {copy}, entry {entry}, {date})");
-                        if self.all {
-                            line.push_str(&format!(", {state}{context}"));
-                        }
-                        self.probable.push(line);
-                        return;
+                        // A previous merge can produce exactly this history.
+                        format!("check both (MERGED value in copy {copy}, entry {entry}, {date})")
                     }
-                    Change::WentBack => "went back (this copy is probably right)",
-                    Change::Unclear => "both changed or order unknown (check both)",
+                    Change::WentBack => "went back (check both)".to_string(),
+                    Change::Unclear => "both changed or order unknown (check both)".to_string(),
                 };
                 let line = format!("{label}, {kind} {slot}{empty}: {why}, {state}{context}");
                 if verdict == Survival::Missing { self.missing += 1; } else { self.history += 1; }
@@ -596,23 +591,18 @@ impl Summary {
 
     fn finish(mut self, single: bool) -> Result<u8, Failure> {
         let unresolved = self.missing + self.history;
-        let replaced = self.probable.len();
         let status = if unresolved > 0 || self.moved || !self.signs.is_empty() {
             CHECK
-        } else if self.possible_overwrite || replaced > 0 || !self.known.is_empty() {
+        } else if self.possible_overwrite || !self.known.is_empty() {
             REVIEW
         } else {
             0
         };
         let back = self.urgent.len();
-        if status == REVIEW && replaced > 0 {
-            self.urgent.push("Nothing to do if you made these changes.".to_string());
-        }
         self.urgent.extend(self.absent);
         self.urgent.extend(self.signs);
         self.urgent.extend(self.known);
         self.urgent.extend(self.lines);
-        self.urgent.extend(self.probable);
         if self.moved {
             self.urgent.push("Check the recycle bin before emptying it.".to_string());
         }
@@ -626,9 +616,9 @@ impl Summary {
             if self.checked == 0 {
                 self.urgent.push("No current fields or attachments to check.".to_string());
             } else {
-                let current = self.checked - replaced - unresolved;
+                let current = self.checked - unresolved;
                 let unclear = unresolved - back;
-                let mut totals = format!("{current} current, {back} went back, {unclear} unclear, {replaced} probably replaced.");
+                let mut totals = format!("{current} current, {back} went back, {unclear} unclear.");
                 if unresolved > 0 {
                     totals.push_str(&format!(" Of those needing a check, {} missing, {} only in history.", self.missing, self.history));
                 }
