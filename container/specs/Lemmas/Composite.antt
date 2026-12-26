@@ -1,0 +1,42 @@
+from Prim.Native.Nat use ℕ
+from Rattle.container.specs use IsComposite, IsFilePart, IsKeyOf, password_part
+from Rattle.container.specs.Lemmas.Digits use one-hex
+from Rattle.container.specs.Lemmas.XmlKey use one-xml-key
+from Rattle.container.types use keys-Secret as Secret
+from Rattle.encoding.specs use AreBytes
+from Rattle.sha256.specs use sha256
+from native.List use length
+from std.List use List, ◌++◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub one-key : (file a b : List ℕ) → AreBytes a → AreBytes b → length a ≡ 32 → length b ≡ 32
+    → IsKeyOf file a → IsKeyOf file b → a ≡ b
+one-key file a b p q l r (inl x) (inl y) = one-xml-key file a b p q l r x.1 y.1
+one-key file a b p q l r (inl x) (inr (inl y)) = absurd (grind only (x.0, y.0))
+one-key file a b p q l r (inl x) (inr (inr (inl y))) = absurd (grind only (x.0, y.0))
+one-key file a b p q l r (inl x) (inr (inr (inr y))) = absurd (grind only (x.0, y.0))
+one-key file a b p q l r (inr (inl x)) (inl y) = absurd (grind only (x.0, y.0))
+one-key file a b p q l r (inr (inr (inl x))) (inl y) = absurd (grind only (x.0, y.0))
+one-key file a b p q l r (inr (inr (inr x))) (inl y) = absurd (grind only (x.0, y.0))
+one-key file a b p q l r (inr (inl x)) (inr (inl y)) = x.2 ∙ sym y.2
+one-key file a b p q l r (inr (inl x)) (inr (inr (inl y))) = absurd (y.1 x.1)
+one-key file a b p q l r (inr (inl x)) (inr (inr (inr y))) = absurd (y.1 x.1)
+one-key file a b p q l r (inr (inr (inl x))) (inr (inl y)) = absurd (x.1 y.1)
+one-key file a b p q l r (inr (inr (inr x))) (inr (inl y)) = absurd (x.1 y.1)
+one-key file a b p q l r (inr (inr (inl x))) (inr (inr (inl y))) = one-hex a b (x.2 ∙ sym y.2)
+one-key file a b p q l r (inr (inr (inl x))) (inr (inr (inr y))) = absurd (y.2 a p l x.2)
+one-key file a b p q l r (inr (inr (inr x))) (inr (inr (inl y))) = absurd (x.2 b q r y.2)
+one-key file a b p q l r (inr (inr (inr x))) (inr (inr (inr y))) = x.3 ∙ sym y.3
+
+part : {A : Type 0} (bytes : A → List ℕ) (file : Option A) (a b : List ℕ)
+    → IsFilePart bytes file a → IsFilePart bytes file b → a ≡ b
+part bytes none a b p q = p ∙ sym q
+part bytes (some file) a b p q = one-key (bytes file) a b p.1 q.1 p.0 q.0 p.2 q.2
+
+pub one-composite : (secret : Secret) (a b : List ℕ) → IsComposite secret a → IsComposite secret b → a ≡ b
+one-composite secret a b (x, p, left) (y, q, right) =
+    let equal = part (λ it. it.now) secret.key_file x y p q in
+    let password = password_part (λ it. it.now) secret.password in
+    left ∙ ap (λ it. sha256 (password ++ it)) equal ∙ sym right
