@@ -91,8 +91,8 @@ pub fn tape(text: &[u8]) -> Option<Tape<'_>>
     tape_within(text, usize::MAX).ok()
 }
 
-/// The same for no more than `most` pieces, where each attribute counts as four. The pieces take far more memory than the
-/// text, so for a text by others this ends before they take too much.
+/// Replay at most `most` pieces, counting each attribute as four. The
+/// same limit applies when a caller later asks for all pieces at once.
 pub fn tape_within(text: &[u8], most: usize) -> Result<Tape<'_>, Unread>
     ensures parsed { (pieces : _) → result ≡ Ok pieces → specs.Parses text.now false [] most pieces }
     ensures missing { (e pieces : _) → result ≡ Err e → specs.Parses text.now false [] most pieces → ⊥ }

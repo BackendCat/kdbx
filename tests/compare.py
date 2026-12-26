@@ -218,8 +218,7 @@ def by_keepass_rs():
 # ---- What has to be refused
 
 def most_pieces():
-    """A document takes far more memory than its length, by the number of its pieces. The limit is exact, and a large vault of
-    one person is within it."""
+    """The piece limit is exact, and a large vault of one person is within it."""
     limit = 1 << 24
     title = string("Title", "t")
     around = document(f"<Group><Name>g</Name><Entry>{title}</Entry></Group>")
