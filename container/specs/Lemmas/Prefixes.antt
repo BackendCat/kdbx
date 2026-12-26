@@ -1,7 +1,7 @@
 -- Where a length-delimited value ends is independent of what follows it.
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.container.specs use
-    IsEnded, sized, values_of, written_dictionary, written_fields, written_header, written_items
+    IsEnded, NoneIsLast, sized, values_of, written_dictionary, written_fields, written_header, written_items
 from Rattle.container.types use dictionary-Item as Item, fields-Field as Field, header-Header as Header
 from Rattle.core.specs.Numbers.Bits use little_endian
 from native.Bool use eqb
@@ -120,3 +120,21 @@ field-fits id (a ∷ rest) value (small, ends) found =
         | inl last ↦ absurd (nil≢cons (sym (ap (values_of id) last.1) ∙ later))
         | inr next ↦ recurse next.1 later
       ]
+
+-- Before an end marker the reader still has at least one complete field.
+pub field-left : (prefix all : List Field) (rest tail : List ℕ)
+    → NoneIsLast prefix → IsEnded all → written_fields prefix ++ rest ≡ written_fields all ++ tail
+    → (id : ℕ) × ((value after : List ℕ) × (length value < 2 ^ 32) × (rest ≡ id ∷ (sized value ++ after)))
+field-left _ [] _ _ _ impossible _ = absurd impossible
+field-left [] (f ∷ fs) rest tail _ ended same =
+    (f.id, (f.value.now, written_fields fs ++ tail, ended.0,
+      same ∙ ap (λ it. f.id ∷ it) (append_assoc (sized f.value.now) (written_fields fs) tail)))
+field-left (a ∷ xs) (b ∷ ys) rest tail prefix ended same =
+    let id : a.id ≡ b.id = head-eq_of_cons-eq same in
+    let later = (one-sized a.value.now b.value.now (written_fields xs ++ rest) (written_fields ys ++ tail)
+          prefix.0 ended.0 (sym (append_assoc (sized a.value.now) (written_fields xs) rest)
+            ∙ tail-eq_of_cons-eq same ∙ append_assoc (sized b.value.now) (written_fields ys) tail)).1 in
+    elim ended.1 [
+      | inl last ↦ absurd (prefix.1 (id ∙ last.0))
+      | inr next ↦ field-left xs ys rest tail prefix.2 next.1 later
+    ]

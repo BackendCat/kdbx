@@ -2,10 +2,12 @@ from RattleGenerated.Prelude use ThisTarget
 mod Fields ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
 from Rattle.container.crate.needs use
+    fields-read_fields-returns-in_err-value-clause-accepts-goal, fields-read_fields-returns-clause-accepts-goal,
     dictionary-named-loop-item-preserved-goal, dictionary-named-returns-goal,
     dictionary-read_dictionary-loop-rest-preserved-goal, fields-read_fields-loop-rest-preserved-goal,
     fields-read_fields-returns-then-id-eq0-goal, fields-sized-returns-goal
 from Rattle.container.specs use IsEnded, NoneIsLast, Selects, end, held, other, sized, this, typed, written_fields, written_items
+from Rattle.container.specs.Lemmas.Prefixes use field-left
 from Rattle.container.specs.Lemmas.Steps use ended, fields-next, items-next, none_is_last-next, whole, written_fields-append, written_items-append
 from Rattle.container.types use dictionary-Item as Item, fields-Field as Field
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
@@ -104,3 +106,17 @@ dictionary-named-returns known value found =
     subst (Selects known.args.name.now known.args.items.now)
       (append-nil (held typed known.loop-item.found) ∙ ap (held typed) same)
       (known.loop-item.invariant [] (subst (λ items. Selects known.args.name.now items []) (sym none_left) end))
+
+pub fields-read_fields-returns-in_err-value-clause-accepts {𝓁} : fields-read_fields-returns-in_err-value-clause-accepts-goal {𝓁}
+fields-read_fields-returns-in_err-value-clause-accepts known _ fields tail ended same =
+    let inv = known.loop-rest.invariant in
+    let (id, (value, after, bound, step)) = field-left known.loop-rest.fields fields known.loop-rest.rest.now tail
+          inv.1 ended (sym inv.0 ∙ same) in
+    known.sized-value.ensures.accepts known.in_err-value.is value after bound (grind (with_elements, step))
+
+pub fields-read_fields-returns-clause-accepts {𝓁} : fields-read_fields-returns-clause-accepts-goal {𝓁}
+fields-read_fields-returns-clause-accepts known _ fields tail ended same =
+    let inv = known.loop-rest.invariant in
+    let (id, (value, after, bound, step)) = field-left known.loop-rest.fields fields known.loop-rest.rest.now tail
+          inv.1 ended (sym inv.0 ∙ same) in
+    grind (with_elements, step)

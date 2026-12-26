@@ -12,7 +12,10 @@ pub struct Field<'a> {
 
 /// All fields up to the first with id 0, which is the last, and what is behind it. `None` if there is no such field.
 pub fn read_fields(text: &[u8]) -> Option<(Vec<Field<'_>>, &[u8])>
-    ensures {
+    ensures accepts {
+        result ≡ None → (fields rest : _) → specs.IsEnded fields → text.now ≡ specs.written_fields fields ++ rest → ⊥
+    }
+    ensures value {
         (parts : _) → result ≡ Some parts
             → (text.now ≡ specs.written_fields parts.0 ++ parts.1.now) × specs.IsEnded parts.0
     }
@@ -32,7 +35,10 @@ pub fn read_fields(text: &[u8]) -> Option<(Vec<Field<'_>>, &[u8])>
 
 /// A length in four bytes and as many bytes as it says, and what is behind them.
 pub fn sized(text: &[u8]) -> Option<(&[u8], &[u8])>
-    ensures {
+    ensures accepts {
+        result ≡ None → (value rest : _) → length value < 2 ^ 32 → text.now ≡ specs.sized value ++ rest → ⊥
+    }
+    ensures value {
         (parts : _) → result ≡ Some parts
             → (text.now ≡ specs.sized parts.0.now ++ parts.1.now) × (length parts.0.now < 2 ^ 32)
     }

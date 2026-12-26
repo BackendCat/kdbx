@@ -16,7 +16,11 @@ pub struct Header<'a> {
 
 /// The header, its bytes, and what is behind it.
 pub fn read_header(file: &[u8]) -> Result<(Header<'_>, &[u8], &[u8]), Error>
-    ensures {
+    ensures accepts {
+        (e header rest : _) → result ≡ Err e → specs.IsEnded header.fields → header.minor ≤ 1
+            → file.now ≡ specs.written_header header ++ rest → ⊥
+    }
+    ensures value {
         (it : _) → result ≡ Ok it
             → (file.now ≡ it.1.now ++ it.2.now) × (it.1.now ≡ specs.written_header it.0) × specs.IsEnded it.0.fields
                 × (it.0.minor ≤ 1)

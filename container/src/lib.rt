@@ -79,6 +79,9 @@ fn decrypted(cipher: Cipher, key: &[u8; 32], text: &[u8]) -> Result<Vec<u8>, Err
 
 fn unpacked(is_packed: bool, packed: Vec<u8>, most: usize) -> Result<Vec<u8>, Error>
     ensures { (content : _) → result ≡ Ok content → specs.IsPacked is_packed packed content × (length content ≤ most) }
+    ensures accepts {
+        (e content : _) → result ≡ Err e → specs.IsPacked is_packed packed content → length content ≤ most → ⊥
+    }
 {
     if !is_packed {
         return if packed.len() <= most { Ok(packed) } else { Err(Error::TooCostly(Excess::Content)) };
