@@ -50,11 +50,15 @@ if len(sys.argv) == 2:
     before = [p.read_bytes() for p in files]
     check = subprocess.run([script], cwd=root, stdin=subprocess.DEVNULL,
                            capture_output=True, timeout=30)
-    if check.returncode != 5 or not re.search(
-        rb"^Copy 1, entry 1, password at field [0-9]+: went back .*only in MERGED history",
+    warning = re.search(
+        rb"^Copy 1, entry 1, password at field [0-9]+: went back .*only in MERGED history.*",
         check.stdout, re.MULTILINE
-    ):
+    )
+    if check.returncode != 5 or not warning:
         sys.exit("lost demo did not report the rollback in the merged history")
+    quoted = readme.split("<!-- lost -->\n```text\n")[1].split("```")[0]
+    if warning.group() + b"\n" != quoted.encode():
+        sys.exit("README warning differs from the lost demo")
     if any(p in check.stdout + check.stderr for p in (b"new-in-A", b"pretend-bank", b"demo-only")):
         sys.exit("lost demo printed an example password")
     if [p.read_bytes() for p in files] != before:

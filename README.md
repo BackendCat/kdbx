@@ -2,9 +2,10 @@
 
 Reads and writes the password files of [KeePass](https://keepass.info), KeePassXC and their relatives, format KDBX 4, in [Rattle](https://github.com/anthropics/rattle), with a small terminal program. **Each edit has a fixed list of steps, and every other piece of the opened document stays exactly as it was. That is proved,** even for elements that this library has never heard of.
 
-If a phone and a laptop both changed the file, keep both originals outside sync.
-[Check the result of one merge](docs/lost.md) with `./kdbx.sh lost A B MERGED`.
-It names the entries to check without printing the passwords.
+If two devices changed the file, save both originals outside the synced folder before a sync.
+`MERGED` alone cannot show what is missing.
+[Check one merge](docs/lost.md) with `./kdbx.sh lost A B MERGED`.
+It reports entry numbers without printing passwords.
 
 [![proved build](https://github.com/BackendCat/kdbx/actions/workflows/proved.yml/badge.svg)](https://github.com/BackendCat/kdbx/actions/workflows/proved.yml)
 [![Rattle at commit 3237c14](https://img.shields.io/badge/Rattle-3237c14-5cc8b8)](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56)
@@ -47,6 +48,26 @@ Work/Mail
   attachment: scan.png, 1000 bytes
 earlier versions: 1, which `--history` prints
 ```
+
+### Check a merge
+
+Pause sync and close the editors on both devices. [Copy both originals](docs/lost.md#before-merging) to A and B outside sync.
+Merge into a third file named MERGED. Before editing it, run `./kdbx.sh lost A B MERGED`.
+For password-only files, give all three passwords in order, even if identical.
+
+Run `./lost-demo.sh` in the unpacked folder to try three sample files.
+The Bank password changed in A. A note on Bank changed later in B.
+The merge kept the note and put the old password back. The first warning locates the new password.
+
+<!-- lost -->
+```text
+Copy 1, entry 1, password at field 2: went back (check both), only in MERGED history, version 2 (merged entry 1)
+```
+
+The demo returns 5, which means check now. Keep both originals and [recover into a separate copy](docs/lost.md#recover-into-a-separate-copy).
+Status 1 calls for review. Even at 0, check any reported replacements. Earlier merges can hide a loss.
+With short or pruned history, `lost FILE` can return 0 even when a password is gone.
+If the check fails (3 for wrong credentials, 2 for other errors), discard partial output.
 
 ### Start a new file
 
@@ -102,17 +123,12 @@ Give the file password and then the old entry password twice. Check the copy bef
 
 ### Commands
 
-**Found a sync conflict copy?** Pause sync and close the editors on all devices.
-Keep both files. [Follow the conflict example](docs/lost.md#before-merging)
-to copy both outside sync, merge a third file and check it.
-Running `lost` on just the merged file can give 0 even when a password is gone.
-
 | Call | |
 |---|---|
 | `list FILE`, `find FILE TEXT` | Number and path of each entry, or of those that show this text. |
 | `list --numbers FILE` | One entry number per line, even when paths are too long to list. |
-| [`lost A B MERGED`](docs/lost.md) | Checks that the fields and attachments of each version survived together after one merge. |
-| `lost FILE` | Checks for values put back, live entries or groups marked deleted and newly empty passwords, one-time code secrets or attachments. |
+| [`lost A B MERGED`](docs/lost.md) | Checks whether each version's fields and attachments survived together in the same entry or its history. |
+| `lost FILE` | Looks for older values back in use, live entries or groups marked deleted, attachments that became empty, and passwords or one-time code secrets that became empty or disappeared. |
 | `show FILE ENTRY` | One entry. `--reveal` prints hidden names and values too, `--history` the earlier versions. |
 | `add FILE TITLE` | A new entry, in `--group PATH`, with `--user-name TEXT` and `--url TEXT`. |
 | `edit FILE ENTRY` | Changes `--title`, `--user-name`, `--url` or the `--password`. |
@@ -148,22 +164,7 @@ file_password=$(set -o pipefail && pass show NAME | sed -n '1p') &&
 
 1. **Another editor or a sync at the same time.** Close and pause them first. Two simultaneous saves can go unseen, even with status 0.
 2. **A `.bak` deleted too early.** `edit` says how many earlier versions the limits of the file removed, and if the one just replaced is among them. Then only the `.bak` has the old password. With an attachment above the limit in bytes, usually 6 MiB, that is so at every edit of the entry.
-3. **A merge of copies from two computers.** Keep both originals outside sync. In KeePassXC use **Save As** before merging. [Check one merge](docs/lost.md) before editing the result.
-
-In the unpacked Linux release, run `./lost-demo.sh` to try this check on three sample files. It takes no arguments. Expect status 5.
-
-For example, we changed the Bank password in copy A of `example.kdbx`, then added a note to Bank in B.
-KeePassXC 2.8.0 merged them into a third file without warning. We ran `./kdbx.sh lost A B MERGED`.
-The first line explained why it returned 5.
-
-```text
-Copy 1, entry 1, password at field 3: went back (check both), only in MERGED history, version 2 (merged entry 1)
-```
-
-Bank had the note and the old password. Keep A and B and [recover into a separate copy](docs/lost.md#recover-into-a-separate-copy).
-Status 5 means check now. A value may be missing, empty or old, or a deletion record may match a live entry or group. 1 means look when you have a minute.
-At 1, review the choice of originals and any return to an older value already in every copy.
-**Even 0 says nothing about earlier merges.** Autosave can already have overwritten an original.
+3. **Autosave during a merge.** In KeePassXC use **Save As** before merging. [Check the result](#check-a-merge).
 
 If an entry is ahead of the clock, wait as directed before changing it elsewhere. A **date in history** is different. Another copy with that version current can bring the old password back. If it wins, [recover on a separate copy](docs/guarantees.md#two-computers) with KeePassXC. Check it, then replace all working copies without merging again.
 
