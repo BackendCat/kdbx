@@ -82,6 +82,21 @@ def fresh_folder(file):
     FILE.write_bytes(file)
 
 
+def unchanged_bytes():
+    """A tree comparison would miss changes to quotes, spaces, line ends, entities and comments."""
+    unknown = (b"""<Unknown x='A'   y="2">\r\n<!--before--><Unfamiliar>an &amp; &#x41;</Unfamiliar>"""
+               + b"<More><Nested /></More>" * 1300 + b"<!--after-->\r\n</Unknown>")
+    xml = complete(Stream(b"i" * 64)).replace(b'<Unknown a="1">kept Bank</Unknown>', unknown)
+    data = seal(content(xml, [b"attached"]))
+    for command, typed, copies in [(["edit", "--title", "New", FILE, "Bank"], b"", 2),
+                                    (["add", FILE, "New"], b"made up\n", 1), (["remove", FILE, "Bank"], b"", 1)]:
+        fresh_folder(data)
+        FILE.with_suffix(".kdbx.span").write_bytes(unknown)
+        check(f"{command[0]} with an unknown subtree", run(PROGRAM, *command, typed=b"pass\n" + typed)[0], 0)
+        check(f"{command[0]} keeps its exact bytes", run(BUILT / "driver", "count", FILE, b"pass".hex(), "-"),
+              (0, f"{copies}\n", ""))
+
+
 def every_kind():
     for derivation, items in {"argon2d": argon2_items(ARGON2D), "argon2id": argon2_items(ARGON2ID), "aes": aes_items()}.items():
         for cipher in (AES256, CHACHA20):
@@ -200,6 +215,7 @@ def example():
 
 
 every_kind()
+unchanged_bytes()
 after_an_error()
 example()
 if shutil.which("keepassxc-cli"):
