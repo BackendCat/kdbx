@@ -32,6 +32,7 @@ use super::writing;
 use container::{Error, Feature, Place as Damage};
 use encoding::{from_base64, to_base64};
 use core::ops::Range;
+use std::marker::Model;
 use xml::{Tape, Piece, meaning};
 
 const DAMAGED: Error = Error::Damaged(Damage::Document);
@@ -130,37 +131,14 @@ impl<'a> Document<'a> {
     pub fn move_entry(&self, entry: usize, group: usize, minor: u16, now: u64) -> Result<Document<'a>, Error>
         ensures { (moved : _) → result ≡ Ok moved → MovesEntry entry group minor now self.now moved }
     {
-        self.copy().move_at(entry, group, minor, self.move_time(entry, now)?)
+        self.copy().viewed()?.move_at(entry, group, minor, self.move_time(entry, now)?)
     }
 
-    fn move_at(self, entry: usize, group: usize, minor: u16, now: u64) -> Result<Document<'a>, Error>
-        ensures { (moved : _) → result ≡ Ok moved → IsMoved entry group minor now self moved }
+    fn viewed(self) -> Result<Viewed<'a>, Error>
+        ensures { (it : _) → result ≡ Ok it → it ≡ self }
     {
-        let (said, before) = self.with_origin(entry, minor)?;
-        if before.entries.get(entry).is_none_or(|it| it.version_of.is_some()) {
-            return Err(Error::NotThere);
-        }
-        self.refuse_unknown_at(Within::Group(group))?;
-        self.refuse_unknown_inside(entry)?;
-        drop(self);
-        std::alloc::release_kept();
-        let timed = said.with_times(entry, true, now)?;
-        std::alloc::release_kept();
-
-        let pieces = timed.pieces()?;
-        let elements = outline(&pieces, Within::Top)?;
-        let own = found(&elements, Within::Entry(entry))?;
-        let place = end_of_entries(&elements, &found(&elements, Within::Group(group))?)?;
-        let at = entries_before(&elements, place, Some(own));
-        let moved = timed.with_moved(&pieces, own.start, own.end.saturating_add(1), place, entry, group)?;
-        drop(elements);
-        drop(pieces);
-        drop(timed);
-        std::alloc::release_kept();
-        let expected = with_filed(before, entry, group, at).ok_or(Error::NotThere)?;
-        moved.check_time(at, &MODIFIED, now)?;
-        moved.check_time(at, &MOVED, now)?;
-        checked(moved, &expected)
+        let view = self.view()?;
+        Ok(Viewed { document: self, view })
     }
 
     /// Moves an entry into the recycle bin. The document gets one called `name` with the id `bin_id`, if it wants one and has
@@ -204,7 +182,7 @@ impl<'a> Document<'a> {
     {
         self.refuse_unknown_at(Within::Meta)?;
         match self.bin()? {
-            Some(bin) => self.move_to_bin(entry, bin, minor, next),
+            Some(bin) => self.viewed()?.move_to_bin(entry, bin, minor, next),
             None => {
                 let stamp = self.later(Within::Meta, &BIN_CHANGED, now)?;
                 let (grown, expected) = self.with_new_group(0, name, true, bin_id, now)?;
@@ -213,10 +191,9 @@ impl<'a> Document<'a> {
                 let ready = named.with_leaf(Within::Meta, &BIN_CHANGED, &writing::time(stamp)?)?;
                 drop(named);
                 let ready = checked(ready, &expected)?;
-                drop(expected);
                 std::alloc::release_kept();
                 let bin = ready.bin()?.ok_or(Error::Unwritable)?;
-                ready.move_to_bin(entry, bin, minor, next)
+                Viewed { document: ready, view: expected }.move_to_bin(entry, bin, minor, next)
             }
         }
     }
@@ -396,20 +373,6 @@ impl<'a> Document<'a> {
         if moves { seen.with_leaf(times, &MOVED, &text) } else { Ok(seen) }
     }
 
-    /// The entry says in which group it is, before it leaves that.
-    fn with_origin(&self, entry: usize, minor: u16) -> Result<(Document<'a>, Vault<'a>), Error>
-        ensures origin { (it : _) → result ≡ Ok it → SaysOrigin entry minor self.now it.0 }
-        ensures view { (it : _) → result ≡ Ok it → IsViewOf self.now it.1 }
-    {
-        let view = self.view()?;
-        if minor == 0 {
-            return Ok((self.copy(), view));
-        }
-        let home = view.entries.get(entry).ok_or(Error::NotThere)?.group;
-        let id = id_in(&self.pieces()?, Within::Group(home), &ID, Error::Unsupported(Feature::GroupId(home)))?.ok_or(DAMAGED)?;
-        Ok((self.with_leaf(Within::Entry(entry), &ORIGIN, &to_base64(&id))?, view))
-    }
-
     /// The group that is the recycle bin. `None` if there is none and the file wants one.
     fn bin(&self) -> Result<Option<usize>, Error>
         ensures some { (bin : _) → result ≡ Ok (Some bin) → IsBin bin self.now }
@@ -430,24 +393,6 @@ impl<'a> Document<'a> {
         let Some(bin) = group else { return Ok(None) };
         let own_id = id_in(&pieces, Within::Group(bin), &ID, DAMAGED)?.ok_or(DAMAGED)?;
         if same(&own_id, &id) { Ok(Some(bin)) } else { Err(DAMAGED) }
-    }
-
-    /// An error if the entry is in the bin already, or in a group below it.
-    fn move_to_bin(self, entry: usize, bin: usize, minor: u16, now: u64) -> Result<Document<'a>, Error>
-        ensures {
-            (moved : _) → result ≡ Ok moved → IsOutside entry bin self × IsMoved entry bin minor now self moved
-        }
-    {
-        let pieces = self.pieces()?;
-        let start = found(&outline(&pieces, Within::Top)?, Within::Entry(entry))?.start;
-        if start >= pieces.len() || !stands_in(&pieces.index(0, start + 1), Within::Entry(entry)) {
-            return Err(DAMAGED);
-        }
-        if is_open(&pieces.index(0, start), Within::Group(bin)).ok_or(DAMAGED)? {
-            return Err(Error::Unsupported(Feature::InBin));
-        }
-        drop(pieces);
-        self.move_at(entry, bin, minor, now)
     }
 
     /// An element for others is there and has two tags.
@@ -541,6 +486,89 @@ impl<'a> Document<'a> {
             left = left.saturating_add(1);
         }
         Ok(left)
+    }
+}
+
+/// Keep the checked view through the move. In particular, creating the bin
+/// already checked the view that tells where the entry was.
+#[derive(Drop)]
+struct Viewed<'a> {
+    document: Document<'a>,
+    view: Vault<'a>,
+    ghost checked: { IsViewOf document view },
+}
+
+impl<'a> Model for Viewed<'a> {
+    ghost Value = { types.document-Document };
+    ghost Viewed = { λ document view. document };
+}
+
+impl<'a> Viewed<'a> {
+    fn parts(self) -> (Document<'a>, Vault<'a>)
+        ensures { (result.0 ≡ self) × IsViewOf self result.1 }
+    {
+        (self.document, self.view)
+    }
+
+    fn move_at(self, entry: usize, group: usize, minor: u16, now: u64) -> Result<Document<'a>, Error>
+        ensures { (moved : _) → result ≡ Ok moved → IsMoved entry group minor now self moved }
+    {
+        self.document.refuse_unknown_at(Within::Group(group))?;
+        self.document.refuse_unknown_inside(entry)?;
+        let (said, before) = self.with_origin(entry, minor)?;
+        if before.entries.get(entry).is_none_or(|it| it.version_of.is_some()) {
+            return Err(Error::NotThere);
+        }
+        std::alloc::release_kept();
+        let timed = said.with_times(entry, true, now)?;
+        std::alloc::release_kept();
+
+        let pieces = timed.pieces()?;
+        let elements = outline(&pieces, Within::Top)?;
+        let own = found(&elements, Within::Entry(entry))?;
+        let place = end_of_entries(&elements, &found(&elements, Within::Group(group))?)?;
+        let at = entries_before(&elements, place, Some(own));
+        let moved = timed.with_moved(&pieces, own.start, own.end.saturating_add(1), place, entry, group)?;
+        drop(elements);
+        drop(pieces);
+        drop(timed);
+        std::alloc::release_kept();
+        let expected = with_filed(before, entry, group, at).ok_or(Error::NotThere)?;
+        moved.check_time(at, &MODIFIED, now)?;
+        moved.check_time(at, &MOVED, now)?;
+        checked(moved, &expected)
+    }
+
+    /// The entry says in which group it is, before it leaves that.
+    fn with_origin(self, entry: usize, minor: u16) -> Result<(Document<'a>, Vault<'a>), Error>
+        ensures origin { (it : _) → result ≡ Ok it → SaysOrigin entry minor self it.0 }
+        ensures view { (it : _) → result ≡ Ok it → IsViewOf self it.1 }
+    {
+        let (document, view) = self.parts();
+        if minor == 0 {
+            return Ok((document, view));
+        }
+        let home = view.entries.get(entry).ok_or(Error::NotThere)?.group;
+        let id = id_in(&document.pieces()?, Within::Group(home), &ID, Error::Unsupported(Feature::GroupId(home)))?.ok_or(DAMAGED)?;
+        Ok((document.with_leaf(Within::Entry(entry), &ORIGIN, &to_base64(&id))?, view))
+    }
+
+    /// An error if the entry is in the bin already, or in a group below it.
+    fn move_to_bin(self, entry: usize, bin: usize, minor: u16, now: u64) -> Result<Document<'a>, Error>
+        ensures {
+            (moved : _) → result ≡ Ok moved → IsOutside entry bin self × IsMoved entry bin minor now self moved
+        }
+    {
+        let pieces = self.document.pieces()?;
+        let start = found(&outline(&pieces, Within::Top)?, Within::Entry(entry))?.start;
+        if start >= pieces.len() || !stands_in(&pieces.index(0, start + 1), Within::Entry(entry)) {
+            return Err(DAMAGED);
+        }
+        if is_open(&pieces.index(0, start), Within::Group(bin)).ok_or(DAMAGED)? {
+            return Err(Error::Unsupported(Feature::InBin));
+        }
+        drop(pieces);
+        self.move_at(entry, bin, minor, now)
     }
 }
 
