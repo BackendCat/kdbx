@@ -8,7 +8,7 @@ ghost { from Rattle.kdbx.specs.Document use IsDocument, IsViewOf };
 ghost { from Rattle.kdbx.specs.Edits use AreDropped, AreWritten, HasNewFields, HasNewName, HasNoOther, IsBin, IsId };
 ghost { from Rattle.kdbx.specs.Edits use IsBinWanted, IsLeafSet, IsMoved, MovesEntry, RecycledAt, IsNewEntry, IsNewGroup, IsOpen, IsOtherId };
 ghost { from Rattle.kdbx.specs.Edits use IsOutside, IsRecycled, IsSameView, IsTimed, IsVersionKept, IsWritten, LacksBin };
-ghost { from Rattle.kdbx.specs.Edits use SaysOrigin, Views, spaceless };
+ghost { from Rattle.kdbx.specs.Edits use SameFields, SaysOrigin, Views, spaceless };
 ghost { from Rattle.kdbx.specs.Steps use Action, Performs, now_of, texts_in };
 ghost { from Rattle.xml.specs use Means };
 ghost { from std.Option use some };
@@ -16,7 +16,7 @@ ghost { from std.Option use some };
 use super::declaration::takes_any_text;
 use super::document::Document;
 use super::events::is_protected;
-use super::expected::{HistoryLimits, is_same, with_added, with_filed, with_group, with_renamed, with_set};
+use super::expected::{HistoryLimits, is_same, unchanged, with_added, with_filed, with_group, with_renamed, with_set};
 use super::namespaces::{refuse_around, refuse_inside};
 use super::outline::{Element, children, find, find_leaf, index_of, outline, text_in};
 use super::places::{
@@ -35,28 +35,44 @@ use xml::{Piece, meaning};
 
 const DAMAGED: Error = Error::Damaged(Damage::Document);
 
+/// A changed document and what the history limits removed, counting the version just replaced.
+#[derive(Drop)]
+pub struct Edit<'a> {
+    pub document: Document<'a>,
+    pub modified: u64,
+    pub dropped: usize,
+    pub replaced_dropped: bool,
+}
+
 impl<'a> Document<'a> {
-    /// Gives the fields of an entry new values. A field that the entry has keeps its place, and one that it does not have is
-    /// added. It is protected if it was, or if the new one is. The entry as it was becomes its last earlier version, and the
-    /// oldest ones go, until the limits are kept. `now` is in seconds since 1970, here and below.
+    /// Sets fields, keeping their order and protection. A missing field stays absent for an empty value.
+    /// Returns None if the fields already agree. Otherwise the old entry joins the history before the
+    /// oldest versions go to meet the limits. Both now and modified count seconds from 1970.
     pub fn set_fields(
         &self,
         entry: usize,
         fields: Vec<EntryField>,
         limits: &HistoryLimits,
         now: u64,
-    ) -> Result<Document<'a>, Error>
-        ensures { (edited : _) → result ≡ Ok edited → HasNewFields entry fields limits.now now self.now edited }
+    ) -> Result<Option<Edit<'a>>, Error>
+        ensures changed { (edit : _) → result ≡ Ok (Some edit) → HasNewFields entry fields limits.now now self.now edit }
+        ensures same { result ≡ Ok None → (view : _) × IsViewOf self.now view × SameFields entry fields view }
     {
         let before = self.view()?;
+        self.refuse_unknown_inside(entry)?;
+        if unchanged(&before, entry, &fields).ok_or(Error::NotThere)? {
+            return Ok(None);
+        }
+
         let left = self.versions_left(&before, entry, limits)?;
         let kept = self.with_history(entry, left)?;
         let written = kept.with_fields(entry, &fields)?;
         let next = self.later(Within::Times(entry), &MODIFIED, now)?;
         let timed = written.with_times(entry, false, next)?;
         timed.check_time(entry, &MODIFIED, next)?;
-        let expected = with_set(before, entry, fields, limits, left).ok_or(Error::NotThere)?;
-        checked(timed, &expected)
+        let (expected, dropped, replaced_dropped) = with_set(before, entry, fields, limits, left).ok_or(Error::NotThere)?;
+        let document = checked(timed, &expected)?;
+        Ok(Some(Edit { document, modified: next, dropped, replaced_dropped }))
     }
 
     /// Adds an entry with these fields to a group. It goes behind the other entries, but the contract says only that it is in the
@@ -247,6 +263,9 @@ impl<'a> Document<'a> {
         let elements = outline(&pieces)?;
         let own = found(&elements, Within::Entry(entry))?;
         let Some((whole, value)) = field_named(&pieces, &elements, &own, &field.name)? else {
+            if field.value.is_empty() {
+                return Ok(self.copy());
+            }
             let place = end_of_fields(&elements, &own)?;
             return self.with_new_field(&pieces, place, entry, field);
         };
@@ -417,7 +436,6 @@ impl<'a> Document<'a> {
 
     /// How many earlier versions the entry has after an edit, itself as it is now among them.
     fn versions_left(&self, view: &Vault<'_>, entry: usize, limits: &HistoryLimits) -> Result<usize, Error> {
-        self.refuse_unknown_inside(entry)?;
         let pieces = self.pieces()?;
         let elements = outline(&pieces)?;
         let mut sizes = Vec::new();

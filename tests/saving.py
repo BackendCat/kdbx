@@ -35,6 +35,9 @@ HIDDEN_NAME = re.escape(f".{FILE.name}.saving-") + "[0-9a-f]{32}"
 
 def says(what, output):
     """Whether the output has what was done to which entry, and the name of the old file."""
+    if what.startswith("the entry was changed"):
+        what += "\nearlier versions removed: 0. The version just replaced was kept."
+        output = re.sub(r"\nthe entry is \d+ s ahead of the clock\. Wait longer than that before editing in another program\.", "", output)
     return bool(re.fullmatch(re.escape(f"{what}\nthe file as it was: {FOLDER}/") + BACKUP_NAME + "\n", output))
 
 

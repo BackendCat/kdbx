@@ -94,6 +94,7 @@ def every_edit():
     edited("a first version", made_up(), ("set", 3, new_values))
     edited("an empty history", made_up(), ("set", 4, new_values))
     edited("no field at all", made_up(), ("set", 0, []))
+    edited("an absent empty field stays absent", made_up(), ("set", 3, [("URL", "", True), ("Title", "new", False)]))
     edited("three times", made_up(), *[("set", 0, [("Password", str(n), True)]) for n in range(3)])
     for most in (0, 1, 2, 3, -1):
         edited(f"{most} versions", made_up(max_items=most), ("set", 0, new_values), ("set", 0, new_values[:1]))
@@ -153,7 +154,7 @@ def every_refusal():
     for character in "\x00\x01\x1b\ufffe":
         refused(f"the character {ord(character)}", made_up(), "character", ("set", 0, [("Password", character, True)]))
     as_text = f"<Group><Name>g</Name><Entry><Times><LastModificationTime>2020-01-01T00:00:00Z</LastModificationTime></Times>{string('Title', 't')}</Entry></Group>"
-    refused("a time as text", content(document(as_text), []), "unsupported-text-time", ("set", 0, []))
+    refused("a time as text", content(document(as_text), []), "unsupported-text-time", ("set", 0, [("Title", "changed", False)]))
 
 
 def encodings():

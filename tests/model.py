@@ -96,6 +96,16 @@ class Model:
     def set(self, index, fields):
         entry = self.entry(index)
         version = copy.deepcopy(entry)
+        for name, value, is_protected in fields:
+            own = [field for field in entry.findall("String") if field.findtext("Key") == name]
+            if own:
+                own[0].find("Value").text = value
+                if is_protected:
+                    own[0].find("Value").set("Protected", "True")
+            elif value:
+                add_field(entry, name, value, is_protected)
+        if text_of(version) == text_of(entry):
+            return
         version.tail = None
         for history in version.findall("History"):
             version.remove(history)
@@ -111,14 +121,6 @@ class Model:
         history = add(entry, "History") if history is None else history
         if kept:
             history.append(version)
-        for name, value, is_protected in fields:
-            own = [field for field in entry.findall("String") if field.findtext("Key") == name]
-            if own:
-                own[0].find("Value").text = value
-                if is_protected:
-                    own[0].find("Value").set("Protected", "True")
-            else:
-                add_field(entry, name, value, is_protected)
         self.touch(entry, "LastModificationTime", "LastAccessTime")
 
     def put_leaf(self, parent, name, text):

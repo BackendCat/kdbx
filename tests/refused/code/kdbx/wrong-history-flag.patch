@@ -1,0 +1,12 @@
+Refused: `expected-with_set` has goals that its tactic doesn't prove
+--- a/src/expected.rt
++++ b/src/expected.rt
+@@ -55,7 +55,7 @@
+     versions.push(old);
+     let mut left = newest(limits, versions, left_count)?;
+     let dropped = count.checked_add(1)?.checked_sub(left.len())?;
+-    let replaced_dropped = left.is_empty();
++    let replaced_dropped = !left.is_empty();
+     let mut rest = all_moved(count, left_count, rest)?;
+     let mut it = it;
+     it.fields = with_values(it.fields, new);

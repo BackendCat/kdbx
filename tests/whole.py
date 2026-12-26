@@ -53,16 +53,18 @@ def changed(name, seen, arguments, typed, *edit):
     end = int(time.time())
     check(f"{name}: done", (done[0], done[2]), (0, ""))
     found = Model(FILE)
-    times = [time_of(entry) for entry in found.entries() if entry.find("Times/LastModificationTime") is not None]
-    now = max(times)
-    check(f"{name}: the time is now", start <= now <= end, True)
     kind, *parts = edit
-    expected = Model(old_path, now)
+    expected = Model(old_path, start)
     if kind == "add":
         known = {it.findtext("UUID") for it in expected.entries()}
         expected.new_id = next(it.findtext("UUID") for it in found.entries() if it.findtext("UUID") not in known)
-    elif expected.meta.findtext("RecycleBinUUID") != found.meta.findtext("RecycleBinUUID"):
-        expected.new_id = found.meta.findtext("RecycleBinUUID")
+        changed_id = expected.new_id
+    else:
+        changed_id = expected.entry(parts[0]).findtext("UUID")
+        if expected.meta.findtext("RecycleBinUUID") != found.meta.findtext("RecycleBinUUID"):
+            expected.new_id = found.meta.findtext("RecycleBinUUID")
+    changed = next(it for it in found.entries() if it.findtext("UUID") == changed_id)
+    expected.now = min(end, max(start, time_of(changed)))
     getattr(expected, kind)(*parts)
     check(f"{name}: the tree", difference(text_of(found.tree), text_of(expected.tree)), None)
     check(f"{name}: the header", kept_parts(FILE.read_bytes()), kept_parts(old_path.read_bytes()))

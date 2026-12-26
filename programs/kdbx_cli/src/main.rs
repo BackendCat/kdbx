@@ -129,7 +129,7 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
     let vault = document.view()?;
     let rows = rows(&vault);
 
-    let (changed, what, path) = match task {
+    let (changed, what, description) = match task {
         Task::Add { group, title, values } => {
             let group = match group {
                 Some(path) => the_group(&vault, path)?,
@@ -150,11 +150,17 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
             let has = &vault.entries[row.index].fields;
             let path = printed_path(&vault, &vault.entries[row.index]);
             let fields = new_fields(&document, has, title.as_ref(), values)?;
-            if fields.iter().all(|field| is_there(has, field)) {
-                // Another version of the same would push an older one out of the history.
+            let clock = now()?;
+            let Some(edit) = document.set_fields(row.index, fields, &document.history_limits()?, clock)? else {
                 return print(&[format!("already so, so nothing was written: {path}")]);
+            };
+            let kept = if edit.replaced_dropped { "removed" } else { "kept" };
+            let mut report = format!("{path}\nearlier versions removed: {}. The version just replaced was {kept}.", edit.dropped);
+            if edit.modified > clock {
+                let ahead = edit.modified - clock;
+                report.push_str(&format!("\nthe entry is {ahead} s ahead of the clock. Wait longer than that before editing in another program."));
             }
-            (document.set_fields(row.index, fields, &document.history_limits()?, now()?)?, "the entry was changed", path)
+            (edit.document, "the entry was changed", report)
         }
         Task::Remove(entry) => {
             let row = the_row(&vault, rows, entry)?;
@@ -169,7 +175,7 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
     let fresh = Fresh::draw().map_err(|_| no_randomness())?;
     let file = changed.seal(&opened.header, secret, &Limits::USUAL, fresh)?;
     let saved = target.replace(&file, now()?, |written| check(written, &changed, secret))?;
-    let printed = print(&[format!("{what}: {path}"), format!("the file as it was: {}", shown_path(&saved.backup))]);
+    let printed = print(&[format!("{what}: {description}"), format!("the file as it was: {}", shown_path(&saved.backup))]);
     match saved.left_over {
         Ok(paths) => paths.iter().for_each(|path| {
             note(&format!("an earlier save was cut short and left {}. `--help` says what to do with it", shown_path(path)));
@@ -185,13 +191,6 @@ fn check(written: &[u8], expected: &Document, secret: &Secret) -> Result<(), Str
     let content = read_content(&opened.content).map_err(|_| "the new file can't be read again, so it was not used")?;
     let document = Document::from_content(&content).map_err(|_| "the new file can't be read again, so it was not used")?;
     if document.is_same_as(expected) { Ok(()) } else { Err("the new file is another document, so it was not used".to_string()) }
-}
-
-/// Whether an entry with these fields would stay the same with this new one.
-fn is_there(has: &[EntryField], new: &EntryField) -> bool {
-    let mut same_name = has.iter().filter(|field| field.name == new.name);
-    let (Some(field), None) = (same_name.next(), same_name.next()) else { return false };
-    field.value == new.value && (field.is_protected || !new.is_protected)
 }
 
 /// A field that the entry `has` stays as protected as it is, and for a new one the file says it.

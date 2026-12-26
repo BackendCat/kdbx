@@ -1,7 +1,7 @@
 //! What the view has to be after an edit, made out of the view before it. So an edit can be compared with it.
 
 
-ghost { from Rattle.kdbx.specs.Edits use AreFieldsSet, AreLeft, AreVersions, IsAdded, IsAt, IsFiled, IsGroupAdded, IsRenamed, StartsAnew, all_moved, behind_new, below_new, filed, in_new, with_value, with_values };
+ghost { from Rattle.kdbx.specs.Edits use AreFieldsSet, AreLeft, AreVersions, IsAdded, IsAt, IsFiled, IsGroupAdded, IsRenamed, SameFields, StartsAnew, all_moved, behind_new, below_new, filed, in_new, with_value, with_values };
 ghost { from Rattle.kdbx.specs.Reading use change, renamed };
 ghost { from native.List use drop, length, take };
 ghost { from std.List use map };
@@ -24,6 +24,17 @@ pub fn is_same(a: &Vault<'_>, b: &Vault<'_>) -> bool
     a == b
 }
 
+/// Compare the final values, including protection, before making room in the history.
+pub fn unchanged(view: &Vault<'_>, index: usize, new: &[EntryField]) -> Option<bool>
+    ensures { result ≡ Some true → SameFields index new.now view.now }
+{
+    let it = view.entries.get(index)?;
+    if it.version_of.is_some() {
+        return None;
+    }
+    Some(with_values(copied_fields(&it.fields), copied_fields(new)) == it.fields)
+}
+
 /// The view after new values are set, with this many earlier versions left. `None` if there is no such entry, if it is an
 /// earlier version, if its versions have earlier versions themselves, or if the limits want another number.
 pub fn with_set<'a>(
@@ -32,8 +43,8 @@ pub fn with_set<'a>(
     new: Vec<EntryField>,
     limits: &HistoryLimits,
     left_count: usize,
-) -> Option<Vault<'a>>
-    ensures { (after : _) → result ≡ Some after → AreFieldsSet index new limits.now before after }
+) -> Option<(Vault<'a>, usize, bool)>
+    ensures { (it : _) → result ≡ Some it → AreFieldsSet index new limits.now it.1 it.2 before it.0 }
 {
     let Vault { groups, entries, binaries } = before;
     let (mut entries, it, versions, rest) = parted(entries, index)?;
@@ -43,13 +54,15 @@ pub fn with_set<'a>(
     old.version_of = Some(index);
     versions.push(old);
     let mut left = newest(limits, versions, left_count)?;
+    let dropped = count.checked_add(1)?.checked_sub(left.len())?;
+    let replaced_dropped = left.is_empty();
     let mut rest = all_moved(count, left_count, rest)?;
     let mut it = it;
     it.fields = with_values(it.fields, new);
     entries.push(it);
     entries.append(&mut left);
     entries.append(&mut rest);
-    Some(Vault { groups, entries, binaries })
+    Some((Vault { groups, entries, binaries }, dropped, replaced_dropped))
 }
 
 /// The last ones of these versions. `None` if the limits want another number.
@@ -227,17 +240,24 @@ fn split(entries: Vec<Entry>, at: usize) -> Option<(Vec<Entry>, Vec<Entry>)>
     Some((entries, rest))
 }
 
-fn copied(entry: &Entry) -> Entry
-    ensures { result ≡ entry.now }
+fn copied_fields(source: &[EntryField]) -> Vec<EntryField>
+    ensures { result ≡ source.now }
 {
     let mut fields = Vec::new();
-    for field in &entry.fields {
+    for field in source {
         fields.push(EntryField {
             name: field.name.clone(),
             value: field.value.clone(),
             is_protected: field.is_protected,
         });
     }
+    fields
+}
+
+fn copied(entry: &Entry) -> Entry
+    ensures { result ≡ entry.now }
+{
+    let fields = copied_fields(&entry.fields);
     let mut attachments = Vec::new();
     for attachment in &entry.attachments {
         attachments.push(Attachment { name: attachment.name.clone(), binary: attachment.binary });
@@ -290,7 +310,9 @@ fn with_value(fields: Vec<EntryField>, new: EntryField) -> Vec<EntryField>
         result.push(field);
     }
     if let Some(it) = new {
-        result.push(it);
+        if !it.value.is_empty() {
+            result.push(it);
+        }
     }
     result
 }

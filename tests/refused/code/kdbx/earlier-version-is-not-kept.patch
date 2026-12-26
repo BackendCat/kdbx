@@ -7,5 +7,5 @@ Refused: `expected-with_set` has goals that its tactic doesn't prove
      old.version_of = Some(index);
 -    versions.push(old);
      let mut left = newest(limits, versions, left_count)?;
-     let mut rest = all_moved(count, left_count, rest)?;
-     let mut it = it;
+     let dropped = count.checked_add(1)?.checked_sub(left.len())?;
+     let replaced_dropped = left.is_empty();

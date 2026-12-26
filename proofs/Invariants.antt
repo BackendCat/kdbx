@@ -4,7 +4,7 @@ from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.kdbx.crate.given use
     edits-impl-Document-a-with_dropped_versions-given, edits-impl-Document-a-with_fields-given,
     expected-all_filed-given, expected-all_moved-given,
-    expected-below_new-given, expected-copied-given, expected-in_new-given, expected-version_count-given,
+    expected-below_new-given, expected-copied-given, expected-copied_fields-given, expected-in_new-given, expected-version_count-given,
     expected-with_value-given, expected-with_values-given,
     document-are_alike-given, document-with_key-given, document-with_values-given,
     events-attribute-given, events-is_blank-given, events-read_events-given, vault-binaries-given, vault-pair-given,
@@ -159,7 +159,6 @@ expected-all_filed = record {
 
 abbrev pub expected-copied {𝓁} : expected-copied-given {𝓁, _}
 expected-copied = record {
-  loop-field = λ now. now.fields ++ now.field-iterator ≡ now.entry.now.fields;
   loop-attachment = λ now. now.attachments ++ now.attachment-iterator ≡ now.entry.now.attachments;
 }
 
@@ -241,4 +240,10 @@ edits-impl-Document-a-with_fields = record {
   loop-field = λ now. (last : Document)
       → AreWritten now.entry now.field-iterator now.document last
       → AreWritten now.entry now.fields.now now.self.now last;
+}
+
+
+abbrev pub expected-copied_fields {𝓁} : expected-copied_fields-given {𝓁, _}
+expected-copied_fields = record {
+  loop-field = λ now. now.fields ++ now.field-iterator ≡ now.source.now;
 }

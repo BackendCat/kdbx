@@ -9,7 +9,7 @@ from Rattle.kdbx.crate.proofs.Steps use around_one, one_between, some_there, tak
 from Rattle.kdbx.crate.proofs.Writing use written_words
 from Rattle.kdbx.specs use same
 from Rattle.kdbx.crate.needs use
-    expected-parted-returns-goal, expected-set_group_name-returns-goal, expected-split-returns-goal,
+    expected-unchanged-returns-goal, expected-parted-returns-goal, expected-set_group_name-returns-goal, expected-split-returns-goal,
     expected-version_count-loop-count-preserved-goal, expected-version_count-returns-in-None-goal,
     expected-with_group-returns-goal, expected-with_value-loop-field-preserved-goal
 from Rattle.kdbx.crate.needs use
@@ -439,3 +439,9 @@ edits-impl-Document-a-move_at-returns known it found =
           (before, after, known.view-before.ensures.value before known.in_ok-before.is, view, filed),
           known.check_time.ensures.value known.in_ok-check_time.is,
           known.check_time-2.ensures.value known.in_ok-check_time-2.is))
+
+pub expected-unchanged-returns {𝓁} : expected-unchanged-returns-goal {𝓁}
+expected-unchanged-returns known found =
+    let it = known.in_ok-it.field-0.now in
+    let there : get_elem? known.args.view.now.entries known.args.index ≡ some it = grind with_elements in
+    (it, there, grind, grind (with_elements, found))

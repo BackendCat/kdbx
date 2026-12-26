@@ -74,7 +74,7 @@ fn save(opened: &Opened, secret: &Secret, path: &str) -> Result<(), Error> {
     let mut document = Document::from_content(&content)?;
     let edits = std::fs::read_to_string(format!("{path}.edits")).unwrap_or_default();
     for line in edits.lines() {
-        document = edited(&document, line, opened.header.minor)?;
+        document = edited(document, line, opened.header.minor)?;
     }
     let Ok(fresh) = Fresh::draw() else { panic!("no random bytes") };
     let file = document.seal(&opened.header, secret, &Limits::USUAL, fresh)?;
@@ -82,14 +82,17 @@ fn save(opened: &Opened, secret: &Secret, path: &str) -> Result<(), Error> {
     Ok(())
 }
 
-fn edited<'a>(document: &Document<'a>, line: &str, minor: u16) -> Result<Document<'a>, Error> {
+fn edited<'a>(document: Document<'a>, line: &str, minor: u16) -> Result<Document<'a>, Error> {
     let words: Vec<&str> = line.split(' ').collect();
     let number = |place: usize| words[place].parse::<usize>().unwrap();
     let time = |place: usize| words[place].parse::<u64>().unwrap();
     let text = |place: usize| encoding::from_hex(words[place].as_bytes()).unwrap();
     let id = |place: usize| <[u8; 16]>::try_from(text(place).as_slice()).unwrap();
     match words[0] {
-        "set" => document.set_fields(number(1), fields(&words[3..]), &document.history_limits()?, time(2)),
+        "set" => match document.set_fields(number(1), fields(&words[3..]), &document.history_limits()?, time(2))? {
+            Some(edit) => Ok(edit.document),
+            None => Ok(document),
+        },
         "add" => document.add_entry(number(1), fields(&words[4..]), &id(2), time(3)),
         "move" => document.move_entry(number(1), number(2), minor, time(3)),
         "recycle" => document.recycle(number(1), b"Recycle Bin", &id(2), minor, time(3)),

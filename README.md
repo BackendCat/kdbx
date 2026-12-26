@@ -58,24 +58,26 @@ Passwords come from the input: that of the file, then a new one, not empty. [kdb
 
 From [examples/new_password](examples/new_password/src/main.rs):
 
-<!-- example: examples/new_password/src/main.rs 7-17 -->
+<!-- example: examples/new_password/src/main.rs 7-19 -->
 ```rust
 /// The file with another password in the entry at `index`, and the old one in an earlier version, if the file keeps any.
 /// Don't write it over the old file: write it beside that, open it again and compare with `is_same_as`. Then rename.
-fn with_password(file: &[u8], secret: &Secret, index: usize, new: &[u8], now: u64, fresh: Fresh) -> Result<Vec<u8>, Error> {
+fn with_password(file: &[u8], secret: &Secret, index: usize, new: &[u8], now: u64, fresh: Fresh) -> Result<Option<Vec<u8>>, Error> {
     let opened = open(file, secret, &Limits::USUAL)?;
     let content = read_content(&opened.content)?;
     let document = Document::from_content(&content)?;
 
     let field = EntryField { name: b"Password".to_vec(), value: new.to_vec(), is_protected: true };
-    let changed = document.set_fields(index, vec![field], &document.history_limits()?, now)?;
-    changed.seal(&opened.header, secret, &Limits::USUAL, fresh)
+    let Some(edit) = document.set_fields(index, vec![field], &document.history_limits()?, now)? else {
+        return Ok(None);
+    };
+    edit.document.seal(&opened.header, secret, &Limits::USUAL, fresh).map(Some)
 }
 ```
 
 - `open` checks the header and each block before it decrypts, then unpacks. `read_content` gives all of the content, byte for byte: fields, and pieces of the document.
 - `read_vault` views it as groups, entries, fields, attachments and earlier versions.
-- `Document` can be changed: `set_fields`, `add_entry`, `move_entry`, `recycle`, `add_group`, `rename_group`. Each gives a new one.
+- `Document` can be changed: `set_fields`, `add_entry`, `move_entry`, `recycle`, `add_group`, `rename_group`. Pass a Unix time in seconds, also for a group rename. A change gives a new document. For `set_fields`, `Ok(None)` means there is nothing to save. In `Ok(Some(edit))`, `edit.document` has time `edit.modified` on the entry. `edit.dropped` counts all versions removed, including the one just replaced if `edit.replaced_dropped` is true.
 - `seal` makes the file, under the header and secret that you give it. Its random parts are new: `Fresh` works once.
 - A crash can leave a core file with passwords. Call `prctl_set_dumpable(4, 0)` first, as `kdbx_cli` does.
 

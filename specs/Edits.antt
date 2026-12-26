@@ -10,7 +10,7 @@ from Rattle.kdbx.specs.Elements use entry_pieces, escaped, field_pieces, group_p
 from Rattle.kdbx.specs.Reading use change, renamed
 from Rattle.kdbx.specs.Steps use Action, Performs, is_among, now_of, outside, place_behind, placed_from, standing_behind, texts_in
 from Rattle.kdbx.types use
-    document-Document as Document, expected-HistoryLimits as HistoryLimits, places-ACCESSED as ACCESSED, places-BIN as BIN,
+    document-Document as Document, edits-Edit as Edit, expected-HistoryLimits as HistoryLimits, places-ACCESSED as ACCESSED, places-BIN as BIN,
     places-BIN_CHANGED as BIN_CHANGED, places-BIN_ENABLED as BIN_ENABLED, places-HISTORY as HISTORY, places-ID as ID,
     places-MODIFIED as MODIFIED, places-MOVED as MOVED, places-NAME as NAME, places-NO_ID as NO_ID,
     places-ORIGIN as ORIGIN, places-TIMES as TIMES,
@@ -44,9 +44,9 @@ IsNext old now next =
 -- ---- Fields
 
 -- The first field with this name gets the new value. It is protected if it was, or if the new one is. If there is none, the
--- new one is added.
+-- new one is added only for a nonempty value.
 abbrev pub with_value : EntryField → List EntryField → List EntryField
-with_value new [] = [ new ]
+with_value new [] = cond (eqb (length new.value) 0) [] [ new ]
 with_value new (it ∷ rest) =
     cond (same it.name new.name)
       (record it { value = new.value; is_protected = it.is_protected || new.is_protected } ∷ rest)
@@ -109,12 +109,14 @@ AreLeft limits all left =
     × (limits.size ≡ none → (left ≡ all) ⊎ ((most : ℕ) × (limits.items ≡ some most) × (length left ≡ most)))
 
 -- The entry has the new values. As it was before, it is the last of its earlier versions, of which the limits may leave less.
-abbrev pub AreFieldsSet : (index : ℕ) → (new : List EntryField) → HistoryLimits → (before after : Vault) → Type 0
-AreFieldsSet index new limits before after =
+abbrev pub AreFieldsSet : (index : ℕ) → List EntryField → HistoryLimits → ℕ → Bool → (before after : Vault) → Type 0
+AreFieldsSet index new limits dropped replaced_dropped before after =
     AreOthersSame before after
     × ((front versions rest left : List Entry) × ((it : Entry)
         × IsAt index before.entries front it versions rest
         × AreLeft limits (versions ++ [ version_of index it ]) left
+        × (dropped ≡ suc (length versions) - length left)
+        × (replaced_dropped ≡ eqb (length left) 0)
         × (after.entries
           ≡ front ++ record it { fields = with_values new it.fields }
               ∷ (left ++ all_moved (length versions) (length left) rest))))
@@ -243,9 +245,10 @@ IsVersionKept entry before after =
 -- The value of the field with this name, or a new field.
 abbrev pub IsWritten : (entry : ℕ) → EntryField → (before after : Document) → Type 0
 IsWritten entry field before after =
-    ((is_protected : Bool) × Performs (Action.valued entry field.name false (value_text is_protected field.value)) before after)
+    ((field.value ≡ []) × (after ≡ before))
+    ⊎ (((is_protected : Bool) × Performs (Action.valued entry field.name false (value_text is_protected field.value)) before after)
     ⊎ (Performs (Action.valued entry field.name true (value_text true field.value)) before after
-      ⊎ Performs (Action.added (Within.Entry entry) (field_pieces field)) before after)
+      ⊎ Performs (Action.added (Within.Entry entry) (field_pieces field)) before after))
 
 abbrev pub AreWritten : (entry : ℕ) → List EntryField → (before after : Document) → Type 0
 AreWritten entry [] before after = after ≡ before
@@ -261,15 +264,22 @@ IsTimed entry moves now before after =
     × IsLeafSet (Within.Times entry) ACCESSED (time_text now) changed seen
     × (((moves ≡ false) × (after ≡ seen)) ⊎ ((moves ≡ true) × IsLeafSet (Within.Times entry) MOVED (time_text now) seen after))
 
-abbrev pub HasNewFields : (entry : ℕ) → List EntryField → HistoryLimits → (now : ℕ) → (before after : Document) → Type 0
-HasNewFields entry fields limits now before after =
-    (next : ℕ) × Later (Within.Times entry) MODIFIED before now next
+abbrev pub SameFields : ℕ → List EntryField → Vault → Type 0
+SameFields index new view =
+    (it : Entry) × (get_elem? view.entries index ≡ some it) × (it.version_of ≡ none)
+      × (with_values new it.fields ≡ it.fields)
+
+abbrev pub HasNewFields : (entry : ℕ) → List EntryField → HistoryLimits → (now : ℕ) → Document → Edit → Type 0
+HasNewFields entry fields limits now before edit =
+    let next = edit.modified in
+    let after = edit.document in
+    Later (Within.Times entry) MODIFIED before now next
     × TimeAt (Within.Times entry) MODIFIED after (next + 62135596800)
     × ((kept written : Document)
       × IsVersionKept entry before kept
       × AreWritten entry fields kept written
       × IsTimed entry false next written after)
-    × Views (AreFieldsSet entry fields limits) before after
+    × Views (AreFieldsSet entry fields limits edit.dropped edit.replaced_dropped) before after
 
 -- ---- New entries and groups
 
