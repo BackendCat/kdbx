@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- KDBX and vintage can share a binary. The label `//sealing/chacha20` stays.
+  If you imported that crate directly, change `use chacha20::` to `use kdbx_chacha20::`
+  and `Rattle.chacha20` to `Rattle.kdbx_chacha20` in AnTT.
+
 ## 0.3.0 - 2026-12-26
 
 What was typed can be found again, and the status says what happened.
@@ -9,6 +15,15 @@ What breaks for users of the library:
 - `rename_group` takes a time, as the others do, and writes it.
 - `set_fields` returns an `Option` of the new `Edit`: `None` if nothing changes, else the document, its time, how many earlier versions the limits
   removed, and whether the one just replaced is among them. A field that isn't there and gets an empty value stays absent.
+  In the 0.2 example, change the return type of `with_password` to `Result<Option<Vec<u8>>, Error>`.
+  Replace the last two lines with these. On `Ok(None)` skip the write. On `Ok(Some(bytes))` write the bytes.
+
+  ```rust
+  let Some(edit) = document.set_fields(index, vec![field], &document.history_limits()?, now)? else {
+      return Ok(None);
+  };
+  edit.document.seal(&opened.header, secret, &Limits::USUAL, fresh).map(Some)
+  ```
 - New refusals: a field, or content that gets packed, of 4 GiB or more, which no file can say; a change of an entry at the last time that the format
   has; and a new name for a group whose times are text.
 
