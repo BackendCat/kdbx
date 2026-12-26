@@ -29,7 +29,7 @@ use std::time::{Duration, SystemTime};
 use words::in_words;
 
 /// That of `MODULE.bazel`.
-const VERSION: &str = "0.4.0";
+const VERSION: &str = "0.5.0";
 
 /// Linux's number for the setting that says whether a crash of this process may leave a file of its memory.
 const SET_DUMPABLE: u32 = 4;
