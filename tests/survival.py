@@ -1008,7 +1008,16 @@ def repeated(program):
     for refs, status in (([0, 0], 0), ([0, 1], 5), ([1, 0], 5), ([1, 1], 5)):
         save("M", [0], [b"", b"map"], refs, same_name=True)
         lines = lost(program, "M", single=True, password=b"pass\n", status=status)
-        assert sum("attachment 1 is now empty" in line for line in lines) == int(status == 5)
+        if refs == [1, 1]:
+            assert "attachment 1 is now empty" in lines[0]
+        elif status == 5:
+            assert "attachment 1 is empty. Check earlier version 1 for data under the same name." in lines[0]
+
+    # Both attachments survive. A name alone cannot say which one changed.
+    for refs, slot in (([0, 1], 1), ([1, 0], 2)):
+        save("M", refs, [b"", b"map"], [0, 1], same_name=True)
+        lines = lost(program, "M", single=True, password=b"pass\n", status=5)
+        assert lines[0] == f"Entry 1, attachment {slot} is empty. Check earlier version 1 for data under the same name.", lines
 
     def dated(path, versions):
         def entry(time, refs, old=""):

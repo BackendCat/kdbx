@@ -3,7 +3,8 @@
 ## 0.8.2
 
 - `lost FILE` could miss an empty attachment when several attachments shared its name in the previous version.
-  It now gives 5 if any of them had contents. After a merge, this warning alone gives 1 if every original already shows the change.
+  It now gives 5 if any of them had contents. If one was already empty, the warning no longer says it became empty.
+  After a merge, this warning alone gives 1 if every original already shows it.
 - `lost A B MERGED` could report a replacement date even when the originals disagreed at the same second.
   It now compares all values under the same name, including repeats. A conflict can turn 0 into 1. Check both copies.
 - The [script example](README.md#commands) uses `--` so an entry named `--help` gets edited.

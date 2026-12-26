@@ -15,7 +15,9 @@ const USAGE: &str = "\
 usage: kdbx.sh lost [OPTIONS] FILE
        kdbx.sh lost [--all] [OPTIONS] A [OPTIONS] B ... [OPTIONS] MERGED
 In FILE or MERGED check for live IDs marked deleted, values put back and newly empty
-passwords, one-time code secrets or attachments. With one file return 5 for these signs, otherwise 0.
+or missing passwords or one-time code secrets. An empty attachment also counts if
+the previous version had data under the same name.
+With one file return 5 for these signs, otherwise 0.
 Short or pruned history can hide a loss.
 Check one merge against the files as they were before it. Pause sync, close editors and merge into a new file.
 In KeePassXC use Save As before merging. Autosave can overwrite the original.
@@ -616,7 +618,12 @@ impl Summary {
         });
         for (_, slot, value) in result.slots(row.index) {
             if value.attachment && value.bytes.is_empty() && result.newly_empty(row.index, previous, &value) {
-                self.warning(shared(&value), format!("{entry} {n}, attachment {slot} is now empty. Check earlier version {version}."));
+                let line = if value.matches_at(result, previous).any(<[u8]>::is_empty) {
+                    format!("{entry} {n}, attachment {slot} is empty. Check earlier version {version} for data under the same name.")
+                } else {
+                    format!("{entry} {n}, attachment {slot} is now empty. Check earlier version {version}.")
+                };
+                self.warning(shared(&value), line);
             }
         }
         for (_, slot, value) in result.slots(previous) {

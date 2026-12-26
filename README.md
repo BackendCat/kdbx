@@ -126,7 +126,7 @@ Give the file password and then the old entry password twice. Check the copy bef
 | `list FILE`, `find FILE TEXT` | Number and path of each entry, or of those that show this text. |
 | `list --numbers FILE` | One entry number per line, even when paths are too long to list. |
 | [`lost A B MERGED`](docs/lost.md) | Checks whether each version's fields and attachments survived together in the same entry or its history. |
-| `lost FILE` | Looks for older values back in use, live entries or groups marked deleted, attachments that became empty, and passwords or one-time code secrets that became empty or disappeared. |
+| `lost FILE` | Looks for older values back in use, live entries or groups marked deleted, empty attachments with data under the same name in the previous version, and passwords or one-time code secrets that became empty or disappeared. |
 | `show FILE ENTRY` | One entry. `--reveal` prints hidden names and values too, `--history` the earlier versions. |
 | `add FILE TITLE` | A new entry, in `--group PATH`, with `--user-name TEXT` and `--url TEXT`. |
 | `edit FILE ENTRY` | Changes `--title`, `--user-name`, `--url` or the `--password`. |

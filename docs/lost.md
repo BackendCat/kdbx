@@ -72,15 +72,15 @@ in a trusted editor.
 - If an **entry or group also has a deletion record**, keep a separate
   copy before syncing again. Check which copy should keep it. The record
   alone cannot tell whether another program will delete it.
-- If an **attachment is now empty**, open the same attachment in the
-  indicated earlier version and check its contents before saving again.
+- If an **attachment is empty**, check all attachments with that name
+  in the indicated earlier version. If one was already empty, the name
+  alone cannot tell you whether anything changed.
 - If a **password or one-time code secret is now empty or absent**,
   check the earlier version before clearing history. You may have cleared
   it on purpose or moved the secret to a different field.
 
 Each of the last three warnings gives 1 if every original already shows
-the same deletion conflict or the same change to that entry's attachment
-or field, and 5 otherwise.
+the same deletion conflict or the same warning for that entry and name, and 5 otherwise.
 Group numbers count from 1 in file order, including the root.
 
 - **Went back** means MERGED uses a value the named copy remembers

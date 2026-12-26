@@ -18,7 +18,8 @@ usage: kdbx_cli list [OPTIONS] [--numbers] FILE
 
 `lost` checks fields and attachments individually and together, including history, for one merge.
 With one file it looks for values put back, live IDs marked deleted and newly empty
-passwords, one-time code secrets or attachments.
+or missing passwords or one-time code secrets. An empty attachment also counts if
+the previous version had data under the same name.
 Give A and B as they were before it, then the separate result. Supply file passwords in order, even when equal.
 Check each merge with its own originals. See `lost --help` for file options and statuses.
 
