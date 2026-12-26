@@ -54,10 +54,10 @@ size-at-end prefix content =
 
 pub pack-returns {𝓁} : pack-returns-goal {𝓁}
 pack-returns known =
-    let prefix = known.borrow-extend_from_slice-2.new in
+    let prefix = known.borrow-truncate.new in
     let content = known.args.content.now in
-    let full : known.borrow-extend_from_slice-3.new ≡ prefix ++ trailer content = grind default_tactic in
-    let stream = take known.deflate-length.result known.deref_mut.result.new in
+    let full : known.borrow-extend_from_slice.new ≡ prefix ++ trailer content = grind default_tactic in
+    let stream = take known.deflate-length.result known.borrow.new in
     let head : prefix ≡ [ 31, 139, 8, 0, 0, 0, 0, 0, 0, 255 ] ++ stream = grind with_elements in
     let member = full ∙ ap (λ it. it ++ trailer content) head in
     (grind default_tactic, grind default_tactic,
