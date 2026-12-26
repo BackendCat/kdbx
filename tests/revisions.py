@@ -240,6 +240,17 @@ def limited():
     for target in both():
         print("after a future time into", target.name, passwords(MERGED))
 
+    for slots in (1, 10):
+        fixture(FUTURE, max_items=slots)
+        edit(A, "future")
+        shutil.copyfile(A, B)
+        xc("edit", "-p", B, "Bank", typed=b"later\n")
+        later_than(B)
+        check(f"a later edit here has no warning, {slots} slots", "ahead" in edit(B, "last"), False)
+        for target in both():
+            found = passwords(MERGED)
+            check(f"and does not help into {target.name}, {slots} slots", (found[0], slots == 1 and "later" in found), ("future", False))
+
 
 def different_fields():
     for slots in (-1, 1, 2, 10):
