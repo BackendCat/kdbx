@@ -43,7 +43,8 @@ fields-read_fields-loop-rest-preserved known =
         (known.sized-value.ensures.value known.in_ok-value.field-0 known.in_ok-value.is).0 in
     let grown = sym known.push.ensures.value in
     (subst (λ fields. known.args.text.now ≡ written_fields fields ++ known.in_ok-value.field-0.1.now) grown text_is,
-      subst NoneIsLast grown (none_is_last-next known.loop-rest.fields field known.loop-rest.invariant.1 known.if-id-eq0.is))
+      subst NoneIsLast grown (none_is_last-next known.loop-rest.fields field known.loop-rest.invariant.1
+          (known.sized-value.ensures.value known.in_ok-value.field-0 known.in_ok-value.is).1 known.if-id-eq0.is))
 
 pub fields-read_fields-returns-then-id-eq0 {𝓁} : fields-read_fields-returns-then-id-eq0-goal {𝓁}
 fields-read_fields-returns-then-id-eq0 known parts found =
@@ -60,7 +61,8 @@ fields-read_fields-returns-then-id-eq0 known parts found =
     (subst (λ fields. known.args.text.now ≡ written_fields fields ++ known.in_ok-value.field-0.1.now) grown text_is
       ∙ ap (λ it. written_fields it.0 ++ it.1.now) same,
       subst IsEnded (grown ∙ ap (λ it. it.0) same)
-        (ended known.loop-rest.fields field known.loop-rest.invariant.1 known.if-id-eq0.is))
+        (ended known.loop-rest.fields field known.loop-rest.invariant.1
+          (known.sized-value.ensures.value known.in_ok-value.field-0 known.in_ok-value.is).1 known.if-id-eq0.is))
 
 pub dictionary-read_dictionary-loop-rest-preserved {𝓁} : dictionary-read_dictionary-loop-rest-preserved-goal {𝓁}
 dictionary-read_dictionary-loop-rest-preserved known =

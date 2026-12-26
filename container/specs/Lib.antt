@@ -43,14 +43,18 @@ abbrev pub written_fields : List Field → List ℕ
 written_fields [] = []
 written_fields (first ∷ rest) = first.id ∷ sized first.value.now ++ written_fields rest
 
+-- Every length, including that of the last field, fits its four bytes.
+abbrev pub Fits : Field → Type 0
+Fits field = length field.value.now < 2 ^ 32
+
 -- The last field has id 0, and no other has.
 abbrev pub IsEnded : List Field → Type 0
 IsEnded [] = ⊥
-IsEnded (first ∷ rest) = ((first.id ≡ 0) × (rest ≡ [])) ⊎ ((first.id ≢ 0) × IsEnded rest)
+IsEnded (first ∷ rest) = Fits first × (((first.id ≡ 0) × (rest ≡ [])) ⊎ ((first.id ≢ 0) × IsEnded rest))
 
 abbrev pub NoneIsLast : List Field → Type 0
 NoneIsLast [] = Unit {0}
-NoneIsLast (first ∷ rest) = (first.id ≢ 0) × NoneIsLast rest
+NoneIsLast (first ∷ rest) = Fits first × (first.id ≢ 0) × NoneIsLast rest
 
 -- The values of all fields with this id.
 abbrev pub values_of : (id : ℕ) → List Field → List (List ℕ)
@@ -150,6 +154,11 @@ Sets fields it =
 
 -- ---- What a file may ask for
 
+-- These three limits are u64. For possible costs, memory is positive,
+-- so mixing bounds the number of passes too.
+abbrev pub AreBounded : Limits → Type 0
+AreBounded limits = (limits.rounds < 2 ^ 64) × (limits.memory < 2 ^ 64) × (limits.mixing < 2 ^ 64)
+
 -- `memory` is the number of bytes that the file names.
 abbrev pub IsCheap : Limits → (memory : ℕ) → Cost → Type 0
 IsCheap limits memory cost = (memory ≤ limits.memory) × (memory * cost.passes ≤ limits.mixing)
@@ -176,7 +185,8 @@ abbrev pub IsSalted : (salt before after : List ℕ) → Type 0
 IsSalted salt before after =
     (minor : ℕ) × ((items : List Item)
       × (before ≡ written_dictionary minor items)
-      × (after ≡ written_dictionary minor (map (salted salt) items)))
+      × (after ≡ written_dictionary minor (map (salted salt) items))
+      × (length before < 2 ^ 32) × (length after < 2 ^ 32))
 
 -- 4 is the seed, 7 the initialization vector, and 11 the dictionary of the derivation.
 abbrev pub renewed : Fresh → (dictionary : List ℕ) → Field → Field
@@ -200,6 +210,7 @@ IsRenewed fresh old new =
     × IsSalted fresh.salt before after
     × (new.minor ≡ old.minor)
     × (new.fields ≡ map (renewed fresh after) old.fields)
+    × IsEnded new.fields
 
 -- ---- Key files
 

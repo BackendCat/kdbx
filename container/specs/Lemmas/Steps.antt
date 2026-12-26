@@ -1,6 +1,6 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌
 from Rattle.container.specs use
-    IsEnded, IsSealed, NoneIsLast, Selects, block, block_code, last, sized, values_of, written_fields, written_items
+    Fits, IsEnded, IsSealed, NoneIsLast, Selects, block, block_code, last, sized, values_of, written_fields, written_items
 from Rattle.container.types use dictionary-Item as Item, fields-Field as Field
 from native.List use drop, length, length-append, take, take-append-drop
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
@@ -33,14 +33,15 @@ values_of-append id (first ∷ left) right = grind (append_assoc, values_of-appe
 
 pub none_is_last-next : (fields : List Field) (field : Field)
     → NoneIsLast fields
-    → field.id ≢ 0
+    → Fits field → field.id ≢ 0
     → NoneIsLast (fields ++ [ field ])
-none_is_last-next [] field _ is_other = (is_other, tt)
-none_is_last-next (first ∷ rest) field (other, others) is_other = (other, none_is_last-next rest field others is_other)
+none_is_last-next [] field _ fits is_other = (fits, is_other, tt)
+none_is_last-next (first ∷ rest) field (fits, other, others) small is_other =
+    (fits, other, none_is_last-next rest field others small is_other)
 
-pub ended : (fields : List Field) (field : Field) → NoneIsLast fields → field.id ≡ 0 → IsEnded (fields ++ [ field ])
-ended [] field _ is_last = inl (is_last, refl)
-ended (first ∷ rest) field (other, others) is_last = inr (other, ended rest field others is_last)
+pub ended : (fields : List Field) (field : Field) → NoneIsLast fields → Fits field → field.id ≡ 0 → IsEnded (fields ++ [ field ])
+ended [] field _ fits is_last = (fits, inl (is_last, refl))
+ended (first ∷ rest) field (fits, other, others) small is_last = (fits, inr (other, ended rest field others small is_last))
 
 pub fields-next : (fields : List Field) (field : Field) (text rest after later : List ℕ)
     → text ≡ written_fields fields ++ rest

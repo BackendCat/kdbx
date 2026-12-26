@@ -74,12 +74,18 @@ pub fn write_sized(value: &[u8], text: &mut Vec<u8>)
     text.extend_from_slice(value);
 }
 
-/// Whether the last field, and no other, has the id 0.
+/// Whether every length fits and only the last field has id 0.
 pub fn is_ended(fields: &[Field<'_>]) -> bool
     ensures { result ≡ true → specs.IsEnded fields.now }
 {
     let Some((last, others)) = fields.split_last() else { return false };
+    if last.value.len() >= 1 << 32 {
+        return false;
+    }
     for field in others {
+        if field.value.len() >= 1 << 32 {
+            return false;
+        }
         if field.id == 0 {
             return false;
         }

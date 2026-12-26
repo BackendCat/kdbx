@@ -62,6 +62,9 @@ pub fn named<'a>(items: &[Item<'a>], name: &[u8]) -> Result<Option<Item<'a>>, Er
 pub fn with_salt(text: &[u8], salt: &[u8; 32]) -> Result<Vec<u8>, Error>
     ensures { (salted : _) → result ≡ Ok salted → specs.IsSalted salt.now text.now salted }
 {
+    if text.len() >= 1 << 32 {
+        return Err(Error::Unwritable);
+    }
     let items = read_dictionary(text)?;
     let mut salted = Vec::new();
     salted.push(text[0]);
@@ -72,5 +75,8 @@ pub fn with_salt(text: &[u8], salt: &[u8; 32]) -> Result<Vec<u8>, Error>
         write_sized(if item.name == b"S" { salt } else { item.value }, &mut salted);
     }
     salted.push(0);
+    if salted.len() >= 1 << 32 {
+        return Err(Error::Unwritable);
+    }
     Ok(salted)
 }

@@ -52,7 +52,7 @@ fields-is_ended-loop-field-preserved known others =
     let field = known.in-Some-next.field-0.now in
     let left = known.borrow-next.new in
     let front : known.loop-field.field-iterator ≡ field ∷ left = grind with_lists in
-    known.loop-field.invariant (subst NoneIsLast (sym front) (known.if-id-eq0.is, others))
+    known.loop-field.invariant (subst NoneIsLast (sym front) (grind with_elements, known.if-id-eq0.is, others))
 
 pub fields-is_ended-returns {𝓁} : fields-is_ended-returns-goal {𝓁}
 fields-is_ended-returns known is_last =
@@ -60,7 +60,7 @@ fields-is_ended-returns known is_last =
     let none_left : known.loop-field.field-iterator ≡ [] = grind with_lists in
     let parts : known.args.fields.now ≡ others.now ++ [ final.now ] = grind in
     subst IsEnded (sym parts)
-      (ended others.now final.now (known.loop-field.invariant (subst NoneIsLast (sym none_left) tt)) (grind only is_last))
+      (ended others.now final.now (known.loop-field.invariant (subst NoneIsLast (sym none_left) tt)) (grind with_elements) (grind only is_last))
 
 pub dictionary-with_salt-loop-item-preserved {𝓁} : dictionary-with_salt-loop-item-preserved-goal {𝓁}
 dictionary-with_salt-loop-item-preserved known =
@@ -101,7 +101,7 @@ dictionary-with_salt-returns known after found =
     let same_text : known.borrow-push-4.new ≡ after = grind only found in
     (minor, (items, is_text,
       sym same_text ∙ known.push-4.ensures.value ∙ ap (λ it. it ++ [ 0 ]) all
-      ∙ append_assoc [ minor, 1 ] (written_items (map (salted salt) items)) [ 0 ]))
+      ∙ append_assoc [ minor, 1 ] (written_items (map (salted salt) items)) [ 0 ], grind with_elements, grind with_elements))
 
 pub sealing-renewed-loop-field-preserved {𝓁} : sealing-renewed-loop-field-preserved-goal {𝓁}
 sealing-renewed-loop-field-preserved known =
@@ -256,7 +256,8 @@ sealing-seal_container-returns known file found =
         known.with_salt-dictionary.ensures.value dictionary known.in_ok-dictionary.is,
         refl,
         known.renewed-fields.ensures.value fields known.in_ok-fields.is
-        ∙ λ i. map (renewed known.args.fresh (is_dictionary i)) (is_old_2 i)),
+        ∙ λ i. map (renewed known.args.fresh (is_dictionary i)) (is_old_2 i),
+        subst IsEnded ended_fields (known.is_ended.ensures.value known.if-not-is_ended.is)),
       (settings, (composite, sealed, text, packed,
         subst (λ it. Sets it settings) set_fields sets.0,
         sets.1, sets.2,
