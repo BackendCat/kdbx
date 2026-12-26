@@ -1,5 +1,10 @@
 # kdbx
 
+> [!CAUTION]
+> **Version 0.2.1 can store a wrong password when a script gives the input, and ends with status 0.** `add` and `edit --password` take the first line as the password of the file and the second as the new one, and ignore all that follows. If the program that prints the file's password prints two lines, such as a note below it, the second line is stored as the new password, and the one that you meant is stored nowhere.
+>
+> Until the next version is out, give exactly two lines, and look at the entry with `show --reveal` afterwards. Look at entries that a script has changed so far, too. What `edit` replaced is still among the earlier versions of the entry, which `show --history --reveal` prints, and in the `.bak` file beside yours.
+
 Reads and writes the password files of [KeePass](https://keepass.info), KeePassXC and their relatives, format KDBX 4, in [Rattle](https://github.com/anthropics/rattle), with a small terminal program. **Each edit has a fixed list of steps, and every other piece of the opened document stays exactly as it was. That is proved,** even for elements that this library has never heard of.
 
 [![proved build](https://github.com/BackendCat/kdbx/actions/workflows/proved.yml/badge.svg)](https://github.com/BackendCat/kdbx/actions/workflows/proved.yml)
