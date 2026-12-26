@@ -1,0 +1,173 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Failure ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌-◌, ◌^◌
+from Rattle.container.crate.needs use
+    open_container-returns-in_err-hash-clause-failure-goal,
+    open_container-returns-in_err-head_code-clause-failure-goal,
+    open_container-returns-then-not-eq-clause-failure-goal,
+    open_container-returns-in_err-settings-clause-failure-goal,
+    open_container-returns-then-not-eq-2-clause-failure-goal,
+    open_container-returns-in_err-text-clause-failure-goal,
+    open_container-returns-in_err-packed-clause-failure-goal,
+    open_container-returns-in_err-content-clause-failure-goal
+from Rattle.container.specs use
+    IsCiphertext, IsPacked, Sets, cipher_key, code, codes_key, transformed
+from Rattle.container.specs.Lemmas.Alignment use align, payload
+from Rattle.container.specs.Lemmas.Blocks use digest-length, one-sealed
+from Rattle.container.specs.Lemmas.Payload use one-ciphertext
+from Rattle.container.specs.Lemmas.Prefixes use split
+from Rattle.container.specs.Lemmas.Reading use mark-length
+from Rattle.container.specs.Lemmas.Steps use whole
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.sha256.specs use sha256
+from native.List use length, lengths
+from std.List use ◌++◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub open_container-returns-in_err-hash-clause-failure {𝓁} : open_container-returns-in_err-hash-clause-failure-goal {𝓁}
+open_container-returns-in_err-hash-clause-failure known e a content failed (s, (d, y, text, packed, sets, cheap, possible, ends, small, own, (parts, blocks, cipher), compressed, size)) =
+    let codes = codes_key s.seed.now (transformed s.derivation d) in
+    let (h, head, rest) = known.in_ok-header.field-0 in
+    let read = known.read_header-header.ensures.value known.in_ok-header.field-0 known.in_ok-header.is in
+    let (header, tail) = align known.args.file.now h a head.now rest.now codes y read ends small parts in
+    grind (tail, lengths, digest-length head.now)
+
+pub open_container-returns-in_err-head_code-clause-failure {𝓁} : open_container-returns-in_err-head_code-clause-failure-goal {𝓁}
+open_container-returns-in_err-head_code-clause-failure known e a content failed (s, (d, y, text, packed, sets, cheap, possible, ends, small, own, (parts, blocks, cipher), compressed, size)) =
+    let codes = codes_key s.seed.now (transformed s.derivation d) in
+    let (h, head, rest) = known.in_ok-header.field-0 in
+    let read = known.read_header-header.ensures.value known.in_ok-header.field-0 known.in_ok-header.is in
+    let (header, tail) = align known.args.file.now h a head.now rest.now codes y read ends small parts in
+    let (hash, after) = known.in_ok-hash.field-0 in
+    let first = whole 32 rest.now hash.now after.now grind grind in
+    let (digest, later) = split hash.now (sha256 head.now) after.now (code codes (2 ^ 64 - 1) head.now ++ y)
+          (grind (digest-length head.now)) (sym first ∙ tail) in
+    grind (later, lengths, mark-length codes head.now)
+
+pub open_container-returns-then-not-eq-clause-failure {𝓁} : open_container-returns-then-not-eq-clause-failure-goal {𝓁}
+open_container-returns-then-not-eq-clause-failure known e a content failed (s, (d, y, text, packed, sets, cheap, possible, ends, small, own, (parts, blocks, cipher), compressed, size)) =
+    let codes = codes_key s.seed.now (transformed s.derivation d) in
+    let (h, head, rest) = known.in_ok-header.field-0 in
+    let read = known.read_header-header.ensures.value known.in_ok-header.field-0 known.in_ok-header.is in
+    let (header, tail) = align known.args.file.now h a head.now rest.now codes y read ends small parts in
+    let (hash, after) = known.in_ok-hash.field-0 in
+    let first = whole 32 rest.now hash.now after.now grind grind in
+    let (digest, later) = split hash.now (sha256 head.now) after.now (code codes (2 ^ 64 - 1) head.now ++ y)
+          (grind (digest-length head.now)) (sym first ∙ tail) in
+    grind (digest, with_elements)
+
+pub open_container-returns-in_err-settings-clause-failure {𝓁} : open_container-returns-in_err-settings-clause-failure-goal {𝓁}
+open_container-returns-in_err-settings-clause-failure known e a content failed (s, (d, y, text, packed, sets, cheap, possible, ends, small, own, (parts, blocks, cipher), compressed, size)) =
+    let codes = codes_key s.seed.now (transformed s.derivation d) in
+    let (h, head, rest) = known.in_ok-header.field-0 in
+    let read = known.read_header-header.ensures.value known.in_ok-header.field-0 known.in_ok-header.is in
+    let (header, tail) = align known.args.file.now h a head.now rest.now codes y read ends small parts in
+    let fields : known.deref.result.now ≡ a.fields = (grind with_elements) ∙ ap (λ it. it.fields) header in
+    absurd (known.settings-settings.ensures.accepts known.in_err-settings.field-0 s known.in_err-settings.is
+      (grind only (ends, fields)) (subst (λ xs. Sets xs s) (sym fields) sets) cheap possible)
+
+pub open_container-returns-then-not-eq-2-clause-failure {𝓁} : open_container-returns-then-not-eq-2-clause-failure-goal {𝓁}
+open_container-returns-then-not-eq-2-clause-failure known e a content failed holds =
+    let (h, head, rest) = known.in_ok-header.field-0 in
+    let read = known.read_header-header.ensures.value known.in_ok-header.field-0 known.in_ok-header.is in
+    let (hash, after) = known.in_ok-hash.field-0 in
+    let (mark, sealed) = known.in_ok-head_code.field-0 in
+    let s = known.in_ok-settings.field-0 in
+    let d = known.in_ok-composite.field-0 in
+    let codes = known.keys-keys.result.codes in
+    let key = known.keys-keys.result.cipher in
+    let settings = known.settings-settings.ensures.value s known.in_ok-settings.is in
+    let fields : known.deref.result.now ≡ h.fields = grind with_elements in
+    let (correct, (text, packed, blocks, cipher, compressed, size)) =
+      payload known.args.file.now known.args.secret.now known.args.limits.now a content
+        h head.now rest.now hash.now after.now mark.now sealed.now s d codes key holds read
+        (whole 32 rest.now hash.now after.now grind grind) grind
+        (whole 32 after.now mark.now sealed.now grind grind) grind grind
+        (subst (λ xs. Sets xs s) fields settings.0, settings.1, settings.2)
+        (known.composite.ensures.value d known.in_ok-composite.is)
+        (known.keys-keys.ensures.codes ∙ ap (codes_key s.seed.now) known.transformed-transformed.ensures.value)
+        (known.keys-keys.ensures.cipher ∙ ap (cipher_key s.seed.now) known.transformed-transformed.ensures.value) in
+    grind (with_elements, correct)
+
+pub open_container-returns-in_err-text-clause-failure {𝓁} : open_container-returns-in_err-text-clause-failure-goal {𝓁}
+open_container-returns-in_err-text-clause-failure known e a content failed holds =
+    let (h, head, rest) = known.in_ok-header.field-0 in
+    let read = known.read_header-header.ensures.value known.in_ok-header.field-0 known.in_ok-header.is in
+    let (hash, after) = known.in_ok-hash.field-0 in
+    let (mark, sealed) = known.in_ok-head_code.field-0 in
+    let s = known.in_ok-settings.field-0 in
+    let d = known.in_ok-composite.field-0 in
+    let codes = known.keys-keys.result.codes in
+    let key = known.keys-keys.result.cipher in
+    let settings = known.settings-settings.ensures.value s known.in_ok-settings.is in
+    let fields : known.deref.result.now ≡ h.fields = grind with_elements in
+    let (correct, (text, packed, blocks, cipher, compressed, size)) =
+      payload known.args.file.now known.args.secret.now known.args.limits.now a content
+        h head.now rest.now hash.now after.now mark.now sealed.now s d codes key holds read
+        (whole 32 rest.now hash.now after.now grind grind) grind
+        (whole 32 after.now mark.now sealed.now grind grind) grind grind
+        (subst (λ xs. Sets xs s) fields settings.0, settings.1, settings.2)
+        (known.composite.ensures.value d known.in_ok-composite.is)
+        (known.keys-keys.ensures.codes ∙ ap (codes_key s.seed.now) known.transformed-transformed.ensures.value)
+        (known.keys-keys.ensures.cipher ∙ ap (cipher_key s.seed.now) known.transformed-transformed.ensures.value) in
+    absurd (known.read_blocks-text.ensures.accepts known.in_err-text.field-0 text known.in_err-text.is blocks)
+
+pub open_container-returns-in_err-packed-clause-failure {𝓁} : open_container-returns-in_err-packed-clause-failure-goal {𝓁}
+open_container-returns-in_err-packed-clause-failure known e a content failed holds =
+    let (h, head, rest) = known.in_ok-header.field-0 in
+    let read = known.read_header-header.ensures.value known.in_ok-header.field-0 known.in_ok-header.is in
+    let (hash, after) = known.in_ok-hash.field-0 in
+    let (mark, sealed) = known.in_ok-head_code.field-0 in
+    let s = known.in_ok-settings.field-0 in
+    let d = known.in_ok-composite.field-0 in
+    let codes = known.keys-keys.result.codes in
+    let key = known.keys-keys.result.cipher in
+    let settings = known.settings-settings.ensures.value s known.in_ok-settings.is in
+    let fields : known.deref.result.now ≡ h.fields = grind with_elements in
+    let (correct, (text, packed, blocks, cipher, compressed, size)) =
+      payload known.args.file.now known.args.secret.now known.args.limits.now a content
+        h head.now rest.now hash.now after.now mark.now sealed.now s d codes key holds read
+        (whole 32 rest.now hash.now after.now grind grind) grind
+        (whole 32 after.now mark.now sealed.now grind grind) grind grind
+        (subst (λ xs. Sets xs s) fields settings.0, settings.1, settings.2)
+        (known.composite.ensures.value d known.in_ok-composite.is)
+        (known.keys-keys.ensures.codes ∙ ap (codes_key s.seed.now) known.transformed-transformed.ensures.value)
+        (known.keys-keys.ensures.cipher ∙ ap (cipher_key s.seed.now) known.transformed-transformed.ensures.value) in
+    let actual = known.in_ok-text.field-0 in
+    let equal : known.deref-2.result.now ≡ text = (grind with_elements)
+          ∙ one-sealed codes codes 0 0 sealed.now sealed.now actual text
+              (known.read_blocks-text.ensures.value actual known.in_ok-text.is) blocks refl in
+    let expected = subst (IsCiphertext s.cipher key packed) (sym equal) cipher in
+    absurd (known.decrypted-packed.ensures.accepts known.in_err-packed.field-0 packed known.in_err-packed.is expected)
+
+pub open_container-returns-in_err-content-clause-failure {𝓁} : open_container-returns-in_err-content-clause-failure-goal {𝓁}
+open_container-returns-in_err-content-clause-failure known e a content failed holds =
+    let (h, head, rest) = known.in_ok-header.field-0 in
+    let read = known.read_header-header.ensures.value known.in_ok-header.field-0 known.in_ok-header.is in
+    let (hash, after) = known.in_ok-hash.field-0 in
+    let (mark, sealed) = known.in_ok-head_code.field-0 in
+    let s = known.in_ok-settings.field-0 in
+    let d = known.in_ok-composite.field-0 in
+    let codes = known.keys-keys.result.codes in
+    let key = known.keys-keys.result.cipher in
+    let settings = known.settings-settings.ensures.value s known.in_ok-settings.is in
+    let fields : known.deref.result.now ≡ h.fields = grind with_elements in
+    let (correct, (text, packed, blocks, cipher, compressed, size)) =
+      payload known.args.file.now known.args.secret.now known.args.limits.now a content
+        h head.now rest.now hash.now after.now mark.now sealed.now s d codes key holds read
+        (whole 32 rest.now hash.now after.now grind grind) grind
+        (whole 32 after.now mark.now sealed.now grind grind) grind grind
+        (subst (λ xs. Sets xs s) fields settings.0, settings.1, settings.2)
+        (known.composite.ensures.value d known.in_ok-composite.is)
+        (known.keys-keys.ensures.codes ∙ ap (codes_key s.seed.now) known.transformed-transformed.ensures.value)
+        (known.keys-keys.ensures.cipher ∙ ap (cipher_key s.seed.now) known.transformed-transformed.ensures.value) in
+    let actual = known.in_ok-text.field-0 in
+    let equal : known.deref-2.result.now ≡ text = (grind with_elements)
+          ∙ one-sealed codes codes 0 0 sealed.now sealed.now actual text
+              (known.read_blocks-text.ensures.value actual known.in_ok-text.is) blocks refl in
+    let expected = subst (IsCiphertext s.cipher key packed) (sym equal) cipher in
+    let plain = known.in_ok-packed.field-0 in
+    let same = one-ciphertext s.cipher key known.deref-2.result.now packed plain expected
+          (known.decrypted-packed.ensures.value plain known.in_ok-packed.is) in
+    absurd (known.unpacked-content.ensures.accepts known.in_err-content.field-0 content known.in_err-content.is
+      (subst (λ it. IsPacked s.is_packed it content) same compressed) size)

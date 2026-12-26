@@ -1,0 +1,63 @@
+-- Match the parts consumed by the reader to a witness for Holds.
+from Prim.Native.Nat use ℕ, ◌-◌, ◌^◌, ◌≤◌
+from Rattle.container.specs use
+    AreBounded, Holds, IsCiphertext, IsComposite, IsEnded, IsPacked, IsPossible, IsSealed, IsWithin,
+    Sets, cipher_key, code, codes_key, transformed, written_header
+from Rattle.container.specs.Lemmas.Blocks use digest-length
+from Rattle.container.specs.Lemmas.Composite use one-composite
+from Rattle.container.specs.Lemmas.Prefixes use one-header, split
+from Rattle.container.specs.Lemmas.Reading use mark-length
+from Rattle.container.specs.Lemmas.Settings use one-settings
+from Rattle.container.types use
+    header-Header as Header, keys-Secret as Secret, settings-Limits as Limits, settings-Settings as Settings
+from Rattle.sha256.specs use sha256
+from native.List use length
+from std.List use List, append_assoc, ◌++◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Read : (file : List ℕ) (h : Header) (head rest : List ℕ) → Type 0
+Read file h head rest =
+    (file ≡ head ++ rest) × (head ≡ written_header h) × IsEnded h.fields × (h.minor ≤ 1)
+
+pub align : (file : List ℕ) (h a : Header) (head rest codes sealed : List ℕ)
+    → Read file h head rest → IsEnded a.fields → a.minor ≤ 1
+    → (let w = written_header a in file ≡ w ++ sha256 w ++ code codes (2 ^ 64 - 1) w ++ sealed)
+    → (h ≡ a) × (rest ≡ sha256 head ++ (code codes (2 ^ 64 - 1) head ++ sealed))
+align file h a head rest codes sealed (first, is_head, ends, minor) valid small parts =
+    let w = written_header a in
+    let (header, tail) = one-header h a rest (sha256 w ++ (code codes (2 ^ 64 - 1) w ++ sealed))
+          ends valid minor small (ap (λ it. it ++ rest) (sym is_head) ∙ sym first ∙ parts ∙ simp append_assoc) in
+    (header, tail ∙ ap (λ it. sha256 it ++ (code codes (2 ^ 64 - 1) it ++ sealed))
+      (sym (is_head ∙ ap written_header header)))
+
+pub payload : (file : List ℕ) (secret : Secret) (limits : Limits) (a : Header) (content : List ℕ)
+    (h : Header) (head rest hash after mark sealed : List ℕ) (s : Settings) (composite codes key : List ℕ)
+    → Holds file secret limits a content → Read file h head rest
+    → rest ≡ hash ++ after → length hash ≡ 32 → after ≡ mark ++ sealed → length mark ≡ 32
+    → AreBounded limits → Sets h.fields s × IsWithin limits s.derivation × IsPossible s.derivation
+    → IsComposite secret composite
+    → codes ≡ codes_key s.seed.now (transformed s.derivation composite)
+    → key ≡ cipher_key s.seed.now (transformed s.derivation composite)
+    → (mark ≡ code codes (2 ^ 64 - 1) head)
+      × ((text packed : List ℕ) × IsSealed codes 0 sealed text × IsCiphertext s.cipher key packed text
+         × IsPacked s.is_packed packed content × (length content ≤ limits.content))
+payload file secret limits a content h head rest hash after mark sealed s composite codes key
+    (t, (d, y, n, q, other, cheap, valid, finishes, minor, source, (parts, chunks, encrypted), compressed, size))
+    read first width second count bounded settings own is_codes is_key =
+    let v = codes_key t.seed.now (transformed t.derivation d) in
+    let (header, tail) = align file h a head rest v y read finishes minor parts in
+    let left = (split hash (sha256 head) after (code v (2 ^ 64 - 1) head ++ y)
+          (width ∙ sym (digest-length head)) (sym first ∙ tail)).1 in
+    let (same, body) = split mark (code v (2 ^ 64 - 1) head) sealed y
+          (count ∙ sym (mark-length v head)) (sym second ∙ left) in
+    let st = one-settings limits h.fields s t bounded read.2 settings.0 settings.1 settings.2
+          (subst (λ it. Sets it.fields t) (sym header) other) cheap valid in
+    let cd = one-composite secret composite d own source in
+    let equal = is_codes ∙ (λ i. codes_key (st i).seed.now (transformed (st i).derivation (cd i))) in
+    let cipher = is_key ∙ (λ i. cipher_key (st i).seed.now (transformed (st i).derivation (cd i))) in
+    (same ∙ ap (λ it. code it (2 ^ 64 - 1) head) (sym equal),
+      (n, q,
+        subst (λ it. IsSealed it 0 sealed n) (sym equal) (subst (λ it. IsSealed v 0 it n) (sym body) chunks),
+        subst (λ it. IsCiphertext s.cipher it q n) (sym cipher)
+          (subst (λ it. IsCiphertext it.cipher (cipher_key t.seed.now (transformed t.derivation d)) q n) (sym st) encrypted),
+        subst (λ it. IsPacked it.is_packed q content) (sym st) compressed, size))

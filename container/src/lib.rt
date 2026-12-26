@@ -45,7 +45,11 @@ pub struct Opened<'a> {
 /// Opens the file. Nothing is decrypted before its authentication code is found right, and no key is derived before its cost
 /// is found within `limits`.
 pub fn open_container<'a>(file: &'a [u8], secret: &Secret, limits: &Limits) -> Result<Opened<'a>, Error>
-    ensures { (it : _) → result ≡ Ok it → specs.Holds file.now secret.now limits.now it.header it.content }
+    ensures failure {
+        (e header content : _) → result ≡ Err e → specs.Holds file.now secret.now limits.now header content
+            → (e ≡ types.errors-Error.KeyFile) × specs.UsesXml secret.now
+    }
+    ensures value { (it : _) → result ≡ Ok it → specs.Holds file.now secret.now limits.now it.header it.content }
 {
     let damaged = Error::Damaged(Place::Header);
     let (header, head, after) = read_header(file)?;
