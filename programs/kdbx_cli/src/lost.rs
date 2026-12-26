@@ -31,7 +31,8 @@ or MERGED has an entry version no source has.
 Exit 1: both copies changed a value that MERGED keeps in history, an entry moved into a bin,
 missing values from source history, repeated sources, a copy holding
 every MERGED version or a value put back in every copy before this merge. Exit 5 takes priority.
-Exit 0: each value is current, or in MERGED history after a later edit of the same value.
+Exit 0: each value is current or in MERGED history after an apparent replacement.
+An earlier merge can look like a later edit. Use --all to check replacements.
 Values are checked one by one, not as a pair: a password and its recovery code can end up in different versions.
 A whole earlier version can be gone. Earlier merges can hide a loss.
 Exit 3 for wrong credentials, 2 for other failures. Discard any partial output.";
@@ -624,7 +625,7 @@ impl Summary {
                     Change::Replaced { copy, entry, time } => {
                         let date = crate::saving::version_date(time);
                         // A previous merge can produce exactly this history.
-                        format!("replaced by a later edit (copy {copy}, entry {entry}, {date})")
+                        format!("appears to have been replaced (copy {copy}, entry {entry}, {date})")
                     }
                     Change::WentBack => "went back (check both)".to_string(),
                     Change::OlderWon => "an older edit won by date (check both)".to_string(),
@@ -684,8 +685,8 @@ impl Summary {
         }
         if !single {
             if self.replaced > 0 {
-                let (values, them) = if self.replaced == 1 { ("value was", "it") } else { ("values were", "them") };
-                self.urgent.push(format!("{} older {values} replaced by later edits and stay in MERGED history. Use --all to list {them}.", self.replaced));
+                let (values, them) = if self.replaced == 1 { ("value appears", "it") } else { ("values appear", "them") };
+                self.urgent.push(format!("{} {values} to have been replaced. An earlier merge can look like a later edit. Use --all to check {them} in MERGED history.", self.replaced));
             }
             if self.possible_overwrite {
                 self.urgent.push("This check may be empty. Verify that you have both originals.".to_string());

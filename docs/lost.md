@@ -91,10 +91,13 @@ recover it. A history limit can account for a missing version.
 If the check may be empty, verify the originals. Two paths may lead
 to the same file, or one copy may already contain the whole result.
 
-**0 - Nothing to do.** With the originals, all checked current fields
-and attachments are still current, or a later edit replaced them and
-they are in the history of MERGED. One line then counts the replaced
-values, and `--all` shows each with the date in UTC of the change.
+**0 - Check any replacements if the copies may have merged before.**
+All checked current fields and attachments are current in MERGED or
+still in its history. A count of replacements means the dates suggest
+a later edit. An earlier merge can leave the same history, even when
+the last password you typed is no longer current. Keep both copies.
+Run `./kdbx.sh lost --all result/A result/B result/MERGED` to see
+which values changed and the dates in UTC.
 This includes notes, user names, addresses, titles and custom fields.
 Each value from source history also occurs somewhere in the result.
 

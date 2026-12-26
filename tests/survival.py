@@ -74,8 +74,8 @@ ACTION = "Keep the copies. Use show FILE --number N for each reported entry. Rec
 def quiet(count):
     if not count:
         return []
-    values, them = ("value was", "it") if count == 1 else ("values were", "them")
-    return [f"{count} older {values} replaced by later edits and stay in MERGED history. Use --all to list {them}."]
+    values, them = ("value appears", "it") if count == 1 else ("values appear", "them")
+    return [f"{count} {values} to have been replaced. An earlier merge can look like a later edit. Use --all to check {them} in MERGED history."]
 
 
 def repeated_source(i):
@@ -236,7 +236,7 @@ def judge(program, sources, timelines, counts, changed):
                     # Ground truth from the unpruned event log, independent of both readers.
                     assert (copy, key[1:3]) not in changed, (copy, label, changed)
                     winner = list(timelines[2 - copy]).index(key[0]) + 1
-                    why = f"replaced by a later edit (copy {3 - copy}, entry {winner}, {why:%Y-%m-%d %H:%M:%S} UTC)"
+                    why = f"appears to have been replaced (copy {3 - copy}, entry {winner}, {why:%Y-%m-%d %H:%M:%S} UTC)"
                     replaced += state == "in history"
                 shown = f"{why}, {shown}"
             lines = absent if state == "missing" else expected
@@ -336,7 +336,7 @@ def prior_merge(program, source, latest, counts):
                 assert line.startswith(prefix + "current")
                 continue
             assert WARNING in lines[-1]
-            is_quiet = "replaced by a later edit" in line and "only in MERGED history" in line
+            is_quiet = "appears to have been replaced" in line and "only in MERGED history" in line
             assert result.returncode or is_quiet
             wanted = latest.get(key[1:3])
             if wanted == key[3]:
@@ -419,7 +419,7 @@ def signs(program):
         lines = lost(program, "A", "B", "M", status=1, covered=(1,))
         label = kind + (" at" if kind != "custom" else "") + " field 1"
         assert lines[0] == quiet(1)[0] and len(lines) == 2 and "0 older again, 1 replaced, 0 unclear." in lines[1], lines
-        line = f"Copy 2, entry 1, {label}: replaced by a later edit (copy 1, entry 1, 1997-05-23 16:01:50 UTC), only in MERGED history (merged entry 1)"
+        line = f"Copy 2, entry 1, {label}: appears to have been replaced (copy 1, entry 1, 1997-05-23 16:01:50 UTC), only in MERGED history (merged entry 1)"
         assert line not in lines and line in lost(program, "--all", "A", "B", "M", status=1, covered=(1,))
         write("M", 1, [old, fresh, (120, old[1]), (130, old[1])])
         assert alone(5) == [f"Entry 1, {label}: an older value is current again. Check the history."]
@@ -724,7 +724,7 @@ def changes(program):
     assert lines[-1] == "5 current, 0 older again, 0 replaced, 3 unclear. Of those needing a check, 3 missing, 0 only in history."
     assert len(lines) == 4 and all("copy 1, entry 1, 1997-05-23 16:01:50 UTC" in s for s in lines[:3])
     lines = lost(program, "--all", "A", "B", "M", status=5)
-    assert sum(": replaced by" in s and "missing" in s for s in lines) == 3
+    assert sum(": appears to have been replaced" in s and "missing" in s for s in lines) == 3
     save("M", [old])
     lines = lost(program, "--all", "B", "A", "M", status=5)
     assert all(s.startswith("Copy 2, entry 1") and BACK in s and "missing" in s for s in lines[:3])
