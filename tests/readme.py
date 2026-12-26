@@ -32,6 +32,11 @@ if len(sys.argv) == 2:
     if actual != expected.encode():
         sys.exit("README output differs from the archived example")
 
+    if demo("list", "--numbers", "example.kdbx") != b"1\n2\n":
+        sys.exit("unexpected entry numbers")
+    if demo("show", "example.kdbx", "--number", "2") != demo("show", "example.kdbx", "Work/Mail"):
+        sys.exit("number 2 does not show Work/Mail")
+
     # The walkthrough hides passwords. A wrong order of protected values can go unseen.
     for entry, passwords in [("Bank", [b"pretend-bank"]), ("Work/Mail", [b"pretend-mail", b"pretend-old-mail"])]:
         shown = demo("show", "--history", "--reveal", "example.kdbx", entry)

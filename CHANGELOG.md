@@ -1,14 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.6.1
 
-- Deriving a key with AES now encrypts both blocks together with AVX2 in
-  the proved build. Listing a file with 5.9 million rounds took 0.53 seconds,
-  down from 1.70 on the [same machine](docs/guarantees.md#time-for-an-aes-key).
-  The file format and round count stay the same.
-- Changing an entry with many fields, versions, tags or custom data takes time in proportion to its size.
-  With 16,000 fields it took 18 seconds and takes 0.2.
-- `kdbx_cli` refuses a file whose paths take more than 64 MiB together. A file of 94 KB could print 13 GB.
+- Files saved by 0.6.0 and 0.6.1 work in both versions. Keep a copy outside sync.
+- The proved build derives an AES key on both blocks together with AVX2.
+  [Listing a KeePassXC import](docs/guarantees.md#time-for-an-aes-key) took 0.62
+  seconds, down from 2.49. KeePassXC is still faster. Choose Argon2 in KeePassXC.
+  Saving keeps the file format and key settings.
+- Editing an entry with many fields, tags, custom items or retained versions
+  is faster. The program inserts the previous version in place. Removing
+  many old versions can still take time.
+- [Group and entry paths](docs/guarantees.md#long-paths) have a combined
+  64 MiB limit after escaping. For longer paths use `list --numbers FILE`,
+  then `show FILE --number N`. Numbers alone also work for `edit` and `remove`.
+  Check the entry first. Numbers can change after an edit or sync.
+- Check each merge with its own originals. The help now says so.
 
 ## 0.6.0
 

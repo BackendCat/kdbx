@@ -2,7 +2,7 @@
 
 module(
     name = "kdbx",
-    version = "0.6.0",
+    version = "0.6.1",
 )
 
 bazel_dep(name = "rattle")

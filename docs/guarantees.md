@@ -1,6 +1,6 @@
 # What kdbx promises
 
-The rows are about version 0.6.0. *Proof*: AnTT checked the contract of the function that is named, for every input. Most contracts say what holds
+The rows are about version 0.6.1. *Proof*: AnTT checked the contract of the function that is named, for every input. Most contracts say what holds
 **if** something comes out. That `open` and `read_content` refuse no file that fits the definitions in `specs` is proved too, given enough memory. That
 `Document::from_content`, `view` and `read_vault` then take it is only tested, also for what `seal` wrote. Of the terminal program two small
 decisions are proved, and the rest of what it does with files, screen and input rests on tests. **Nothing**: we mean it, and no check of ours holds it.
@@ -14,7 +14,7 @@ Tests are in `tests/`, named as `file: function`.
 |---|---|---|
 | The reader checks the header and every block through the empty block against their codes. After that block it accepts nothing or exactly 36 zero bytes. Adding or removing all 36 is undetectable | proof, tests | [Blocks](../container/specs/Lib.antt), `open_container`, `compare.py: damaged_files`, `wrong_files` |
 | For ChaCha20 with gzip the reader also accepts a member padded to 16 bytes. Each padding byte gives the count, from 1 to 16. Without gzip the reader strips nothing from ChaCha20. The writer pads only AES and stops at the empty block | proof, tests | [no-whole](../container/specs/Lemmas/Payload.antt), [Writes](../container/specs/Lib.antt), `compare.py: go_files` |
-| `list` shows every entry of the file, also those in the recycle bin, each with its own fields, or the file is refused | proof for the library, tests for what is printed | `read_vault`; `compare.py: own_files`, `program.py: printed_paths` |
+| `list` numbers every current entry, including those in the recycle bin, or refuses the list | proof for the library, tests for what is printed | `read_vault`; `compare.py: own_files`, `program.py: printed_paths` |
 | Files by KeePassXC 2.8 with Argon2 or AES, AES-256 or ChaCha20 are read | tests; **nothing** for KeePass 2, KeePassDX and Strongbox | `compare.py: by_keepassxc`, `by_keepass_rs` |
 | Every key file that KeePassXC makes is taken | tests | `compare.py: key_files`, `by_keepassxc` |
 | A file of version 3 or of another one that kdbx can't read is named as that, and not as a wrong password. If the password seems wrong, the message says that a hardware key could be missing | tests | `program.py: messages`, `compare.py: wrong_files` |
@@ -41,7 +41,7 @@ Tests are in `tests/`, named as `file: function`.
 | `edit` keeps the entry as it was, as its last earlier version, unless the limits of the file leave none. It says how many versions went, and whether the one just replaced is among them. An attachment above the limit in bytes, 6 MiB if the file says none, leaves none at any edit, so only the `.bak` has the old password | proof; tests for what is printed, and for how much a limit in bytes leaves | `set_fields` (`AreFieldsSet`), [the-replaced-stays-or-is-told](../specs/Lemmas/Revisions.antt); `revisions.py: growth`, `limited`, `edits.py: limits_of_keepassxc` |
 | An edit that changes no field writes nothing, so it pushes no version out. To empty a field that isn't there is such an edit | proof for the library, tests for the program | `set_fields` (`Compared`); `revisions.py: empty`, `saving.py: commands` |
 | `remove` moves the entry whole into the bin of the file, and deletes nothing. It makes a missing bin, or refuses if the file wants none | proof for the move, tests for the rest | `recycle`; `edits.py: every_edit`, `every_refusal`, `saving.py: commands` |
-| `add`, `edit` and `remove` name the path of the entry. If a number and a title are given and don't fit, nothing is done | tests | `saving.py: commands`, `program.py: names` |
+| `add`, `edit` and `remove` name the path or give the entry number for [long paths](#long-paths). If a number and a title are given and don't fit, nothing is done | tests | `saving.py: commands`, `program.py: names` |
 | Each save draws new random values, and never uses those of a save that failed | proof that they are used, tests that they differ | `IsRenewed`; `whole.py: is_fresh`, `after_an_error` |
 | A generated password has only the 64 characters, each as likely as the others | tests | `saving.py: generating` |
 | A new password that is empty or has no newline behind it is refused, as a program that broke off looks the same. Spaces stay. At a terminal it is typed twice, both have to be the same and the limit is 4,094 bytes. Linux can cut longer lines to 4,095 bytes and still give a newline | proof that only a line with a newline at its end gives one, tests for the rest | `before_lf`; `saving.py: password_lines`, `program.py: new_password_in_a_terminal` |
@@ -167,24 +167,48 @@ Supply one password per line for A and MERGED. A concurrent save can invalidate 
 `lost` holds the opened files together in memory. It clears its own password, key, content and
 field buffers on normal exit. Other copies can remain in memory or swap.
 
+## Long paths
+
+Each path repeats its group names. A 94 KB file could make `list` print 13 GB.
+The program counts bytes after escaping, including a slash after each
+group name, and counts each group prefix and each current entry path.
+The outermost name is absent. A hidden or repeated title counts as its
+printed label. The 64 MiB limit applies to these paths together. It does
+not limit numbers, field contents or the size of a `lost` report.
+
+Above the limit, `list`, `find`, `add` and selection by text stop with status 2.
+Run `list --numbers FILE` and then `show FILE --number N`. You can use a
+number alone for `edit` and `remove` too. Check the entry first and list
+again after any change. Adding a title or path to the number still asks
+the program to check both. `lost` uses entry numbers even on short paths.
+
+Save messages can be repeated on standard error. For a path over 32 MiB,
+`edit` and `remove` report the number instead and `add` refuses such a new path.
+These are program tests (`program.py`, `long_paths` and `numbered_history`).
+
 ## Time for an AES key
 
 Choose Argon2 in KeePassXC. With AES as the key derivation, each round
 encrypts two blocks again. A change derives the key three times, to open the
 file, to seal the change and to check the new file before replacing the old one.
 
-Median seconds on an AMD EPYC 9655P running Linux. We ran each command five
-times, reversing the order each time. The file had 25 entries. KeePassXC
-made the 5,882,353-round file by importing XML with `-p -t 100`. The other
-two use the same input with a fixed round count. Each edit renamed one entry
-in a fresh copy. Times include startup.
+Median elapsed seconds including startup on a shared AMD EPYC 9655P
+running Linux. We ran five sets of commands, reversing the order each time.
+KeePassXC CLI 2.7.6 imported 25 entries from XML with `-p -t 100` and chose
+6,250,000 AES rounds. Each edit renamed one entry in a fresh copy.
+Both kdbx programs reopened the KeePassXC edits and KeePassXC reopened
+theirs. All kept the same round count.
 
-| Command | AES rounds | 0.5.0 | Current source | KeePassXC CLI 2.7.6 |
-|---|---:|---:|---:|---:|
-| List | 60,000 | 0.018 | 0.006 | 0.023 |
-| List | 5,882,353 | 1.70 | 0.53 | 0.11 |
-| Edit | 5,882,353 | 5.45 | 1.61 | 0.21 |
-| List | 10,000,000 | 2.55 | 0.89 | 0.17 |
+| Command | 0.6.0 | 0.6.1 | KeePassXC CLI 2.7.6 |
+|---|---:|---:|---:|
+| List | 2.49 | 0.62 | 0.14 |
+| Edit | 6.96 | 1.71 | 0.22 |
+| `lost FILE` | 2.17 | 0.59 | No equivalent tested |
+
+KeePassXC is still faster with this AES setting. The difference depends
+on the number of rounds, the machine and its load. In a separate test with
+Argon2d (64 KiB, two passes, two lanes) and 4,000 extra fields on one entry, changing its title
+took 0.08 seconds in 0.6.1 and 1.84 seconds in 0.6.0.
 
 The proved build uses [AVX2 instructions](../sealing/aes/specs/Permute.antt)
 for both blocks together. The shuffles select bytes in registers. Branches and
@@ -269,7 +293,7 @@ Each successful change leaves the previous file as a full backup.
 - **That a killed run did nothing.** Look before you repeat an `add`, or there are two entries.
 - **That `.bak` files are cleared.** Every save adds one of full size. Delete old ones yourself, and keep a few.
 - **That two programs can write at once.** Close the others and pause what syncs the file.
-- **Safety from a program with the user's rights that is meant to harm**, or from one with more rights. Nothing is wiped from memory, and it can get into the swap.
+- **Safety from a program with the user's rights that is meant to harm**, or from one with more rights. Even after `lost` clears its own buffers, other copies can remain in memory or swap.
 - **That a program on top of the library leaves no core file.** Only the program can switch them off: `prctl_set_dumpable(4, 0)` before it asks for a password.
 - **Other attributes than the access list of Linux** after a save. Set them again.
 - **That an entry in the bin or an expired one is marked.** Another group can have the name of the bin. For both use KeePassXC.
@@ -277,7 +301,11 @@ Each successful change leaves the previous file as a full backup.
 - **Files that need a hardware key.**
 - **Any strength of key, or speed.** Over 1 GiB for Argon2 or 100 million rounds of AES is refused. Choose Argon2 in KeePassXC.
   [AES timings](#time-for-an-aes-key) vary with the round count and the machine.
-- **More than 64 MiB for the paths of all groups and entries together.** Each path repeats the names of its groups, so a file of 94 KB could print 13 GB. `kdbx_cli` refuses it.
+- **Unlimited listing.** See [long paths](#long-paths) for access by number above 64 MiB.
+- **A fixed time for an edit.** Many fields, tags, custom items and retained versions no longer
+  require repeated searches from the start of the document. The program still reads the whole
+  document and removes old versions one at a time. Dropping many versions can be slow.
+  See `program.py`, `long_entries` and `version_sizes`.
 - **That your own program saves safely with the library.** It gives bytes. Write them to a new file, open that again with `is_same_as`, and only then rename.
 - **That other programs read a file by the same rules.** The proof of one reading is about the definition in `container/specs`. In the tests KeePassXC and pykeepass read it as we do.
 - **That the document is valid XML,** beyond what the readers in the tests take. `xml/specs/Lib.antt` says what it lets pass.

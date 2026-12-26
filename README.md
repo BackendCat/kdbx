@@ -19,14 +19,14 @@ Start in an empty folder on x86-64 Linux with AVX2. The archive includes `exampl
 <!-- script -->
 ```sh
 (
-if test -e kdbx-0.6.0-linux-x86_64; then
-  echo "kdbx-0.6.0-linux-x86_64 already exists. Start in an empty folder." >&2
+if test -e kdbx-0.6.1-linux-x86_64; then
+  echo "kdbx-0.6.1-linux-x86_64 already exists. Start in an empty folder." >&2
   exit 1
 fi
-curl -fLO --fail-early "https://github.com/BackendCat/kdbx/releases/download/v0.6.0/kdbx-0.6.0-linux-x86_64.tar.gz{,.sha256}" &&
-sha256sum --quiet -c kdbx-0.6.0-linux-x86_64.tar.gz.sha256 &&
-tar -xf kdbx-0.6.0-linux-x86_64.tar.gz &&
-cd kdbx-0.6.0-linux-x86_64 &&
+curl -fLO --fail-early "https://github.com/BackendCat/kdbx/releases/download/v0.6.1/kdbx-0.6.1-linux-x86_64.tar.gz{,.sha256}" &&
+sha256sum --quiet -c kdbx-0.6.1-linux-x86_64.tar.gz.sha256 &&
+tar -xf kdbx-0.6.1-linux-x86_64.tar.gz &&
+cd kdbx-0.6.1-linux-x86_64 &&
 printf 'demo-only\n' | ./kdbx_cli list example.kdbx &&
 printf 'demo-only\n' | ./kdbx_cli show example.kdbx Work/Mail
 )
@@ -43,11 +43,12 @@ Work/Mail
 earlier versions: 1, which `--history` prints
 ```
 
-After the example, run `cd kdbx-0.6.0-linux-x86_64` to use `./kdbx.sh` from that folder.
+After the example, run `cd kdbx-0.6.1-linux-x86_64` to use `./kdbx.sh` from that folder.
 
 | Call | |
 |---|---|
 | `list FILE`, `find FILE TEXT` | Number and path of each entry, or of those that show this text. |
+| `list --numbers FILE` | One entry number per line, even when paths are too long to list. |
 | [`lost A B MERGED`](docs/lost.md) | Checks the fields and attachments of both originals after one merge. |
 | `lost FILE` | Looks for a value that returned after a different one in history. |
 | `show FILE ENTRY` | One entry. `--reveal` prints hidden values too, `--history` the earlier versions. |
@@ -57,6 +58,10 @@ After the example, run `cd kdbx-0.6.0-linux-x86_64` to use `./kdbx.sh` from that
 | `generate` | Prints a random password. `add` and `edit` take `--generate` to draw one, and all three `--length N`. |
 
 ENTRY is a title or path as `list` prints it, `--number N`, or both, which must fit. List again after any change or sync, as a number can be another entry then. `--help` has the rest.
+
+If the [paths exceed 64 MiB](docs/guarantees.md#long-paths), run `./kdbx.sh list --numbers FILE`.
+Use `./kdbx.sh show FILE --number 2` to check entry 2 before editing it.
+In the example, that shows Work/Mail. You can also use the number alone with `edit` and `remove`.
 
 Passwords come from standard input. To set an entry password, give it on its own line after the file password. If that is empty or has no newline at its end, it is refused, as a program that broke off looks the same. [kdbx.sh](programs/kdbx_cli/kdbx.sh) hides what is typed. At a terminal, give at most 4,094 bytes for a new entry password. Use a pipe for longer ones.
 
@@ -134,12 +139,12 @@ fn with_password(file: &[u8], secret: &Secret, title: &[u8], new: &[u8], now: u6
 
 ## Install
 
-The [example](#the-program) checks the download against the supplied checksum. This alone cannot tell who built it. To check [the build](.github/workflows/release.yml) before unpacking, use [gh](https://cli.github.com) 2.68 or later with `gh auth login` and `gh attestation verify kdbx-0.6.0-linux-x86_64.tar.gz --repo BackendCat/kdbx --signer-workflow BackendCat/kdbx/.github/workflows/release.yml --source-ref refs/tags/v0.6.0`.
+The [example](#the-program) checks the download against the supplied checksum. This alone cannot tell who built it. To check [the build](.github/workflows/release.yml) before unpacking, use [gh](https://cli.github.com) 2.68 or later with `gh auth login` and `gh attestation verify kdbx-0.6.1-linux-x86_64.tar.gz --repo BackendCat/kdbx --signer-workflow BackendCat/kdbx/.github/workflows/release.yml --source-ref refs/tags/v0.6.1`.
 
 Or build and prove it:
 
 1. Get [Bazelisk](https://bazel.build/install/bazelisk) as `bazel`, and Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56` in `.cache/upstream`. [rattle-prebuilt](https://github.com/BackendCat/rattle-prebuilt) has it built.
-2. `bazel build //programs/kdbx_cli`, which takes up to 14 GiB the first time.
+2. `bazel build //programs/kdbx_cli`. The first build also builds the compiler and checks the proofs. Allow extra disk space.
 3. `export KDBX_CLI=$PWD/bazel-bin/programs/kdbx_cli/kdbx_cli`, and run `programs/kdbx_cli/kdbx.sh`.
 
 For the library, copy `.bazelversion` and `.bazelrc` from here, and add this to your `MODULE.bazel`:
@@ -149,7 +154,7 @@ bazel_dep(name = "kdbx")
 git_override(
     module_name = "kdbx",
     remote = "https://github.com/BackendCat/kdbx.git",
-    tag = "v0.6.0",
+    tag = "v0.6.1",
 )
 
 bazel_dep(name = "passhash")
@@ -190,9 +195,9 @@ A file that needs a hardware key gives the error for a wrong password. Attachmen
 
 `Limits::USUAL` refuses files that want more than 1 GiB for Argon2, 32 GiB for memory times passes, 100 million rounds of AES, or 512 MiB of content. A document of more than 16,777,216 pieces is refused too. [Memory measurements](docs/guarantees.md#how-much-memory) include a file with 20,000 entries and three earlier versions each. With 67,454,283 decrypted bytes and a small key cost, listing took 115,160 KiB and removing one entry took 184,544 KiB. A large key cost, an attachment or a single large field can need more.
 
-**Choose Argon2 for the key.** For a file with 5.9 million rounds of AES, the current source build took
-[0.53 seconds to list and 1.61 seconds to edit](docs/guarantees.md#time-for-an-aes-key).
-KeePassXC took 0.11 and 0.21 seconds on the same machine. The 0.5.0 download uses the older, slower code.
+**Choose Argon2 for the key.** The [AES key calculation](docs/guarantees.md#time-for-an-aes-key)
+is faster in 0.6.1. KeePassXC is still faster on the file we imported.
+Saving keeps the file's key settings.
 
 ## What is proved
 
