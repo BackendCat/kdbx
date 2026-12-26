@@ -26,7 +26,7 @@ from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌, ◌⊎◌
 from std.Option use Option, none, some
-from std.Path use ◌≡◌
+from std.Path use refl, ◌≡◌
 
 -- What each function may do besides computing: also to be read and trusted.
 pub mod Allows
@@ -393,3 +393,7 @@ Holds file secret limits header content =
           × IsCiphertext settings.cipher (cipher_key seed key) packed text)
       × IsPacked settings.is_packed packed content
       × (length content ≤ limits.content))
+
+-- KDBX 4. A four-byte little-endian length precedes the end marker.
+end-marker : sized [ 13, 10, 13, 10 ] ≡ [ 4, 0, 0, 0, 13, 10, 13, 10 ]
+end-marker = refl
