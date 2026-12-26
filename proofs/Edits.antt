@@ -26,7 +26,7 @@ from Rattle.kdbx.crate.needs use
     edits-impl-Document-a-with_dropped_versions-loop-document-preserved-goal,
     edits-impl-Document-a-with_leaf-returns-goal,
     edits-impl-Document-a-with_leaf-with_filled-requires-goal,
-    edits-impl-Document-a-with_new_group-returns-goal,
+    edits-impl-Document-a-with_new_group-returns-clause-change-goal,
     edits-impl-Document-a-with_new_group-with_added-edited-requires-goal,
     edits-impl-Document-a-with_origin-returns-clause-origin-goal,
     edits-is_other-returns-goal,
@@ -245,14 +245,15 @@ pub edits-impl-Document-a-with_new_group-with_added-edited-requires {𝓁} : edi
 edits-impl-Document-a-with_new_group-with_added-edited-requires known =
     known.pieces-pieces.ensures.value known.in_ok-pieces.field-0 known.in_ok-pieces.is
 
-pub edits-impl-Document-a-with_new_group-returns {𝓁} : edits-impl-Document-a-with_new_group-returns-goal {𝓁}
-edits-impl-Document-a-with_new_group-returns known it found =
+pub edits-impl-Document-a-with_new_group-returns-clause-change {𝓁} : edits-impl-Document-a-with_new_group-returns-clause-change-goal {𝓁}
+edits-impl-Document-a-with_new_group-returns-clause-change known it found =
     let id = known.args.id.now in
     let now = known.args.now in
     let new = group_pieces known.args.name.now known.args.is_bin id now in
     let before = known.in_ok-before.field-0 in
     let after = known.in_ok-expected.field-0 in
-    let (is_it, is_view) = known.checked.ensures.value it found in
+    let (same_it, is_view) = known.checked.ensures.value known.in_ok-checked.field-0 known.in_ok-checked.is in
+    let is_it : it.0 ≡ known.in_ok-edited.field-0 = grind only (found, same_it) in
     let is_new : known.deref-3.result.now ≡ written_all new =
       grind (with_elements, known.group-new.ensures.value known.in_ok-new.field-0 known.in_ok-new.is) in
     let performed = known.with_added-edited.ensures.value known.in_ok-edited.field-0 new known.in_ok-edited.is is_new in
@@ -359,10 +360,10 @@ edits-impl-Document-a-recycle_at-returns known it found =
           let (is_outside, is_moved) = way.move_to_bin.ensures.value it (sym way.value-is ∙ found) in
           (before, (bin, inl refl, known.bin.ensures.some bin (known.in_ok-bin.is ∙ ap Ok way.in-Some.is), is_outside, is_moved))
       | inr way ↦
-          let grown = way.in_ok-grown.field-0 in
+          let grown = way.in_ok-grown.field-0.0 in
           let named = way.in_ok-named.field-0 in
           let ready = way.in_ok-ready.field-0 in
-          let view = way.in_ok-expected.field-0 in
+          let view = way.in_ok-grown.field-0.1 in
           let bin = way.in_ok-bin-3.field-0 in
           let (is_ready, is_view) = way.checked-ready.ensures.value way.in_ok-ready-2.field-0 way.in_ok-ready-2.is in
           let is_bin = way.bin-in-None.ensures.some bin
@@ -374,12 +375,12 @@ edits-impl-Document-a-recycle_at-returns known it found =
           (ready, (bin,
             inr (way.in_ok-stamp.field-0, way.later-stamp.ensures.value _ way.in_ok-stamp.is,
               (grown, named, known.bin.ensures.none (known.in_ok-bin.is ∙ ap Ok way.in-None.is),
-              way.with_new_group-grown.ensures.value grown way.in_ok-grown.is,
+              way.with_new_group-grown.ensures.change _ way.in_ok-grown.is,
               subst (λ text. IsLeafSet Within.Meta BIN text grown named) is_id
                 (way.with_leaf-named.ensures.value named way.in_ok-named.is),
               subst (λ text. IsLeafSet Within.Meta BIN_CHANGED text named ready) is_time
                 (way.with_leaf-ready.ensures.value ready way.in_ok-ready.is),
-              (view, view, way.view-expected.ensures.value view way.in_ok-expected.is, is_view, refl))),
+              (view, view, way.with_new_group-grown.ensures.view _ way.in_ok-grown.is, is_view, refl))),
             subst (IsBin bin) is_ready is_bin,
             subst (IsOutside known.args.entry bin) is_ready is_outside,
             subst (λ start. IsMoved known.args.entry bin known.args.minor known.args.next start it) is_ready is_moved))

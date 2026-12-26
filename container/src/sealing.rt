@@ -41,6 +41,7 @@ pub fn seal_container(
     }
     let transformed = transformed(&settings.derivation, &composite(secret)?, limits);
     let keys = keys(settings.seed, &transformed);
+    std::alloc::release_kept();
     let text = encrypted(settings.cipher, &keys.cipher, &packed(settings.is_packed, content));
 
     std::alloc::release_kept();

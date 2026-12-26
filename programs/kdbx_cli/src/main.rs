@@ -242,6 +242,7 @@ fn wait_for(time: u64) -> Result<String, Failure> {
 
 /// Opens what was written, as the next program will, and compares it with what was to be written.
 fn check(written: &[u8], expected: &Document, secret: &Secret) -> Result<(), String> {
+    std::alloc::release_kept();
     let opened = open(written, secret, &Limits::USUAL).map_err(|_| "the new file can't be opened again, so it was not used")?;
     let content = read_content(&opened.content).map_err(|_| "the new file can't be read again, so it was not used")?;
     std::alloc::release_kept();

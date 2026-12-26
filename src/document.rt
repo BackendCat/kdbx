@@ -57,6 +57,7 @@ impl<'a> Document<'a> {
     pub fn view(&self) -> Result<Vault<'a>, Error>
         ensures { (vault : _) → result ≡ Ok vault → IsViewOf self.now vault }
     {
+        std::alloc::release_kept();
         let binaries = binaries(&self.fields)?;
         let pieces = xml::tape(&self.text).ok_or(DAMAGED)?;
         let opened = protected(&pieces)?;
@@ -91,7 +92,11 @@ impl<'a> Document<'a> {
         let sealed = streamed(fresh.stream_key(), &opened);
         let fields = with_key(&self.fields, fresh.stream_key());
 
-        let mut text = Vec::with_capacity(pieces.byte_len());
+        let mut size = pieces.byte_len().saturating_add(self.mark.len());
+        for field in &fields {
+            size = size.saturating_add(5).saturating_add(field.value.len());
+        }
+        let mut text = Vec::with_capacity(size);
         write_fields(&fields, &mut text);
         text.extend_from_slice(self.mark);
         let text = with_values(&pieces, &sealed, text)?;
