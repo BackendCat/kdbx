@@ -32,14 +32,14 @@ Tests are in `tests/`, named as `file: function`.
 | A change alters what was asked for, the times of the entry and its history, and no other piece of the document, known to kdbx or not | proof | `Document::set_fields`, `add_entry`, `recycle` (`HasNewFields`, `IsNewEntry`, `IsRecycled`) |
 | Attachments, ciphers, packing and the cost of the key stay as they are | proof, tests | `Document::seal` (`IsSavedAs`, `IsRenewed`); `whole.py: changed` |
 | An entry that changes gets a later time than it had, also twice in one second or after a clock that was ahead: the time of the clock, or one second after the old one. So over any edits and moves its times only rise. The same goes for a group's new name and for the setting that names a new bin | proof; tests for missing times, and that a change after the last possible time is refused | `IsNext`, [edits-go-up](../specs/Lemmas/Revisions.antt), `HasNewName`, `RecycledAt`; `edits.py: clocks` |
-| If the new time of the entry is up to two seconds ahead of the clock, `edit` and `remove` wait for it before they write the file. If it is further ahead, they save and say until when | tests | `revisions.py: ahead`, `rollback` |
+| If the new time of the entry is up to two seconds ahead of the clock, `edit` and `remove` wait for it before they write the file. If it is further ahead, they save and say until when | tests | `revisions.py: ahead` |
 | `edit` keeps the entry as it was, as its last earlier version, unless the limits of the file leave none. It says how many versions went, and whether the one just replaced is among them | proof; tests for what is printed, and for how much a limit in bytes leaves | `set_fields` (`AreFieldsSet`), [the-replaced-stays-or-is-told](../specs/Lemmas/Revisions.antt); `revisions.py: growth`, `limited`, `edits.py: limits_of_keepassxc` |
 | An edit that changes no field writes nothing, so it pushes no version out. To empty a field that isn't there is such an edit | proof for the library, tests for the program | `set_fields` (`Compared`); `revisions.py: empty`, `saving.py: commands` |
 | `remove` moves the entry whole into the bin of the file, and deletes nothing. It makes a missing bin, or refuses if the file wants none | proof for the move, tests for the rest | `recycle`; `edits.py: every_edit`, `every_refusal`, `saving.py: commands` |
 | `add`, `edit` and `remove` name the path of the entry. If a number and a title are given and don't fit, nothing is done | tests | `saving.py: commands`, `program.py: names` |
 | Each save draws new random values, and never uses those of a save that failed | proof that they are used, tests that they differ | `IsRenewed`; `whole.py: is_fresh`, `after_an_error` |
 | A generated password has only the 64 characters, each as likely as the others | tests | `saving.py: generating` |
-| A new password that is empty or has no newline behind it is refused, as a program that broke off looks the same. Spaces stay. At a terminal it is typed twice, and both have to be the same | proof that only the newline is cut off, tests for the rest | `before_lf`; `saving.py: password_lines`, `program.py: new_password_in_a_terminal` |
+| A new password that is empty or has no newline behind it is refused, as a program that broke off looks the same. Spaces stay. At a terminal it is typed twice, and both have to be the same | proof that only a line with a newline at its end gives one, tests for the rest | `before_lf`; `saving.py: password_lines`, `program.py: new_password_in_a_terminal` |
 
 **Keep the file**
 
@@ -77,7 +77,7 @@ Tests are in `tests/`, named as `file: function`.
 | Beside a lock file of KeePassXC or KeePass, which they have while FILE is open there, no save takes place | tests | `saving.py: who_else` |
 | KeePassXC reads a changed file as it reads the same change made by hand | tests | `edits.py: edited` |
 | A file that KeePassXC wrote, with history, attachments and custom data, can be changed here, and KeePassXC gives the attachment back | tests | `whole.py: written_by_keepassxc` |
-| After an edit here, a merge in KeePassXC 2.8.0 with the file from before it keeps the edit, in either order | tests | `revisions.py: linear`, `rollback` |
+| After an edit here, a merge in KeePassXC 2.8.0 with the file as it was keeps the edit, in either order | tests | `revisions.py: linear`, `rollback` |
 | Two copies with changes of **different** entries: KeePassXC merged both changes, in either order. For one entry changed twice see [below](#two-computers) | tests of one example | `whole.py: merged` |
 | A save, and an edit that changes nothing, name each hidden file that a killed save left, or say that they can't look. They leave it there | tests | `saving.py: every_call`, `left_over`, `retry` |
 
@@ -91,7 +91,7 @@ This is what KeePassXC 2.8.0 did in our tests (`revisions.py`: `different_fields
 
 | One entry in two copies, A and B | After a merge, in either order |
 |---|---|
-| A new password in A. Seconds later new notes in B | The old password. The new one is only in the history if the file keeps 2 or 10 earlier versions, and **nowhere** if it keeps 1 or any number (`-1`) |
+| A new password in A. Seconds later new notes in B | The old password. The new one is only in the history if the file keeps up to 2 or 10 earlier versions, and **nowhere** if it keeps 1 or any number (`-1`) |
 | In the same second a new password in A, and in B another one or a new attachment | What was changed in the copy merged into. The other change is **nowhere** |
 | B is an old `.bak`, and gets a new user name | The old password with the new user name. The later password is only in the history, with 10 versions kept |
 | The entry is dated ahead, as after a wrong clock. KeePassXC changes it in B, and dates that by the clock | The change in B is lost, and **nowhere** if the file keeps 1 earlier version. A later edit of B here doesn't bring it back and gives no warning |

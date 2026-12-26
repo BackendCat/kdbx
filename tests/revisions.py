@@ -63,9 +63,7 @@ def rollback():
     for slots in (1, 10):
         fixture(FUTURE, max_items=slots)
         shutil.copyfile(A, B)
-        output = edit(B, "after")
-        check("one second past the old time", versions(B)[0].mtime.timestamp(), FUTURE + 1)
-        check("warning on a clock rollback", "after 20360718-132001 UTC" in output, True)
+        edit(B, "after")
         for target in both():
             check(f"rollback into {target.name} with {slots} slots", passwords(MERGED), ["after", BASE])
 
