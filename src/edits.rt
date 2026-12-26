@@ -73,8 +73,10 @@ impl<'a> Document<'a> {
         let left = self.versions_left(&before, entry, limits)?;
         let kept = self.with_history(entry, left)?;
         let written = kept.with_fields(entry, &fields)?;
+        drop(kept);
         let next = self.later(Within::Times(entry), &MODIFIED, now)?;
         let timed = written.with_times(entry, false, next)?;
+        drop(written);
         timed.check_time(entry, &MODIFIED, next)?;
         let (expected, dropped, replaced_dropped) = with_set(before, entry, fields, limits, left).ok_or(Error::NotThere)?;
         let document = checked(timed, &expected)?;
@@ -95,6 +97,8 @@ impl<'a> Document<'a> {
         let new = writing::entry(&fields, id, now)?;
         let edited = self.with_added(&pieces, place, Within::Group(group), &new)?;
         let expected = with_added(before, entries_before(&elements, place, None), group, fields).ok_or(Error::Unwritable)?;
+        drop(elements);
+        drop(pieces);
         checked(edited, &expected)
     }
 
@@ -117,6 +121,7 @@ impl<'a> Document<'a> {
         self.refuse_unknown_inside(entry)?;
         let said = self.with_origin(entry, minor)?;
         let timed = said.with_times(entry, true, now)?;
+        drop(said);
 
         let pieces = timed.pieces()?;
         let elements = outline(&pieces)?;
@@ -124,6 +129,9 @@ impl<'a> Document<'a> {
         let place = end_of_entries(&elements, &found(&elements, Within::Group(group))?)?;
         let at = entries_before(&elements, place, Some(own));
         let moved = timed.with_moved(&pieces, own.start, own.end.saturating_add(1), place, entry, group)?;
+        drop(elements);
+        drop(pieces);
+        drop(timed);
         let expected = with_filed(before, entry, group, at).ok_or(Error::NotThere)?;
         moved.check_time(at, &MODIFIED, now)?;
         moved.check_time(at, &MOVED, now)?;
@@ -161,7 +169,9 @@ impl<'a> Document<'a> {
                 let grown = self.with_new_group(0, name, true, bin_id, now)?;
                 let named = grown.with_leaf(Within::Meta, &BIN, &to_base64(bin_id))?;
                 let ready = named.with_leaf(Within::Meta, &BIN_CHANGED, &writing::time(stamp)?)?;
+                drop(named);
                 let ready = checked(ready, &grown.view()?)?;
+                drop(grown);
                 let bin = ready.bin()?.ok_or(Error::Unwritable)?;
                 ready.move_to_bin(entry, bin, minor, next)
             }
@@ -179,8 +189,11 @@ impl<'a> Document<'a> {
         let text = writing::time(next)?;
         let named = self.with_leaf(Within::Group(group), &NAME, &writing::escaped(name)?)?;
         let ready = named.with_container(Within::Group(group), &TIMES, times)?;
+        drop(named);
         let changed = ready.with_leaf(times, &MODIFIED, &text)?;
+        drop(ready);
         let edited = changed.with_leaf(times, &ACCESSED, &text)?;
+        drop(changed);
         let expected = with_renamed(before, group, name.to_vec()).ok_or(Error::NotThere)?;
         checked(edited, &expected)
     }
@@ -207,6 +220,8 @@ impl<'a> Document<'a> {
         let new = writing::group(name, is_bin, id, now)?;
         let edited = self.with_added(&pieces, own.end, Within::Group(parent), &new)?;
         let expected = with_group(before, groups_before(&elements, own.end), parent, name.to_vec()).ok_or(Error::Unwritable)?;
+        drop(elements);
+        drop(pieces);
         checked(edited, &expected)
     }
 
@@ -219,6 +234,7 @@ impl<'a> Document<'a> {
         let count = self.version_count(entry)?;
         let ready = self.with_container(Within::Entry(entry), &HISTORY, Within::History(entry))?;
         let kept = ready.with_version(entry)?;
+        drop(ready);
         kept.with_dropped_versions(entry, count.saturating_add(1).saturating_sub(left))
     }
 
@@ -329,7 +345,9 @@ impl<'a> Document<'a> {
         let times = Within::Times(entry);
         let ready = self.with_container(Within::Entry(entry), &TIMES, times)?;
         let changed = ready.with_leaf(times, &MODIFIED, &text)?;
+        drop(ready);
         let seen = changed.with_leaf(times, &ACCESSED, &text)?;
+        drop(changed);
         if moves { seen.with_leaf(times, &MOVED, &text) } else { Ok(seen) }
     }
 
@@ -342,6 +360,7 @@ impl<'a> Document<'a> {
         }
         let view = self.view()?;
         let home = view.entries.get(entry).ok_or(Error::NotThere)?.group;
+        drop(view);
         let id = id_in(&self.pieces()?, Within::Group(home), &ID, Error::Unsupported(Feature::GroupId(home)))?.ok_or(DAMAGED)?;
         self.with_leaf(Within::Entry(entry), &ORIGIN, &to_base64(&id))
     }
@@ -382,6 +401,7 @@ impl<'a> Document<'a> {
         if is_open(&pieces[..start], Within::Group(bin)).ok_or(DAMAGED)? {
             return Err(Error::Unsupported(Feature::InBin));
         }
+        drop(pieces);
         self.move_at(entry, bin, minor, now)
     }
 

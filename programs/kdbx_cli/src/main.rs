@@ -114,6 +114,7 @@ fn look(task: &Task, file: &[u8], secret: &Secret) -> Result<(), Failure> {
     let opened = open(file, secret, &Limits::USUAL)?;
     let content = read_content(&opened.content)?;
     let vault = read_vault(&content)?;
+    drop(content);
     let mut rows = rows(&vault);
     match task {
         Task::Find(text) => {
@@ -151,6 +152,7 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
                 Some(path) => the_group(&vault, path)?,
                 None => 0,
             };
+            drop(rows);
             let mut fields = new_fields(&document, &[], Some(title), values)?;
             // KeePass writes these five in each entry.
             for name in [b"Title".as_slice(), b"UserName", b"Password", b"URL", b"Notes"] {
@@ -159,6 +161,7 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
                 }
             }
             let path = path(&vault, group, &fields);
+            drop(vault);
             let clock = now()?;
             (document.add_entry(group, fields, &new()?, clock)?, format!("the entry was added: {path}"), clock, None)
         }
@@ -168,27 +171,29 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
             let path = printed_path(&vault, &vault.entries[row.index]);
             let fields = new_fields(&document, has, title.as_ref(), values)?;
             let clock = now()?;
+            let history = document.future_history(&vault, row.index, clock);
+            drop(vault);
             let Some(edit) = document.set_fields(row.index, fields, &document.history_limits()?, clock)? else {
                 return report::report(format!("already so, so nothing was written: {path}"), None, None, target.unchanged()?);
             };
             let kept = if edit.replaced_dropped { "removed" } else { "kept" };
             let versions = format!("earlier versions removed: {}. The version just replaced was {kept}.", edit.dropped);
-            let history = document.future_history(&vault, row.index, clock);
             (edit.document, format!("the entry was changed: {path}\n{versions}"), edit.modified, history)
         }
         Task::Remove(entry) => {
             let row = the_row(&vault, rows, entry)?;
             let clock = now()?;
-            let time = document.move_time(row.index, clock)?;
-            let changed = document.recycle(row.index, b"Recycle Bin", &new()?, opened.header.minor, clock)?;
             let history = document.future_history(&vault, row.index, clock);
             let path = printed_path(&vault, &vault.entries[row.index]);
+            drop(vault);
+            let time = document.move_time(row.index, clock)?;
+            let changed = document.recycle(row.index, b"Recycle Bin", &new()?, opened.header.minor, clock)?;
             (changed, format!("the entry was moved to the recycle bin: {path}"), time, history)
         }
         _ => return Ok(()),
     };
 
-    drop(vault);
+    drop(document);
 
     let fresh = Fresh::draw().map_err(|_| no_randomness())?;
     let file = changed.seal(&opened.header, secret, &Limits::USUAL, fresh)?;
