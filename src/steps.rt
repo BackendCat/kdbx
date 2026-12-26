@@ -58,6 +58,7 @@ impl<'a> Document<'a> {
         let (front, rest) = pieces.cut(from);
         let back = if from == to { rest } else { pieces.cut(to).1 };
         let size = front.len().saturating_add(one.len()).saturating_add(two.len()).saturating_add(back.len());
+        std::alloc::release_kept();
         let mut text = Vec::with_capacity(size);
         text.extend_from_slice(front);
         text.extend_from_slice(one);

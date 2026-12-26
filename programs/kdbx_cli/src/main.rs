@@ -140,11 +140,13 @@ fn look(task: &Task, file: &[u8], secret: &Secret) -> Result<(), Failure> {
 fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> {
     let opened = open(&target.old, secret, &Limits::USUAL)?;
     let content = read_content(&opened.content)?;
+    std::alloc::release_kept();
     let document = Document::from_content(&content)?;
     drop(content);
     let prefix = document.prefix();
     let document = document.on_prefix(&prefix)?;
     drop(opened.content);
+    std::alloc::release_kept();
     let vault = document.view()?;
     let rows = rows(&vault);
 
@@ -165,6 +167,7 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
             let path = path(&vault, group, &fields);
             drop(vault);
             let clock = now()?;
+            std::alloc::release_kept();
             let changed = document.add_entry(group, fields, &new()?, clock)?;
             drop(document);
             (changed, format!("the entry was added: {path}"), clock, None)
@@ -178,6 +181,7 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
             let history = document.future_history(&vault, row.index, clock);
             drop(vault);
             let limits = document.history_limits()?;
+            std::alloc::release_kept();
             let Some(edit) = document.setting_fields(row.index, fields, &limits, clock)? else {
                 return report::report(format!("already so, so nothing was written: {path}"), None, None, target.unchanged()?);
             };
@@ -192,17 +196,20 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
             let path = printed_path(&vault, &vault.entries[row.index]);
             drop(vault);
             let time = document.move_time(row.index, clock)?;
+            std::alloc::release_kept();
             let changed = document.recycling(row.index, b"Recycle Bin", &new()?, opened.header.minor, clock)?;
             (changed, format!("the entry was moved to the recycle bin: {path}"), time, history)
         }
         _ => return Ok(()),
     };
 
+    std::alloc::release_kept();
     let fresh = Fresh::draw().map_err(|_| no_randomness())?;
     let file = changed.seal(&opened.header, secret, &Limits::USUAL, fresh)?;
     let ahead = wait_for(time)?;
     let warning = if ahead.is_empty() { history.map(history_warning) } else { None };
     let message = message + &ahead;
+    std::alloc::release_kept();
     let saved = target.replace(&file, now()?, |written| check(written, &changed, secret)).map_err(|trouble| match trouble {
         // Only the old file may have the old password, so nobody should delete it unwarned.
         Trouble::Unclear(names) => {
@@ -238,6 +245,7 @@ fn wait_for(time: u64) -> Result<String, Failure> {
 fn check(written: &[u8], expected: &Document, secret: &Secret) -> Result<(), String> {
     let opened = open(written, secret, &Limits::USUAL).map_err(|_| "the new file can't be opened again, so it was not used")?;
     let content = read_content(&opened.content).map_err(|_| "the new file can't be read again, so it was not used")?;
+    std::alloc::release_kept();
     let document = Document::from_content(&content).map_err(|_| "the new file can't be read again, so it was not used")?;
     if document.is_same_as(expected) { Ok(()) } else { Err("the new file is another document, so it was not used".to_string()) }
 }

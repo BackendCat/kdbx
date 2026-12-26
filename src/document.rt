@@ -60,6 +60,7 @@ impl<'a> Document<'a> {
         let binaries = binaries(&self.fields)?;
         let pieces = xml::tape(&self.text).ok_or(DAMAGED)?;
         let opened = protected(&pieces)?;
+        std::alloc::release_kept();
         let (groups, entries) = read_document(&pieces, &opened, &opened, binaries.len())?;
         if groups.is_empty() {
             return Err(DAMAGED);
@@ -104,6 +105,7 @@ impl<'a> Document<'a> {
         drop(pieces);
         drop(opened);
         drop(sealed);
+        std::alloc::release_kept();
         seal_container(header, &text, secret, limits, fresh)
     }
 }

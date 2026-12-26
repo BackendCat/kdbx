@@ -68,6 +68,7 @@ pub fn open_container<'a>(file: &'a [u8], secret: &Secret, limits: &Limits) -> R
     let text = read_blocks(sealed, &keys.codes)?;
     let packed = decrypted(settings.cipher, &keys.cipher, &text)?;
     drop(text);
+    std::alloc::release_kept();
     let content = unpacked(settings.is_packed, packed, limits.content)?;
     Ok(Opened { header, content })
 }
