@@ -50,6 +50,8 @@ file_password=$(pass show NAME | head -n 1) &&
   printf '%s\n%s\n' "$file_password" "$new_password" | ./kdbx.sh edit --password FILE ENTRY
 ```
 
+**Going back to 0.2?** Keep edits on 0.3. Both 0.2 versions can remove the password just replaced from the history without saying so when the file's limits require it. Keep the `.bak`. Saving with 0.2.0 also drops the file's access list and can give the group new rights. If you did that, check the rights of the file and its copies.
+
 **Three things can cost you a password:**
 
 1. **Another editor or a sync at the same time.** Close and pause them first. Two simultaneous saves can go unseen, even with status 0.
