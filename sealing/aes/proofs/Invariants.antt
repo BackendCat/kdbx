@@ -219,8 +219,10 @@ inverse-decrypt_four = record {
 abbrev pub chaining-all_are {𝓁} : chaining-all_are-given {𝓁, _}
 chaining-all_are = record {
   loop-byte = λ now.
-      now.byte-iterator ≡ replicate (length now.byte-iterator) now.wanted
-      → now.bytes.now ≡ replicate (length now.bytes.now) now.wanted;
+      (now.byte-iterator ≡ replicate (length now.byte-iterator) now.wanted
+        → now.bytes.now ≡ replicate (length now.bytes.now) now.wanted)
+      × (now.bytes.now ≡ replicate (length now.bytes.now) now.wanted
+        → now.byte-iterator ≡ replicate (length now.byte-iterator) now.wanted);
 }
 
 abbrev pub chaining-aes256_cbc_encrypt {𝓁} : chaining-aes256_cbc_encrypt-given {𝓁, _}

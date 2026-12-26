@@ -65,16 +65,16 @@ unfolding replicate
 copies zero b _ = tt
 copies (suc n) b small = (small, copies n b small)
 
-abbrev padded : List ℕ → List ℕ
+abbrev pub padded : List ℕ → List ℕ
 padded a = a ++ padding (length a)
 
-abbrev missing : List ℕ → ℕ
+abbrev pub missing : List ℕ → ℕ
 missing a = 16 - length a % 16
 
-whole : (a : List ℕ) → length (padded a) ≡ length a + missing a
+pub whole : (a : List ℕ) → length (padded a) ≡ length a + missing a
 whole a = length-append a (padding (length a)) ∙ ap (λ n. length a + n) (length-replicate (missing a) (missing a))
 
-final : (a : List ℕ) → get_or (padded a) (length (padded a) - 1) 0 ≡ missing a
+pub final : (a : List ℕ) → get_or (padded a) (length (padded a) - 1) 0 ≡ missing a
 final a =
     get_or-append_right a (padding (length a)) 0 (length (padded a) - 1) (omega (whole a))
     ∙ get_or-replicate (missing a) 0 (missing a) (omega (whole a))
@@ -98,3 +98,19 @@ one-cbc key iv a b valid fits width p q same =
       (joined b (padding (length b)) q (copies (missing b) (missing b) omega))
       width (omega only (whole a)) (omega only (whole b, count))
       (same ∙ ap (chained key iv (padded b)) count))
+
+pub padded-size : (key iv a : List ℕ) → length (cbc key iv (padded a)) ≡ length a + missing a
+unfolding cbc
+padded-size key iv a = omega only (size key iv (padded a) (length (padded a) / 16), whole a)
+
+pub recover : (key iv a out : List ℕ)
+    → Small key → Small iv → length iv ≡ 16 → Small a → Small out
+    → length out ≡ length (cbc key iv (padded a)) → cbc key iv out ≡ cbc key iv (padded a)
+    → out ≡ padded a
+unfolding cbc
+recover key iv a out valid fits width p q len same =
+    let equal = len ∙ padded-size key iv a ∙ sym (whole a) in
+    one-chain key iv out (padded a) (length (padded a) / 16) valid fits q
+      (joined a (padding (length a)) p (copies (missing a) (missing a) omega)) width
+      (omega only (equal, whole a)) (omega only (whole a))
+      (ap (chained key iv out) (ap (λ it. it / 16) (sym equal)) ∙ same)

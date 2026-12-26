@@ -6,6 +6,7 @@
 //! What differs, and why: AES-256 only, on one slice, so there is no state between calls.
 
 ghost { from native.List use replicate };
+ghost { from Rattle.aes.specs.Lemmas.Ranges use Small };
 
 use super::cipher::encrypt_four;
 use super::counter::xor;
@@ -62,7 +63,11 @@ fn encrypted(keys: &[State; 15], block: &[u8; 16], previous: &[u8; 16]) -> [u8; 
 /// The text whose encryption is `text`, without its padding. `None` if there is none: `text` is not made of whole
 /// blocks, is empty, or ends in something that is no padding.
 pub fn aes256_cbc_decrypt(key: &[u8; 32], iv: &[u8; 16], text: &[u8]) -> Option<Vec<u8>>
-    ensures {
+    ensures accepts {
+        result ≡ None → (plain : List ℕ) → Small plain
+            → specs.chaining.cbc key.now iv.now (plain ++ specs.chaining.padding (length plain)) ≡ text.now → ⊥
+    }
+    ensures value {
         (plain : _) → result ≡ Some plain
             → specs.chaining.cbc key.now iv.now (plain ++ specs.chaining.padding (length plain)) ≡ text.now
     }
@@ -87,7 +92,8 @@ pub fn aes256_cbc_decrypt(key: &[u8; 32], iv: &[u8; 16], text: &[u8]) -> Option<
 }
 
 fn all_are(bytes: &[u8], wanted: u8) -> bool
-    ensures { result ≡ true → bytes.now ≡ replicate (length bytes.now) wanted }
+    ensures accepts { result ≡ false → bytes.now ≡ replicate (length bytes.now) wanted → ⊥ }
+    ensures value { result ≡ true → bytes.now ≡ replicate (length bytes.now) wanted }
 {
     for &byte in bytes {
         if byte != wanted {

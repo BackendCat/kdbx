@@ -3,6 +3,10 @@ from RattleGenerated.Prelude use ThisTarget
 mod Chaining ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.aes.crate.needs use
+    chaining-aes256_cbc_decrypt-returns-then-not-all_are-clause-accepts-goal,
+    chaining-aes256_cbc_decrypt-returns-then-count-gt16-clause-accepts-goal,
+    chaining-aes256_cbc_decrypt-returns-then-len-ne0-clause-accepts-goal,
+    chaining-all_are-returns-then-byte-wanted-clause-accepts-goal,
     chaining-aes256_cbc_decrypt-returns-goal, chaining-aes256_cbc_encrypt-loop-rest-init-goal,
     chaining-aes256_cbc_encrypt-loop-rest-preserved-goal, chaining-aes256_cbc_encrypt-returns-goal,
     chaining-encrypted-returns-goal, chaining-padded-returns-goal, chaining-all_are-loop-byte-preserved-goal,
@@ -15,16 +19,18 @@ from Rattle.aes.specs.Counter use xor
 from Rattle.aes.specs.Lemmas.Chained use
     AreDecrypted, IsChainedTo, cbc-is, chained-all, chained-next, chained-none, front-decrypted, front-mask, grown, mask-cut, repeated-next,
     repeated-none, take-xor, xor-takes
+from Rattle.aes.specs.Lemmas.CBC use final, missing, padded, padded-size, recover, whole
+from Rattle.aes.specs.Lemmas.Ranges use from-bytes
 from Rattle.aes.specs.Lemmas.Schedule use cipher-is
 from Rattle.aes.specs.Repeated use repeated
 from Rattle.aes.specs.State use part
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.fips197.specs.Aes use cipher, expanded
 from native.List use
-    drop, drop-append, drop-drop, drop-take, drop_of_length-le, length, length-append, length-drop, length-take, lengths,
+    drop, drop_left, get_elem?, get_elem?-eq-get_or, drop-append, drop-drop, drop-take, drop_of_length-le, length, length-append, length-drop, length-take, lengths,
     replicate, take, take-add, take-replicate, take-append-drop, take-append_of_le, take-take, take_left, take_of_length-le
-from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
-from std.Option use some
+from std.List use List, [], head-eq_of_cons-eq, tail-eq_of_cons-eq, append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use some, some-injective
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 pub chaining-encrypted-returns {𝓁} : chaining-encrypted-returns-goal {𝓁}
@@ -108,13 +114,12 @@ chaining-aes256_cbc_encrypt-returns known =
 
 pub chaining-all_are-loop-byte-preserved {𝓁} : chaining-all_are-loop-byte-preserved-goal {𝓁}
 unfolding replicate
-chaining-all_are-loop-byte-preserved known behind =
+chaining-all_are-loop-byte-preserved known =
     let left = known.borrow-next.new in
     let front : known.loop-byte.byte-iterator ≡ known.args.wanted ∷ left = grind with_lists in
-    known.loop-byte.invariant (
-      front
-      ∙ ap (λ it. known.args.wanted ∷ it) behind
-      ∙ ap (λ it. replicate (length it) known.args.wanted) (sym front))
+    let size = ap (λ it. replicate (length it) known.args.wanted) front in
+    (λ behind. known.loop-byte.invariant.0 (front ∙ ap (λ it. known.args.wanted ∷ it) behind ∙ sym size),
+      λ all. tail-eq_of_cons-eq (sym front ∙ known.loop-byte.invariant.1 all ∙ size))
 
 pub chaining-whole_blocks-loop-rest-init {𝓁} : chaining-whole_blocks-loop-rest-init-goal {𝓁}
 chaining-whole_blocks-loop-rest-init known =
@@ -272,3 +277,56 @@ repeated-aes256_repeated-returns known =
     ∙ take-add 16 16 blocks
     ∙ (λ i. first i ++ second i)
     ∙ ap (λ n. repeated key n (take 16 halves) ++ repeated key n (drop 16 halves)) all
+
+last-count : (plain out : List ℕ) (count : ℕ) → out ≡ padded plain
+    → get_elem? out (length out - 1) ≡ some count → count ≡ missing plain
+last-count plain out count equal found =
+    let there = ap (λ it. get_elem? it (length it - 1)) equal in
+    some-injective _ _ (sym found ∙ there
+      ∙ get_elem?-eq-get_or (padded plain) 0 {n = length (padded plain) - 1} (omega only (whole plain))
+      ∙ ap some (final plain))
+
+pub chaining-all_are-returns-then-byte-wanted-clause-accepts {𝓁} : chaining-all_are-returns-then-byte-wanted-clause-accepts-goal {𝓁}
+unfolding replicate
+chaining-all_are-returns-then-byte-wanted-clause-accepts known _ same =
+    let left = known.borrow-next.new in
+    let first : known.loop-byte.byte-iterator ≡ known.in-Some.field-0.now ∷ left = grind with_lists in
+    let all = sym first ∙ known.loop-byte.invariant.1 same ∙ ap (λ it. replicate (length it) known.args.wanted) first in
+    known.if-byte-wanted.is (head-eq_of_cons-eq all)
+
+pub chaining-aes256_cbc_decrypt-returns-then-len-ne0-clause-accepts {𝓁} : chaining-aes256_cbc_decrypt-returns-then-len-ne0-clause-accepts-goal {𝓁}
+chaining-aes256_cbc_decrypt-returns-then-len-ne0-clause-accepts known _ plain small encrypted =
+    let key = known.args.key.now in
+    let iv = known.args.iv.now in
+    let size = sym (ap length encrypted) ∙ padded-size key iv plain in
+    grind (lengths, size)
+
+pub chaining-aes256_cbc_decrypt-returns-then-count-gt16-clause-accepts {𝓁} : chaining-aes256_cbc_decrypt-returns-then-count-gt16-clause-accepts-goal {𝓁}
+chaining-aes256_cbc_decrypt-returns-then-count-gt16-clause-accepts known _ plain small encrypted =
+    let key = known.args.key.now in
+    let iv = known.args.iv.now in
+    let out = known.whole_blocks-plain.result in
+    let count = known.element-value.value in
+    let same = recover key iv plain out (from-bytes key (grind with_elements)) (from-bytes iv (grind with_elements))
+          (grind lengths) small (from-bytes out (grind with_elements))
+          (known.whole_blocks-plain.ensures.length ∙ sym (ap length encrypted))
+          (known.whole_blocks-plain.ensures.value ∙ sym encrypted) in
+    let size = last-count plain out count same (grind with_elements) in
+    grind size
+
+pub chaining-aes256_cbc_decrypt-returns-then-not-all_are-clause-accepts {𝓁} : chaining-aes256_cbc_decrypt-returns-then-not-all_are-clause-accepts-goal {𝓁}
+chaining-aes256_cbc_decrypt-returns-then-not-all_are-clause-accepts known _ plain small encrypted =
+    let key = known.args.key.now in
+    let iv = known.args.iv.now in
+    let out = known.whole_blocks-plain.result in
+    let count = known.element-value.value in
+    let same = recover key iv plain out (from-bytes key (grind with_elements)) (from-bytes iv (grind with_elements))
+          (grind lengths) small (from-bytes out (grind with_elements))
+          (known.whole_blocks-plain.ensures.length ∙ sym (ap length encrypted))
+          (known.whole_blocks-plain.ensures.value ∙ sym encrypted) in
+    let size = last-count plain out count same (grind with_elements) in
+    let end : known.end.result ≡ length plain = grind (size, ap length same, whole plain) in
+    let tail : known.index.result.now ≡ drop known.end.result out = grind with_elements in
+    let bytes = tail ∙ (λ i. drop (end i) (same i)) ∙ drop_left plain (padding (length plain)) in
+    let width : length known.index.result.now ≡ missing plain = grind (with_elements, lengths, size) in
+    known.all_are.ensures.accepts known.if-not-all_are.is (bytes ∙ (λ i. replicate (sym width i) (sym size i)))
