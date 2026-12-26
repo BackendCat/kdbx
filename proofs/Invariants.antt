@@ -7,7 +7,7 @@ from Rattle.kdbx.crate.given use
     expected-below_new-given, expected-copied-given, expected-copied_fields-given, expected-in_new-given, expected-version_count-given,
     expected-with_value-given, expected-with_values-given,
     document-are_alike-given, document-with_key-given, document-with_values-given,
-    events-attribute-given, events-is_blank-given, events-read_events-given, vault-binaries-given, vault-pair-given,
+    events-attribute-given, events-is_blank-given, events-read_events-given, events-same_events-given, events-protected-given, vault-binaries-given, vault-pair-given,
     edits-has_no_other-given, edits-spaceless-given, standing-is_among-given, standing-placed-given, standing-standing_behind-given, standing-text_there-given,
     steps-is_whole-given, steps-marked-given, vault-read_document-given, vault-skip-given, writing-entry-given, writing-escaped-given
 from Rattle.kdbx.specs use Each, IsBinary, IsBlank, Nodes, Reads, Selects, binary_values, elements, flat, held, leaves
@@ -247,4 +247,24 @@ edits-impl-Document-a-with_fields = record {
 abbrev pub expected-copied_fields {𝓁} : expected-copied_fields-given {𝓁, _}
 expected-copied_fields = record {
   loop-field = λ now. now.fields ++ now.field-iterator ≡ now.source.now;
+}
+
+abbrev pub SeenSoFar : List Piece → List Piece → List Event → List ℕ → Type 0
+SeenSoFar pieces rest seen bytes =
+    (events : List Event) (sealed : List ℕ)
+    → Reads (length bytes) rest events sealed
+    → Reads 0 pieces (seen ++ events) (bytes ++ sealed)
+
+abbrev pub events-same_events {𝓁} : events-same_events-given {𝓁, _}
+events-same_events = record {
+  loop-left = λ now. (seen : List Event)
+      × SeenSoFar now.before.now now.left seen now.sealed
+      × SeenSoFar now.after.now now.right seen now.changed;
+  loop-left-measure = λ now. length now.left;
+}
+
+abbrev pub events-protected {𝓁} : events-protected-given {𝓁, _}
+events-protected = record {
+  loop-rest = λ now. Unit {0};
+  loop-rest-measure = λ now. length now.rest;
 }

@@ -6,7 +6,9 @@ from Rattle.kdbx_chacha20.specs use chacha20
 from Rattle.container.specs use values_of
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.kdbx.crate.invariants use SeenSoFar
 from Rattle.kdbx.crate.needs use
+    events-same_events-loop-left-preserved-goal, events-same_events-returns-goal,
     events-attribute-loop-it-preserved-goal, events-attribute-returns-goal, events-next-returns-goal,
     events-next-returns-in-Some-goal, events-only_text-returns-clause-some-goal,
     events-only_text-returns-in-Close-clause-some-goal,
@@ -191,3 +193,38 @@ events-next-returns known rest found =
             way.push-in-Open.ensures.value way.end-sealed
             (λ events sealed. start offset tag rest events sealed says more)
     ]
+
+-- An event that both cursors have passed can be forgotten.
+pub advance : (pieces rest after : List Piece) (seen added : List Event) (bytes more : List ℕ)
+    → SeenSoFar pieces rest seen bytes
+    → Steps (length bytes) rest after [] added bytes more
+    → SeenSoFar pieces after (seen ++ added) more
+advance pieces rest after seen added bytes more earlier (items, (own, same, grown, step)) events sealed reads =
+    let later = step events sealed (grind (lengths, grown, reads)) in
+    let all = earlier (items ++ events) (own ++ sealed) later in
+    grind only (same, grown, all, append_assoc)
+
+pub complete : (pieces rest : List Piece) (seen : List Event) (bytes : List ℕ)
+    → SeenSoFar pieces rest seen bytes → rest ≡ [] → Reads 0 pieces seen bytes
+complete pieces rest seen bytes earlier ended =
+    let all = earlier [] [] (subst (λ rest. Reads (length bytes) rest [] []) (sym ended) (nothing (length bytes))) in
+    grind only (all, append-nil)
+
+pub events-same_events-loop-left-preserved {𝓁} : events-same_events-loop-left-preserved-goal {𝓁}
+events-same_events-loop-left-preserved known =
+    let (seen, one, two) = known.loop-left.invariant in
+    let first = (known.next-left.ensures.value known.in_ok-left.field-0 known.in_ok-left.is).1 in
+    let second = (known.next-right.ensures.value known.in_ok-right.field-0 known.in_ok-right.is).1 in
+    let added = known.borrow-next.new in
+    (seen ++ added,
+      advance known.args.before.now known.loop-left.left known.in_ok-left.field-0 seen added known.loop-left.sealed
+        known.borrow-next-2.new one (grind (with_lists, first)),
+      advance known.args.after.now known.loop-left.right known.in_ok-right.field-0 seen added known.loop-left.changed
+        known.borrow-next-4.new two (grind (with_lists, second)))
+
+pub events-same_events-returns {𝓁} : events-same_events-returns-goal {𝓁}
+events-same_events-returns known _ =
+    let (seen, one, two) = known.loop-left.invariant in
+    let first = complete known.args.before.now known.loop-left.left seen known.loop-left.sealed one grind in
+    let second = complete known.args.after.now known.loop-left.right seen known.loop-left.changed two grind in
+    (seen, grind (with_lists, first), grind (with_lists, second))

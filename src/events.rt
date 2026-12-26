@@ -171,3 +171,49 @@ fn is_blank(text: &[u8]) -> bool
     }
     true
 }
+
+/// Read the two streams in lockstep. A completed pair of events need not stay in memory.
+pub fn same_events(before: &Tape<'_>, old: &[u8], after: &Tape<'_>, new: &[u8]) -> Result<(), Error>
+    ensures {
+        result ≡ Ok tt → (events : List _) × specs.Reads 0 before.now events old.now × specs.Reads 0 after.now events new.now
+    }
+{
+    let mut left = before.cursor();
+    let mut right = after.cursor();
+    let mut sealed = Vec::new();
+    let mut changed = Vec::new();
+    let mut a = Vec::new();
+    let mut b = Vec::new();
+    while !left.is_empty() {
+        if right.is_empty() {
+            return Err(Error::Unwritable);
+        }
+        a.clear();
+        b.clear();
+        left = next(left, &mut a, &mut sealed)?;
+        right = next(right, &mut b, &mut changed)?;
+        if a != b {
+            return Err(Error::Unwritable);
+        }
+    }
+    if !right.is_empty() || sealed != old || changed != new {
+        return Err(Error::Unwritable);
+    }
+    Ok(())
+}
+
+/// Collect just the protected bytes. The check reads the events of both documents.
+pub fn protected(pieces: &Tape<'_>) -> Result<Vec<u8>, Error> {
+    let mut sealed = Vec::new();
+    let mut rest = pieces.cursor();
+    while let Some((first, after)) = rest.split_first() {
+        rest = after;
+        let Piece::Open(tag) = first else { continue };
+        if is_protected(&tag)? {
+            let (text, behind) = only_text(after).ok_or(Error::Damaged(Place::Protected))?;
+            value(&tag, text, &mut sealed)?;
+            rest = behind;
+        }
+    }
+    Ok(sealed)
+}

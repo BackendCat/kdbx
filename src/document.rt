@@ -7,7 +7,7 @@ ghost { from Rattle.kdbx.specs.Document use AreAlike, IsOpenedAs, IsRestreamed, 
 ghost { from std.List use map };
 
 use super::content::{Content, read_content};
-use super::events::{is_protected, only_text, read_events};
+use super::events::{is_protected, only_text, protected, read_events, same_events};
 use super::vault::{STREAM_KEY, Vault, binaries, protected_values, read_document, streamed};
 use container::{Error, Field, Fresh, Header, Limits, Place, Secret, seal_container, write_fields};
 use encoding::{from_base64, to_base64};
@@ -27,7 +27,7 @@ impl<'a> Document<'a> {
     pub fn from_content(content: &Content<'a>) -> Result<Document<'a>, Error>
         ensures { (document : _) → result ≡ Ok document → IsOpenedAs content.now document }
     {
-        let (_, sealed) = read_events(&content.pieces)?;
+        let sealed = protected(&content.pieces)?;
         let opened = protected_values(content, &sealed)?;
         let text = with_values(&content.pieces, &opened)?;
         check(&content.pieces, &sealed, &xml::tape(&text).ok_or(DAMAGED)?, &opened)?;
@@ -67,7 +67,7 @@ impl<'a> Document<'a> {
         }
     {
         let pieces = xml::tape(&self.text).ok_or(DAMAGED)?;
-        let (_, opened) = read_events(&pieces)?;
+        let opened = protected(&pieces)?;
         let sealed = streamed(fresh.stream_key(), &opened);
         let fields = with_key(&self.fields, fresh.stream_key());
 
@@ -120,9 +120,8 @@ fn with_values(pieces: &Tape<'_>, values: &[u8]) -> Result<Vec<u8>, Error> {
 fn check(before: &Tape<'_>, old: &[u8], after: &Tape<'_>, new: &[u8]) -> Result<(), Error>
     ensures { result ≡ Ok tt → IsRestreamed before.now old.now after.now new.now }
 {
-    let (events, sealed) = read_events(before)?;
-    let (new_events, new_sealed) = read_events(after)?;
-    if sealed != old || new_sealed != new || events != new_events || !are_alike(before, after)? {
+    same_events(before, old, after, new)?;
+    if !are_alike(before, after)? {
         return Err(Error::Unwritable);
     }
     Ok(())
