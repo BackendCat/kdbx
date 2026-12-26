@@ -2,6 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.kdbx_chacha20.crate.needs use
+    apply-loop-i-preserved-goal, apply-returns-goal, chacha20_in_place-loop-rest-preserved-goal,
     block-loop-i-preserved-goal, block-returns-goal, chacha20-loop-i-preserved-goal,
     chacha20-loop-rest-preserved-goal, double_round-returns-goal, word-returns-goal
 from Rattle.kdbx_chacha20.specs use
@@ -12,7 +13,7 @@ from Rattle.kdbx_chacha20.specs.Lemmas.Steps use
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.core.specs.Numbers.Bits use of_little_endian
 from RattleLanguage.Target use address_space
-from native.List use drop, drop-take, drop_of_length-le, get_elem?, length, take
+from native.List use drop, drop-take, drop_of_length-le, get_elem?, length, take, take_of_length-le
 from std.List use List, [], append-nil, append_assoc, zip_with, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use some
@@ -124,3 +125,58 @@ chacha20-loop-rest-preserved known =
     ∙ append_assoc known.loop-rest.combined _ _
     ∙ ap (λ it. known.loop-rest.combined ++ it) (sym (combined-next key nonce rest number some_left))
     ∙ known.loop-rest.invariant
+
+pub apply-loop-i-preserved {𝓁} : apply-loop-i-preserved-goal {𝓁}
+apply-loop-i-preserved known =
+    let next : (known.loop-i.i + 1) % (address_space known.target) ≡ known.loop-i.i + 1 = grind in
+    rw next (zip-update bit_xor _ _ known.loop-i.text known.loop-i.i known.element-text.value known.element-mask.value
+      known.element-text.is known.element-mask.is known.loop-i.invariant)
+
+pub apply-returns {𝓁} : apply-returns-goal {𝓁}
+apply-returns known =
+    let n = known.loop-i.i in
+    let done : n ≡ length known.args.text.old = omega in
+    known.end-text
+    ∙ sym (take_of_length-le known.loop-i.text {i = n} (grind with_lists))
+    ∙ known.loop-i.invariant.0
+    ∙ (λ i. xor (take_of_length-le known.args.text.old {i = n} (omega done) i) (take (done i) known.args.mask.now))
+
+pub chacha20_in_place-loop-rest-preserved {𝓁} : chacha20_in_place-loop-rest-preserved-goal {𝓁}
+chacha20_in_place-loop-rest-preserved known tail =
+    let key = known.args.key.now in
+    let nonce = known.args.nonce.now in
+    let number = known.loop-rest.number in
+    let rest = known.loop-rest.rest.old in
+    let count = known.if-len-lt64.count in
+    let mask = known.bytes_of-mask.result in
+    let some_left : 0 < length rest = grind in
+    let sizes : (count ≡ length rest) ⊎ ((count ≡ 64) × (64 ≤ length rest)) =
+      elim known.if-len-lt64.branch [
+        | inl way ↦ inl (way.count-is ∙ way.len-count.ensures.value)
+        | inr way ↦ inr (way.count-is, omega (way.if-len-lt64.is, known.len.ensures.value))
+      ] in
+    let small : count ≤ 64 =
+      elim known.if-len-lt64.branch [
+        | inl way ↦ omega (way.count-is, way.len-count.ensures.value, way.if-len-lt64.is, known.len.ensures.value)
+        | inr way ↦ omega way.count-is
+      ] in
+    let is_mask : mask ≡ bytes_of (block key number nonce) =
+      known.bytes_of-mask.ensures.value ∙ ap bytes_of known.block.ensures.value in
+    let cut = known.split_at_mut-part.ensures.front in
+    let size : length known.split_at_mut-part.result.0.old ≡ count = grind with_lists in
+    let mask_bytes : known.deref.result.now ≡ mask = grind with_elements in
+    let here = known.end-part ∙ known.apply.ensures.value
+      ∙ (λ i. xor (cut i) (take (size i) (mask_bytes i)))
+      ∙ xor-all rest mask count small sizes known.bytes_of-mask.ensures.length
+      ∙ ap (xor (take 64 rest)) is_mask in
+    let left : known.split_at_mut-part.result.1.old ≡ drop 64 rest =
+      let cut : known.split_at_mut-part.result.1.old ≡ drop count rest = grind with_elements in
+      cut ∙ elim sizes [
+        | inl all ↦ drop_of_length-le rest {i = count} (omega all) ∙ sym (drop_of_length-le rest {i = 64} (omega (all, small)))
+        | inr (whole, _) ↦ ap (λ n. drop n rest) whole
+      ] in
+    let next : known.wrapping_add-number.result ≡ (number + 1) % 2 ^ 32 = grind in
+    let there = known.end-after ∙ tail
+      ∙ (λ i. combined key nonce (left i) (next i) (blocks_in (left i))) in
+    known.loop-rest.invariant (known.end-rest ∙ known.split_at_mut-part.ensures.writes_back
+      ∙ (λ i. here i ++ there i) ∙ sym (combined-next key nonce rest number some_left))

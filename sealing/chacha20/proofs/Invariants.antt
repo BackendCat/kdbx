@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.kdbx_chacha20.crate.given use block-given, bytes_of-given, chacha20-given
+from Rattle.kdbx_chacha20.crate.given use apply-given, block-given, bytes_of-given, chacha20-given, chacha20_in_place-given
 from Rattle.kdbx_chacha20.specs use blocks_in, bytes_of as written, combined, double_rounds, xor
 from native.List use drop, length, take
 from std.List use zip_with, ◌++◌
@@ -30,4 +30,19 @@ block = record {
 abbrev pub bytes_of {𝓁} : bytes_of-given {𝓁, _}
 bytes_of = record {
   loop-word = λ now. now.bytes ++ written now.word-iterator ≡ written now.words.now;
+}
+
+abbrev pub chacha20_in_place {𝓁} : chacha20_in_place-given {𝓁, _}
+chacha20_in_place = record {
+  loop-rest = λ now.
+      now.rest.new ≡ combined now.key.now now.nonce.now now.rest.old now.number (blocks_in now.rest.old)
+      → now.args.text.new ≡ combined now.key.now now.nonce.now now.args.text.old 0 (blocks_in now.args.text.old);
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub apply {𝓁} : apply-given {𝓁, _}
+apply = record {
+  loop-i = λ now.
+      (take now.i now.text.old ≡ xor (take now.i now.args.text.old) (take now.i now.mask.now))
+      × (drop now.i now.text.old ≡ drop now.i now.args.text.old);
 }

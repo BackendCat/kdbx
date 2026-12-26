@@ -8,6 +8,8 @@
 #![targets("x86_64-linux")]
 #![total]
 
+ghost { from native.List use take };
+
 /// Encrypts, and decrypts what it encrypted. A second text under the same key and nonce would give both away.
 ///
 /// The numbers of the blocks start over after 2^32 of them, so no text may be longer than 256 GiB.
@@ -105,4 +107,30 @@ fn bytes_of(words: &[u32; 16]) -> Vec<u8>
         bytes.extend_from_slice(&word.to_le_bytes());
     }
     bytes
+}
+
+/// Same stream, reusing the buffer after its blocks have been authenticated.
+/// The bounds on the length and the use of a nonce are those of `chacha20`.
+pub fn chacha20_in_place(key: &[u8; 32], nonce: &[u8; 12], text: &mut [u8])
+    ensures { text.new ≡ specs.chacha20 key.now nonce.now text.old }
+{
+    let mut rest = text;
+    let mut number = 0_u32;
+    while !rest.is_empty() {
+        let mask = bytes_of(&block(key, number, nonce));
+        let count = if rest.len() < 64 { rest.len() } else { 64 };
+        let (part, after) = rest.split_at_mut(count);
+        apply(part, &mask);
+        rest = after;
+        number = number.wrapping_add(1);
+    }
+}
+
+fn apply(text: &mut [u8], mask: &[u8])
+    requires { length text.old ≤ length mask.now }
+    ensures { text.new ≡ specs.xor text.old (take (length text.old) mask.now) }
+{
+    for i in 0..text.len() {
+        text[i] = text[i] ^ mask[i];
+    }
 }
