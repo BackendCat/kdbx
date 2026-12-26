@@ -1,5 +1,10 @@
 # Changelog
 
+## Not released yet
+
+- XML and 64-digit key files now use arithmetic instead of key-indexed lookups for hexadecimal and Base64.
+  The reader compares all 32 bytes of each header and block authentication code. Existing files need no conversion.
+
 ## 0.6.1
 
 - Files saved by 0.6.0 and 0.6.1 work in both versions. Keep a copy outside sync.

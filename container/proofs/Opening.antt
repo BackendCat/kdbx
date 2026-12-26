@@ -6,7 +6,7 @@ from Rattle.container.crate.needs use
     decrypted-returns-clause-accepts-goal,
     blocks-allowed_end-returns-goal, blocks-allowed_end-returns-clause-accepts-goal,
     blocks-read_blocks-returns-then-is_empty-clause-accepts-goal,
-    blocks-read_blocks-returns-then-not-eq-clause-accepts-goal,
+    blocks-read_blocks-returns-then-not-is_same-clause-accepts-goal,
     blocks-read_blocks-returns-in_err-block-clause-accepts-goal,
     blocks-read_blocks-returns-in_err-found-clause-accepts-goal,
     blocks-read_blocks-blocks-preserved-goal, blocks-read_blocks-returns-then-is_empty-goal,
@@ -208,8 +208,8 @@ blocks-read_blocks-returns-in_err-block-clause-accepts known e text failed valid
           (grind lengths ∙ sym size) (sym parts ∙ same)).1 in
     known.sized.ensures.accepts grind a tail fits body
 
-pub blocks-read_blocks-returns-then-not-eq-clause-accepts {𝓁} : blocks-read_blocks-returns-then-not-eq-clause-accepts-goal {𝓁}
-blocks-read_blocks-returns-then-not-eq-clause-accepts known e text failed valid =
+pub blocks-read_blocks-returns-then-not-is_same-clause-accepts {𝓁} : blocks-read_blocks-returns-then-not-is_same-clause-accepts-goal {𝓁}
+blocks-read_blocks-returns-then-not-is_same-clause-accepts known e text failed valid =
     let codes = known.args.codes.now in
     let rest = known.blocks.rest.now in
     let n = known.blocks.number in

@@ -23,6 +23,9 @@ tests/refused/code.sh             # plants bugs, which the proved build has to r
 python3 tests/readme.py           # the README shows its example as the file has it
 ```
 
+`tests/secret_time.txt` lists where the machine code may depend on a secret, and why. A script of [passhash](https://github.com/BackendCat/passhash) checks it, with
+`valgrind`, `gdb` and `objdump`: `python3 PASSHASH/tests/secret_time.py tests/secret_time.txt bazel-bin/programs/kdbx_cli/kdbx_cli`.
+
 The tests run a build without proofs. They need Rattle's library, compiled once, and the sources of passhash:
 
 ```sh

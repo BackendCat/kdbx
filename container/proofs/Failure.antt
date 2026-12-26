@@ -7,7 +7,7 @@ from Rattle.container.crate.needs use
     open_container-returns-in_err-head_code-clause-refuses_only_bad-goal,
     open_container-returns-then-not-eq-clause-refuses_only_bad-goal,
     open_container-returns-in_err-settings-clause-refuses_only_bad-goal,
-    open_container-returns-then-not-eq-2-clause-refuses_only_bad-goal,
+    open_container-returns-then-not-is_same-clause-refuses_only_bad-goal,
     open_container-returns-in_err-text-clause-refuses_only_bad-goal,
     open_container-returns-in_err-packed-clause-refuses_only_bad-goal,
     open_container-returns-in_err-content-clause-refuses_only_bad-goal
@@ -68,8 +68,8 @@ open_container-returns-in_err-settings-clause-refuses_only_bad known e a content
     absurd (known.settings-settings.ensures.accepts known.in_err-settings.field-0 s known.in_err-settings.is
       (grind only (ends, fields)) (subst (λ xs. Sets xs s) (sym fields) sets) cheap possible)
 
-pub open_container-returns-then-not-eq-2-clause-refuses_only_bad {𝓁} : open_container-returns-then-not-eq-2-clause-refuses_only_bad-goal {𝓁}
-open_container-returns-then-not-eq-2-clause-refuses_only_bad known e a content failed holds =
+pub open_container-returns-then-not-is_same-clause-refuses_only_bad {𝓁} : open_container-returns-then-not-is_same-clause-refuses_only_bad-goal {𝓁}
+open_container-returns-then-not-is_same-clause-refuses_only_bad known e a content failed holds =
     let (h, head, rest) = known.in_ok-header.field-0 in
     let read = known.read_header-header.ensures.value known.in_ok-header.field-0 known.in_ok-header.is in
     let (hash, after) = known.in_ok-hash.field-0 in
