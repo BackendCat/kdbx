@@ -348,7 +348,8 @@ Each successful change leaves the previous file as a full backup.
 - **Unlimited listing.** See [long paths](#long-paths) for access by number above 64 MiB.
 - **A fixed time for an edit.** Many fields, tags, custom items and retained versions no longer
   require repeated searches from the start of the document. The program still reads the whole
-  document and removes old versions one at a time. Dropping many versions can be slow.
+  document. It removes adjacent old versions together, but intervening comments
+  or other content can force separate passes.
   See `program.py`, `long_entries` and `version_sizes`.
 - **That your own program saves safely with the library.** It gives bytes. Write them to a new file, open that again with `is_same_as`, and only then rename.
 - **That other programs read a file by the same rules.** The proof of one reading is about the definition in `container/specs`. In the tests KeePassXC and pykeepass read it as we do.
