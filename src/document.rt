@@ -29,9 +29,27 @@ impl<'a> Document<'a> {
     {
         let sealed = protected(&content.pieces)?;
         let opened = protected_values(content, &sealed)?;
-        let text = with_values(&content.pieces, &opened, Vec::with_capacity(content.pieces.byte_len()))?;
+        let text = with_values(&content.pieces, &opened, Vec::with_capacity(content.pieces.byte_len()), None)?;
         check(&content.pieces, &sealed, &xml::tape(&text).ok_or(DAMAGED)?, &opened)?;
         Ok(Document { fields: content.fields.clone(), mark: content.mark, text })
+    }
+
+    /// Open the content read back from a save. Compare the open XML as it is
+    /// written and keep the matching bytes instead of making a third copy.
+    pub fn read_back<'b>(self, content: &Content<'b>) -> Result<Document<'b>, Error>
+        ensures {
+            (it : _) → result ≡ Ok it → IsOpenedAs content.now it × IsSameAs self it
+        }
+    {
+        let sealed = protected(&content.pieces)?;
+        let opened = protected_values(content, &sealed)?;
+        with_values(&content.pieces, &opened, Vec::new(), Some(&self.text))?;
+        check(&content.pieces, &sealed, &xml::tape(&self.text).ok_or(DAMAGED)?, &opened)?;
+        let no_key = [0; 64];
+        if with_key(&self.fields, &no_key) != with_key(&content.fields, &no_key) || self.mark != content.mark {
+            return Err(Error::Unwritable);
+        }
+        Ok(Document { fields: content.fields.clone(), mark: content.mark, text: self.text })
     }
 
     /// The inner header, attachments and optional byte order mark, apart from the XML.
@@ -99,7 +117,7 @@ impl<'a> Document<'a> {
         let mut text = Vec::with_capacity(size);
         write_fields(&fields, &mut text);
         text.extend_from_slice(self.mark);
-        let text = with_values(&pieces, &sealed, text)?;
+        let text = with_values(&pieces, &sealed, text, None)?;
 
         let content = read_content(&text)?;
         check(&pieces, &opened, &content.pieces, &sealed)?;
@@ -117,10 +135,16 @@ impl<'a> Document<'a> {
 
 /// The pieces as text, with `values` in the place of what the protected values hold, one after another.
 /// Whoever calls this looks at the result with `check`.
-fn with_values(pieces: &Tape<'_>, values: &[u8], mut text: Vec<u8>) -> Result<Vec<u8>, Error> {
+fn with_values(pieces: &Tape<'_>, values: &[u8], mut text: Vec<u8>, mut expected: Option<&[u8]>) -> Result<Vec<u8>, Error> {
     let mut left = values;
     let mut rest = pieces.cursor();
     while let Some((first, after)) = rest.split_first() {
+        if text.len() >= 16384 {
+            if let Some(bytes) = expected {
+                expected = Some(bytes.strip_prefix(text.as_slice()).ok_or(Error::Unwritable)?);
+                text.clear();
+            }
+        }
         write_piece(&first, &mut text);
         rest = after;
         let Piece::Open(tag) = first else { continue };
@@ -136,6 +160,11 @@ fn with_values(pieces: &Tape<'_>, values: &[u8], mut text: Vec<u8>) -> Result<Ve
         text.extend_from_slice(&to_base64(value));
         left = others;
         rest = after.split_first().ok_or(DAMAGED)?.1;
+    }
+    if let Some(bytes) = expected {
+        if text.as_slice() != bytes {
+            return Err(Error::Unwritable);
+        }
     }
     Ok(text)
 }

@@ -209,7 +209,7 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
     let warning = if ahead.is_empty() { history.map(history_warning) } else { None };
     let message = message + &ahead;
     std::alloc::release_kept();
-    let saved = target.replace(&file, now()?, |written| check(written, &changed, secret)).map_err(|trouble| match trouble {
+    let saved = target.replace(&file, now()?, |written| check(written, changed, secret)).map_err(|trouble| match trouble {
         // Only the old file may have the old password, so nobody should delete it unwarned.
         Trouble::Unclear(names) => {
             let extra = warning.as_ref().map(|line| format!("\n{line}")).unwrap_or_default();
@@ -241,13 +241,12 @@ fn wait_for(time: u64) -> Result<String, Failure> {
 }
 
 /// Opens what was written, as the next program will, and compares it with what was to be written.
-fn check(written: &[u8], expected: &Document, secret: &Secret) -> Result<(), String> {
+fn check(written: &[u8], expected: Document, secret: &Secret) -> Result<(), String> {
     std::alloc::release_kept();
     let opened = open(written, secret, &Limits::USUAL).map_err(|_| "the new file can't be opened again, so it was not used")?;
     let content = read_content(&opened.content).map_err(|_| "the new file can't be read again, so it was not used")?;
     std::alloc::release_kept();
-    let document = Document::from_content(&content).map_err(|_| "the new file can't be read again, so it was not used")?;
-    if document.is_same_as(expected) { Ok(()) } else { Err("the new file is another document, so it was not used".to_string()) }
+    expected.read_back(&content).map(|_| ()).map_err(|_| "the new file differs or can't be read again, so it was not used".to_string())
 }
 
 /// A field that the entry `has` stays as protected as it is, and for a new one the file says it.
