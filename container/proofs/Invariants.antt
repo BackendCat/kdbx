@@ -5,12 +5,14 @@ from Rattle.container.crate.given use
     blocks-read_blocks-given, blocks-write_blocks-given, dictionary-named-given, dictionary-with_salt-given,
     fields-is_ended-given, fields-write_fields-given, sealing-renewed-given, dictionary-read_dictionary-given, fields-only-given,
     fields-read_fields-given, key_file-contains-given, key_file-lowered-given,
-    key_file-attribute-given, key_file-next-given, key_file-without_spaces-given, key_file-without_zeros-given
+    key_file-attribute-given, key_file-next-given, key_file-without_spaces-given, key_file-without_zeros-given,
+    keys-is_same-given
 from Rattle.container.specs use
     Skipped, HasKinds, IsSealed, WrittenBlocks, NoneIsLast, Selects, contains, held, lowered, renewed, salted, typed, values_of, without_blanks, without_spaces, without_zeros,
     written_fields, written_items
 from native.List use drop, length, take
 from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use ◌↔◌
 from std.Path use ◌≡◌
 
 abbrev pub fields-read_fields {𝓁} : fields-read_fields-given {𝓁, _}
@@ -114,4 +116,9 @@ blocks-write_blocks = record {
 abbrev pub key_file-attribute {𝓁} : key_file-attribute-given {𝓁, _}
 key_file-attribute = record {
   loop-i = λ now. Skipped now.tag.now now.name.now now.i;
+}
+
+abbrev pub keys-is_same {𝓁} : keys-is_same-given {𝓁, _}
+keys-is_same = record {
+  loop-i = λ now. (now.difference ≡ 0) ↔ (take now.i now.left.now ≡ take now.i now.right.now);
 }

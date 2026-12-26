@@ -30,7 +30,7 @@ use blocks::read_blocks;
 use kdbx_chacha20::chacha20_in_place;
 use gzip::GzipError;
 use header::read_header;
-use keys::{code, composite, keys, transformed};
+use keys::{code, is_same, composite, keys, transformed};
 use settings::{Cipher, settings};
 use sha256::sha256;
 
@@ -61,7 +61,7 @@ pub fn open_container<'a>(file: &'a [u8], secret: &Secret, limits: &Limits) -> R
     let settings = settings(&header.fields, limits)?;
     let transformed = transformed(&settings.derivation, &composite(secret)?, limits);
     let keys = keys(settings.seed, &transformed);
-    if &code(&keys.codes, u64::MAX, head) != head_code {
+    if !is_same(&code(&keys.codes, u64::MAX, head), head_code) {
         return Err(Error::WrongKey);
     }
 

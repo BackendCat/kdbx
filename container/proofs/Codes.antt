@@ -1,0 +1,34 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Codes ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌%◌, ◌+◌, ◌≤◌
+from Rattle.container.crate.needs use keys-is_same-loop-i-preserved-goal, keys-is_same-returns-goal
+from Rattle.container.specs.Lemmas.Codes use one_more
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from RattleLanguage.Target use address_space
+from native.List use length, take, take_of_length-le
+from std.Path use sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = with_elements
+
+pub keys-is_same-loop-i-preserved {𝓁} : keys-is_same-loop-i-preserved-goal {𝓁}
+keys-is_same-loop-i-preserved known =
+    let i = known.loop-i.i in
+    let next : (i + 1) % (address_space known.target) ≡ i + 1 = grind in
+    rw (known.difference.is, next)
+      (one_more known.args.left.now known.args.right.now i known.element-left.value known.element-right.value
+        known.loop-i.difference known.element-left.is known.element-right.is known.loop-i.invariant)
+
+pub keys-is_same-returns {𝓁} : keys-is_same-returns-goal {𝓁}
+keys-is_same-returns known =
+    let i = known.loop-i.i in
+    let left = known.args.left.now in
+    let right = known.args.right.now in
+    let end : 32 ≤ i = known.loop-i-test.is in
+    let all_left : take i left ≡ left =
+      take_of_length-le left (omega only (end, known.ranges.left-length)) in
+    let all_right : take i right ≡ right =
+      take_of_length-le right (omega only (end, known.ranges.right-length)) in
+    (λ is. sym all_left ∙ known.loop-i.invariant.0 (grind only is) ∙ all_right,
+      λ same.
+        let none = known.loop-i.invariant.1 (all_left ∙ same ∙ sym all_right) in
+        grind only none)

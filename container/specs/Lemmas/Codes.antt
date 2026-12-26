@@ -1,0 +1,41 @@
+-- Two lists of bytes compared one by one.
+
+from Prim.Native.Nat use bit_or, bit_xor, ℕ, ◌+◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from native.Bits use bit_or-eq-zero_iff, bit_xor-eq-zero_iff
+from native.List use get_elem?, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌↔◌
+from std.Option use some
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+pushed_apart : (front back : List ℕ) (x y : ℕ)
+    → front ++ [ x ] ≡ back ++ [ y ]
+    → (front ≡ back) × (x ≡ y)
+pushed_apart [] [] x y same = (refl, cc)
+pushed_apart [] (b ∷ []) x y same = absurd cc
+pushed_apart [] (b ∷ c ∷ back) x y same = absurd cc
+pushed_apart (a ∷ []) [] x y same = absurd cc
+pushed_apart (a ∷ c ∷ front) [] x y same = absurd cc
+pushed_apart (a ∷ front) (b ∷ back) x y same =
+    let rest = pushed_apart front back x y (cc only same) in
+    let head : a ≡ b = cc only same in
+    (cc only (head, rest.0), rest.1)
+
+-- One more byte: no difference so far, and none here.
+pub one_more : (left right : List ℕ) (i x y difference : ℕ)
+    → get_elem? left i ≡ some x
+    → get_elem? right i ≡ some y
+    → (difference ≡ 0) ↔ (take i left ≡ take i right)
+    → (bit_or difference (bit_xor x y) ≡ 0) ↔ (take (i + 1) left ≡ take (i + 1) right)
+one_more left right i x y difference is_x is_y so_far =
+    let grown_left = take_next left i is_x in
+    let grown_right = take_next right i is_y in
+    (λ none.
+        let parts = (bit_or-eq-zero_iff difference (bit_xor x y)).0 none in
+        let same : x ≡ y = (bit_xor-eq-zero_iff x y).0 parts.1 in
+        grown_left ∙ rw (so_far.0 parts.0, same) (sym grown_right),
+      λ same.
+        let parts = pushed_apart _ _ x y (sym grown_left ∙ same ∙ grown_right) in
+        (bit_or-eq-zero_iff difference (bit_xor x y)).1
+          (so_far.1 parts.0, (bit_xor-eq-zero_iff x y).1 parts.1))

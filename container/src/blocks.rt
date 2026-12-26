@@ -2,7 +2,7 @@
 
 use super::errors::{Error, Place};
 use super::fields::{sized, write_sized};
-use super::keys::code;
+use super::keys::{code, is_same};
 
 /// What the blocks hold, one after another. Each code is checked before the block's bytes are used.
 pub fn read_blocks(sealed: &[u8], codes: &[u8; 64]) -> Result<Vec<u8>, Error>
@@ -16,7 +16,7 @@ pub fn read_blocks(sealed: &[u8], codes: &[u8; 64]) -> Result<Vec<u8>, Error>
         let damaged = Error::Damaged(Place::Block(number));
         let (found, after) = rest.split_first_chunk::<32>().ok_or(damaged)?;
         let (block, after) = sized(after).ok_or(damaged)?;
-        if &block_code(codes, number, block) != found {
+        if !is_same(&block_code(codes, number, block), found) {
             return Err(damaged);
         }
         if block.is_empty() {
