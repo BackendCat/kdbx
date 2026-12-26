@@ -17,8 +17,9 @@ import time
 
 import tracing
 from checking import BUILT, ENVIRONMENT, WORK, check, dump, report, run, skip, wait_until_it_has_read
+from model import time as stamp
 from sealing import Stream, content, seal
-from trees import complete
+from trees import complete, moment
 
 PROGRAM = BUILT / "kdbx_cli"
 FOLDER = WORK / "vault"
@@ -589,6 +590,39 @@ def failed_looks():
     check("the files are there", (backups() == [OLD], shown(FILE, "New one") is not None), (True, True))
 
 
+def what_status_4_tells():
+    """Only the old file has the old password, so whoever has to look learns what left the history, and that the entry is ahead."""
+    edit = ["edit", "--password", FILE, "Bank"]
+    message = ("the entry was changed: Bank\nearlier versions removed: 1. The version just replaced was removed.\nthe entry is ahead "
+               "of the clock. An edit in another program can be lost in a merge. Wait until after 20360718-132001 UTC.\n")
+    dated = "<LastModificationTime>{}</LastModificationTime>"
+    old = complete(Stream(b"i" * 64), max_items=0).replace(dated.format(moment(2)).encode(), dated.format(stamp(2_100_000_000)).encode())
+
+    def put_old():
+        fresh_folder()
+        FILE.write_bytes(seal(content(old, [b"attached"])))
+
+    put_old()
+    synced = 0
+
+    def visit(_, call, __):
+        nonlocal synced
+        synced += call == "fsync"
+        return errno.EIO if call == "fsync" and synced == 2 else None
+
+    status = tracing.trace([PROGRAM, *edit], TYPED, WORK, visit)
+    names_hold, _, told = (WORK / "error").read_text().partition("\nif FILE has this change:\n")
+    check("the disk fails after the exchange", (status, f"{FILE}: this change" in names_hold, told), (4, True, message))
+
+    put_old()
+    with open("/dev/full", "wb") as full:
+        done = subprocess.run([PROGRAM, *edit], input=TYPED, stdout=full, stderr=subprocess.PIPE, env=ENVIRONMENT, timeout=30)
+    [backup] = FOLDER.glob("*.bak")
+    first, _, told = done.stderr.decode().partition("\n")
+    check("full output, the message goes to the other", (done.returncode, first.startswith("the file is changed, but "), told),
+          (4, True, f"{message}the file as it was: {backup}\n"))
+
+
 def no_way_to_be_sure():
     """A file system without either step: nothing is changed."""
     fresh_folder()
@@ -710,6 +744,7 @@ writers_in_progress()
 nothing_removed_after_the_first_name()
 another_file_at_the_hidden_name()
 failed_looks()
+what_status_4_tells()
 no_way_to_be_sure()
 full_disk()
 lost_report()

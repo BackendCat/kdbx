@@ -14,7 +14,7 @@ pub fn report(mut message: String, backup: Option<&Path>, left_over: io::Result<
     }
 
     // Try both even if the first fails.
-    let printed = output(message);
+    let printed = output(message.clone());
     let warned = match left_over {
         Ok(paths) => paths.iter().try_for_each(|path| {
             let path = shown_path(path);
@@ -24,7 +24,7 @@ pub fn report(mut message: String, backup: Option<&Path>, left_over: io::Result<
     };
     printed.and(warned).map_err(|error| {
         let prefix = if backup.is_some() { "the file is changed, but " } else { "" };
-        Failure { message: format!("{prefix}the report can't be written: {error}"), status: failure_status(backup.is_some()) }
+        Failure { message: format!("{prefix}the report can't be written: {error}\n{message}"), status: failure_status(backup.is_some()) }
     })
 }
 

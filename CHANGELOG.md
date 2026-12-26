@@ -17,6 +17,7 @@ What breaks for scripts:
 - **A new password of an entry needs its newline.** Without one it is refused, as a program that broke off looks the same. The password of the file
   may still end without.
 - **Status 4 instead of 2 if FILE was saved and the report could not be written.** Status 2 now always means that this command did not save FILE.
+  With status 4 the error text also has what the change did to the history.
 - `generate`, `list`, `find`, `show` and `--help` return 2 if the output is closed or can't be written.
 - `edit` prints a line more: how many earlier versions went, and whether the one just replaced is among them.
 

@@ -182,7 +182,11 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
     let fresh = Fresh::draw().map_err(|_| no_randomness())?;
     let file = changed.seal(&opened.header, secret, &Limits::USUAL, fresh)?;
     let message = message + &wait_for(time)?;
-    let saved = target.replace(&file, now()?, |written| check(written, &changed, secret))?;
+    let saved = target.replace(&file, now()?, |written| check(written, &changed, secret)).map_err(|trouble| match trouble {
+        // Only the old file may have the old password, so nobody should delete it unwarned.
+        Trouble::Unclear(names) => Trouble::Unclear(format!("{names}\nif FILE has this change:\n{message}")),
+        not_done => not_done,
+    })?;
     report::report(message, Some(&saved.backup), saved.left_over)
 }
 
