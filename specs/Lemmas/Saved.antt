@@ -1,0 +1,70 @@
+-- A save witnesses the reverse relation as well. This speaks of the
+-- document meaning of the bytes, independently of reader success.
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.container.specs use AreBounded, Holds, IsRenewed
+from Rattle.container.specs.Lemmas.Reading use one-reading
+from Rattle.container.types use
+    fields-Field as Field, fresh-Fresh as Fresh, header-Header as Header, keys-Secret as Secret, settings-Limits as Limits
+from Rattle.kdbx.specs use IsContent
+from Rattle.kdbx.specs.Document use
+    AreAlike, IsInProtected, IsOpenedAs, IsRestreamed, IsSameAs, IsSavedAs, IsSealedAs, is_text, rekeyed
+from Rattle.kdbx.types use content-Content as Content, document-Document as Document
+from Rattle.xml.types use pieces-Piece as Piece
+from native.Bool use eqb
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], map, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+there : (xs ys : List Piece) (i : ℕ) (x : Piece) → length xs ≡ length ys → get_elem? xs i ≡ some x
+    → (y : Piece) × (get_elem? ys i ≡ some y)
+there [] _ _ _ _ found = absurd (grind only found)
+there (_ ∷ _) [] _ _ size _ = absurd omega
+there (_ ∷ _) (y ∷ _) zero _ _ _ = (y, refl)
+there (_ ∷ xs) (_ ∷ ys) (suc i) x size found = there xs ys i x omega found
+
+protected : (xs ys : List Piece) (i : ℕ) → AreAlike xs ys → IsInProtected xs i → IsInProtected ys i
+protected xs ys i alike (j, (tag, next, at, says)) =
+    let (y, found) = there xs ys j (Piece.Open tag) alike.0 at in
+    elim (alike.1 j (Piece.Open tag) y at found) [
+      | inl same ↦ (j, (tag, next, found ∙ ap some (sym same), says))
+      | inr changed ↦ absurd (grind only changed.0)
+    ]
+
+back : (xs ys : List Piece) → AreAlike xs ys → AreAlike ys xs
+back xs ys alike =
+    (sym alike.0, λ i b a q p.
+      elim (alike.1 i a b p q) [
+        | inl same ↦ inl (sym same)
+        | inr changed ↦ inr (changed.1, changed.0, protected xs ys i alike changed.2)
+      ])
+
+again : (key : List ℕ) (fields : List Field)
+    → map (rekeyed key) fields ≡ map (rekeyed key) (map (rekeyed key) fields)
+again key [] = refl
+again key (f ∷ fs) =
+    let value : (rekeyed key f).value.now ≡ (rekeyed key (rekeyed key f)).value.now = grind in
+    let same : rekeyed key f ≡ rekeyed key (rekeyed key f) =
+          λ i. record { id = f.id; value = record { now = value i } } in
+    λ i. same i ∷ again key fs i
+
+pub opens-as : (doc : Document) (key : List ℕ) (content : Content) → IsSealedAs doc key content
+    → (other : Document) × IsOpenedAs content other × IsSameAs doc other
+opens-as doc key content (fields, mark, (pieces, (opened, sealed, valid, values, (alike, (events, before, after))))) =
+    (record { fields = content.fields; mark = content.mark; text = doc.text },
+      (refl, refl, (pieces, (sealed, opened, valid, values,
+        (back pieces content.pieces alike, (events, after, before))))),
+      ((key, again key doc.fields ∙ ap (map (rekeyed key)) (sym fields)), sym mark, refl))
+
+pub saved-reading : (doc : Document) (old : Header) (secret : Secret) (limits : Limits)
+    (fresh : Fresh) (file : List ℕ) (header : Header) (text : List ℕ)
+    → AreBounded limits → IsSavedAs doc old secret limits fresh file → Holds file secret limits header text
+    → IsRenewed fresh old header
+      × ((content : Content) × ((other : Document) × IsContent text content × IsOpenedAs content other × IsSameAs doc other))
+saved-reading doc old secret limits fresh file header text bounded
+    (new, (bytes, (content, renewed, saved, parsed, sealed))) read =
+    let (head, same) = one-reading file secret limits {a = new} {b = header} {u = bytes} {v = text} bounded saved read in
+    let (other, opens, alike) = opens-as doc fresh.stream_key content sealed in
+    (subst (IsRenewed fresh old) head renewed, (content, (other, subst (λ it. IsContent it content) same parsed, opens, alike)))
