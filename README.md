@@ -68,13 +68,25 @@ file_password=$(pass show NAME | head -n 1) &&
   printf '%s\n%s\n' "$file_password" "$new_password" | ./kdbx.sh edit --password FILE ENTRY
 ```
 
-**Before updating**, keep a backup outside sync. Once kdbx 0.3 or later has saved a file, do not let a pre-0.3 version write it. Both 0.2 releases can silently drop the previous password when history is limited. Keep the `.bak`. Version 0.2.0 also drops the access list and can give the group new rights. Check the file and its copies if you used it.
+**Before updating**, [keep a checked copy outside sync](docs/guarantees.md#before-the-next-sync). Once kdbx 0.3 or later has saved a file, do not let a pre-0.3 version write it. Both 0.2 releases can silently drop the previous password when history is limited. Keep the `.bak`. Version 0.2.0 also drops the access list and can give the group new rights. Check the file and its copies if you used it.
 
 **Three things can cost you a password:**
 
 1. **Another editor or a sync at the same time.** Close and pause them first. Two simultaneous saves can go unseen, even with status 0.
 2. **A `.bak` deleted too early.** `edit` says how many earlier versions the limits of the file removed, and if the one just replaced is among them. Then only the `.bak` has the old password. With an attachment above the limit in bytes, usually 6 MiB, that is so at every edit of the entry.
-3. **A merge of copies from two computers.** Even with correct clocks, KeePassXC can silently lose a password. Keep both originals outside sync. Use **Save As** before merging. [Run `./kdbx.sh lost A B MERGED`](docs/lost.md) before editing the result. Status 5 means check now, 1 lists probable changes or warns about the originals, and 0 means no warning. An earlier merge, even by autosave, can already have lost a value.
+3. **A merge of copies from two computers.** Keep both originals outside sync. In KeePassXC use **Save As** before merging. [Check one merge](docs/lost.md) before editing the result.
+
+For example, we changed the Bank password in copy A of `example.kdbx`, then added a note to Bank in B.
+KeePassXC 2.8.0 merged them into a third file without warning. We ran `./kdbx.sh lost A B MERGED`.
+The first line explained why it returned 5.
+
+```text
+Copy 1, entry 1, password at field 3: went back (this copy is probably right), only in MERGED history (merged entry 1)
+```
+
+Bank had the note and the old password. Keep A and B and [recover into a separate copy](docs/lost.md#recover-into-a-separate-copy).
+Status 5 means check now. At 1, review the changes and the choice of originals.
+**Even 0 says nothing about earlier merges.** Autosave can already have overwritten an original.
 
 If an entry is ahead of the clock, wait as directed before changing it elsewhere. A **date in history** is different. Another copy with that version current can bring the old password back. If it wins, [recover on a separate copy](docs/guarantees.md#two-computers) with KeePassXC. Check it, then replace all working copies without merging again.
 

@@ -2,13 +2,17 @@
 
 ## 0.6.0
 
-- [`lost A B MERGED`](docs/lost.md) checks one merge against both originals.
-  It compares every current field and attachment, including unprotected notes.
-  Status 5 calls for attention now. Status 1 lists probable replacements or warns
-  about the choice of originals. Even status 0 can miss an earlier loss.
-- With only one file, `lost FILE` looks for a value that returned after a different one.
-  After a merge this gives 5, or 1 if every original already showed it.
-- The library adds `inventory` and `compare` for UUID and value comparisons.
+- From 0.5.0 you can use the same files in either version. Before the next
+  sync, [make a checked copy](docs/guarantees.md#before-the-next-sync).
+- [`lost A B MERGED`](docs/lost.md) compares the current fields and attachments
+  of both originals with the result of **one merge**. At 5 keep every copy and
+  check now. At 1 review likely replacements, the originals and any return to
+  an old value already visible in every copy. Even 0 can miss an earlier loss.
+- `lost FILE` only checks for a return to an older value. It gives 5 if it
+  finds one. Short history can hide a loss.
+- In a terminal, Ctrl+C in `kdbx.sh` restores echo and interrupts a calling
+  Bash script. In 0.5.0 the next line could run after you cancelled.
+- The library adds `inventory`, `compare` and `disposition` for checking copies.
 
 ## 0.5.0
 
