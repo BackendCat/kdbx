@@ -18,7 +18,7 @@ usage: kdbx_cli list [OPTIONS] [--numbers] FILE
 
 `lost` checks all current fields and attachments for one merge. With one file it looks for values put back.
 Give A and B as they were before it, then the separate result. Supply file passwords in order, even when equal.
-After another merge, compare with the originals from before the first one. See `lost --help` for file options and statuses.
+Check each merge with its own originals. See `lost --help` for file options and statuses.
 
 FILE is a KeePass file of version 4.0 or 4.1.
 TEXT of `find` is looked for in paths, in all fields but the hidden ones, and in the names of attachments. Capitals and

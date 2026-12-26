@@ -7,6 +7,8 @@ Keep those copies as A and B. Use a new, unused name for MERGED.
 In KeePassXC open A and **Save As MERGED before merging B**.
 Autosave can otherwise overwrite A. On the command line, make a new folder
 outside sync for the result. Here MERGED means `result/MERGED`.
+Type these commands in a terminal. In a script, give each command its own
+input. KeePassXC can read the passwords meant for `lost` from a shared pipe.
 
 ```sh
 mkdir -m 700 result &&

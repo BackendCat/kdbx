@@ -18,7 +18,7 @@ With one file look only for a value put back after a different value in history 
 Short or pruned history can hide a loss.
 Check one merge against the files as they were before it. Pause sync, close editors and merge into a new file.
 In KeePassXC use Save As before merging. Autosave can overwrite the original.
-After a second merge, compare with the files from before the first one.
+Check each merge with its own originals.
 Before each file use --key-file PATH and, if needed, --no-password.
 Copy 1 is A, copy 2 is B. Give each file its own password in order, even when equal. MERGED comes last.
 Skip key-only files. After the last password, scripts must end input. Extra input gives status 2.
