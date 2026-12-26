@@ -14,6 +14,25 @@ pub struct Header<'a> {
     pub fields: Vec<Field<'a>>,
 }
 
+impl Header<'_> {
+    /// Keep the header without keeping the file that it came from.
+    pub fn bytes(&self) -> Vec<u8>
+        ensures { result ≡ specs.written_header self.now }
+    {
+        write_header(self.minor, &self.fields)
+    }
+
+    pub fn on_bytes<'a>(&self, bytes: &'a [u8]) -> Result<Header<'a>, Error>
+        ensures { (it : _) → result ≡ Ok it → it ≡ self.now }
+    {
+        let (header, _, _) = read_header(bytes)?;
+        if header.minor != self.minor || header.fields != self.fields {
+            return Err(Error::Damaged(Place::Header));
+        }
+        Ok(header)
+    }
+}
+
 /// The header, its bytes, and what is behind it.
 pub fn read_header(file: &[u8]) -> Result<(Header<'_>, &[u8], &[u8]), Error>
     ensures accepts {
