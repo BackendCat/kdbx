@@ -2,8 +2,8 @@
 
 ## Not released yet
 
-- Reading a key file in XML or of 64 digits no longer depends on the key by a table or a branch, and the codes of a file are compared over all their 32 bytes.
-  Before, a program on the same processor that watched the cache could learn something about the key in the file.
+- XML and 64-digit key files now use arithmetic instead of key-indexed lookups for hexadecimal and Base64.
+  The reader compares all 32 bytes of each header and block authentication code. Existing files need no conversion.
 
 ## 0.6.1
 

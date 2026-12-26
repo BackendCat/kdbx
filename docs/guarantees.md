@@ -26,7 +26,7 @@ Tests are in `tests/`, named as `file: function`.
 | Every current field and attachment in the supplied source inventory has a verdict by entry UUID, kind, name and bytes. A current match takes priority over history, then absence | proof | [Survival](../specs/Survival.antt), [every_entry, every_slot, partition, matching_version](../proofs/Survival.antt) |
 | [`lost`](lost.md) assigns history to its enclosing entry, flags suspect changes and reports their location without printing values | tests | `survival.py` including `signs`, `autosave`, `metadata`, `random_merges` and `known_limit` |
 | Looking changes no file | tests | `program.py: looking` |
-| A crash leaves no core file with passwords, and other programs of the user can't read the memory of this one. If the system does not allow that, the program says so | tests, by what the kernel lets others see | `program.py: no_core_file` |
+| The CLI asks Linux to disable core dumps. It warns and continues if refused | test of process memory permissions and source inspection of the warning | `program.py: no_core_file` |
 | With `kdbx.sh`, Ctrl+C at the password or during output restores the terminal and interrupts a calling Bash script. Ctrl+Z can leave echo off | tests | `program.py: stopped_in_a_terminal` |
 
 **Change something**
@@ -294,10 +294,11 @@ Each successful change leaves the previous file as a full backup.
 - **That `.bak` files are cleared.** Every save adds one of full size. Delete old ones yourself, and keep a few.
 - **That two programs can write at once.** Close the others and pause what syncs the file.
 - **Safety from a program with the user's rights that is meant to harm**, or from one with more rights. Even after `lost` clears its own buffers, other copies can remain in memory or swap.
-- **That no time depends on the password.** Argon2 reads memory at places that depend on it, as RFC 9106 prescribes: Argon2d in all passes, Argon2id from the middle of the first
-  on. For the rest it is not proved. We ran `list` as in `tests/secret_time.txt` with the password and the keys marked. In the machine code, built by Rattle at 3237c14 for x86-64 with AVX2, no other jump,
-  address or division depended on them up to the right codes. Behind those, times depend on the content. With two random keys in a key file, the program took the same steps at
-  the same addresses until Argon2 began, in XML and as 64 digits. A key file of 32 raw bytes shows where it has a zero or a `<`.
+- **Constant time or complete erasure.** Argon2d uses password-dependent addresses throughout. Argon2id does so from halfway through the first pass.
+  In the listed `list` runs with Rattle 3237c14 on x86-64 with AVX2, the test reported no unlisted dependence before authentication.
+  See `tests/secret_time.txt` for exceptions. Parsing authenticated content depends on its bytes. The two sample XML and hexadecimal key inputs
+  do not cover all files. Recognition of raw 32-byte files can depend on their contents. Passwords and keys may remain in memory or swap.
+  The proof of `is_same` covers the equality result. It does not count instructions or memory reads.
 - **That a program on top of the library leaves no core file.** Only the program can switch them off: `prctl_set_dumpable(4, 0)` before it asks for a password.
 - **Other attributes than the access list of Linux** after a save. Set them again.
 - **That an entry in the bin or an expired one is marked.** Another group can have the name of the bin. For both use KeePassXC.
