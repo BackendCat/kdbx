@@ -1,6 +1,6 @@
 //! Where each element of a document is among its pieces. Whoever changes a document by this has to look at the result.
 
-use super::places::same;
+use super::places::{ASSOCIATION, AUTO_TYPE, CUSTOM_DATA, ID, ITEM, KEY, KEYS, ORIGIN, PROTECTION, TAGS, VALUE, WINDOW, same};
 use super::standing::{Standing, Within, inside};
 use container::{Error, Place as Damage};
 use xml::{Tape, Piece, meaning};
@@ -62,14 +62,15 @@ pub fn outline<'a>(pieces: &Tape<'a>, focus: Within) -> Result<Vec<Element<'a>>,
                 selected = Some(open.len().checked_add(1).ok_or(DAMAGED)?);
             }
         }
-        if selected.is_none() && matches!(standing.innermost(), Within::Entry(_)) && !matches!(place, Within::History(_)) {
+        let parent = open.last().copied();
+        let unselected = selected.is_none() && matches!(standing.innermost(), Within::Entry(_)) && !matches!(place, Within::History(_));
+        if unselected || (place == Within::Other && !needed(parent.and_then(|i| elements.get(i)), name)) {
             if !is_empty {
                 skipped = 1;
             }
             standing.pass(&piece).ok_or(DAMAGED)?;
             continue;
         }
-        let parent = open.last().copied();
         if !is_empty {
             open.push(elements.len());
         }
@@ -77,6 +78,35 @@ pub fn outline<'a>(pieces: &Tape<'a>, focus: Within) -> Result<Vec<Element<'a>>,
         standing.pass(&piece).ok_or(DAMAGED)?;
     }
     Ok(elements)
+}
+
+/// The outline only indexes the children an edit can ask for. In particular
+/// an unknown subtree stays in the text, even inside the selected entry.
+/// Namespace checks still visit every piece in the original span.
+fn needed(parent: Option<&Element<'_>>, name: &[u8]) -> bool {
+    let Some(parent) = parent else { return false };
+    match parent.place {
+        Within::Entry(_) => same(name, &ORIGIN) || same(name, &ID) || same(name, &TAGS) || same(name, &AUTO_TYPE) || same(name, &CUSTOM_DATA),
+        Within::Field(_) => same(name, &KEY) || same(name, &VALUE),
+        Within::Other => {
+            if same(parent.name, b"DeletedObjects") { return same(name, b"DeletedObject"); }
+            if same(parent.name, b"DeletedObject") { return same(name, &ID); }
+            if same(parent.name, &CUSTOM_DATA) {
+                return same(name, &ITEM);
+            }
+            if same(parent.name, &ITEM) {
+                return same(name, &KEY) || same(name, &VALUE);
+            }
+            if same(parent.name, &AUTO_TYPE) {
+                return same(name, &ASSOCIATION);
+            }
+            if same(parent.name, &ASSOCIATION) {
+                return same(name, &WINDOW) || same(name, &KEYS);
+            }
+            same(parent.name, &PROTECTION)
+        }
+        _ => true,
+    }
 }
 
 fn close(elements: &mut Vec<Element<'_>>, element: Option<usize>, end: usize) {
