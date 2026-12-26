@@ -18,9 +18,9 @@ pub fn report(mut message: String, backup: Option<&Path>, left_over: io::Result<
     let warned = match left_over {
         Ok(paths) => paths.iter().try_for_each(|path| {
             let path = shown_path(path);
-            warning(&format!("an earlier save was cut short and left {path}. `--help` says what to do with it"))
+            note(&format!("an earlier save was cut short and left {path}. `--help` says what to do with it"))
         }),
-        Err(error) => warning(&format!("whether an earlier save left a hidden file can't be seen: {error}")),
+        Err(error) => note(&format!("whether an earlier save left a hidden file can't be seen: {error}")),
     };
     printed.and(warned).map_err(|error| {
         let prefix = if backup.is_some() { "the file is changed, but " } else { "" };
@@ -38,7 +38,8 @@ fn output(mut line: String) -> io::Result<()> {
     io::write_all(OUTPUT, line.as_bytes())
 }
 
-fn warning(text: &str) -> io::Result<()> {
+/// For a person, beside the output, which a script may read.
+pub fn note(text: &str) -> io::Result<()> {
     io::write_all(ERROR, format!("note: {text}\n").as_bytes())
 }
 

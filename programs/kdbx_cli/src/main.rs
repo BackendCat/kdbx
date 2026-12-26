@@ -17,7 +17,7 @@ use kdbx::{
 };
 use listing::{Row, details, groups_at, has_text, is_label, is_printed_as, lines_of, named, path, printed_path, references, rows};
 use password::{generated, new_password, password};
-use report::print;
+use report::{note, print};
 use saving::{Target, Trouble, shown_path, stamp};
 use std::env;
 use std::io::{self, Write};
@@ -70,7 +70,7 @@ impl From<Trouble> for Failure {
 fn main() -> ExitCode {
     // Before a password is in memory. It also keeps the user's other programs from reading that.
     if linux::prctl_set_dumpable(SET_DUMPABLE, 0) != 0 {
-        note("the system doesn't let this program switch off core files, so a crash could write passwords to the disk");
+        let _ = note("the system doesn't let this program switch off core files, so a crash could write passwords to the disk");
     }
     let result = match request(env::args_os().skip(1).collect()) {
         Some(Request::Help) => print(vec![USAGE.to_string()]),
@@ -119,7 +119,9 @@ fn look(task: &Task, file: &[u8], secret: &Secret) -> Result<(), Failure> {
         Task::Show { entry, reveals, with_history } => {
             let row = the_row(&vault, rows, entry)?;
             print(details(&vault, row.index, *reveals, *with_history))?;
-            references(&vault, row.index, *with_history).iter().for_each(|line| note(line));
+            for line in references(&vault, row.index, *with_history) {
+                let _ = note(&line);
+            }
             Ok(())
         }
         _ => print(lines_of(&vault, &rows)),
@@ -283,11 +285,6 @@ fn the_row(vault: &Vault, mut rows: Vec<Row>, selector: &Selector) -> Result<Row
 
 fn nothing_found() -> Failure {
     Failure { message: "there is no such entry".to_string(), status: NOT_FOUND }
-}
-
-/// For a person, beside the output, which a script may read. Whoever doesn't read it loses nothing that the status says.
-fn note(text: &str) {
-    let _ = writeln!(io::stderr(), "note: {text}");
 }
 
 fn text(bytes: &[u8]) -> String {
