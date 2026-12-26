@@ -7,12 +7,17 @@ use std::path::PathBuf;
 
 pub const USAGE: &str = "\
 usage: kdbx_cli list [OPTIONS] FILE
+       kdbx_cli lost [--all] [OPTIONS] A [OPTIONS] B ... [OPTIONS] MERGED
        kdbx_cli find [OPTIONS] FILE TEXT
        kdbx_cli show [OPTIONS] [--reveal] [--history] FILE ENTRY
        kdbx_cli add [OPTIONS] [--group PATH] [--user-name TEXT] [--url TEXT] [--generate] FILE TITLE
        kdbx_cli edit [OPTIONS] [--title TEXT] [--user-name TEXT] [--url TEXT] [--password | --generate] FILE ENTRY
        kdbx_cli remove [OPTIONS] FILE ENTRY
        kdbx_cli generate [--length N]
+
+`lost` checks current passwords, protected fields and attachments for one merge.
+Give A and B as they were before it, then the separate result. Supply file passwords in order, even when equal.
+After another merge, compare with the originals from before the first one. See `lost --help` for file options and statuses.
 
 FILE is a KeePass file of version 4.0 or 4.1.
 TEXT of `find` is looked for in paths, in all fields but the hidden ones, and in the names of attachments. Capitals and
@@ -40,7 +45,7 @@ options: --key-file PATH  the key file that belongs to the password
 The password of the file is the first line of the input, and may end at EOF. A new one of an entry is a line of its own.
 End it with LF or CRLF: an empty or unfinished line is refused, and spaces stay. No password is taken as an argument, since
 other programs can see those. A terminal has to hide what is typed: `kdbx.sh` beside this program sees to that.
-Outside a terminal, `add`, `edit` and `remove` wait for EOF after the last password and refuse extra input.
+Outside a terminal, `lost`, `add`, `edit` and `remove` wait for EOF after the last password and refuse extra input.
 With no password to read they leave input alone. Take only the password from `pass show`, without the notes:
 `file_password=$(pass show NAME | head -n 1)`.
 
@@ -59,7 +64,7 @@ or a second `add` makes a second entry. If FILE is gone, give a copy of the righ
 changes nothing, name such files and leave them there: delete them when you have what you need.
 
 A merge in KeePassXC can lose a password, an earlier version or an attachment without a word, also with right clocks. So keep
-both originals outside sync. Compare every changed entry and its history in all three files. An edit advances the entry's
+both originals outside sync. Check older input versions separately. An edit advances the entry's
 own modification time. A move also advances its last move time. If the entry itself is ahead of the clock, a change in
 another program can lose until then. History does not set the time.
 If `edit` or `remove` warns about history, a copy with that version current can bring back the old password.
@@ -69,6 +74,7 @@ to replace all working files without another merge.
 Control characters are printed as \\u{...}, bytes that are no UTF-8 as \\x{...}, and then a backslash as two. In paths and
 names a backslash is always printed as two, in values only behind the word `escaped`.
 
+For commands other than `lost` the program
 ends with 0  it was done
           1  nothing was found, more than one entry, or one that has another number
           2  this command did not save FILE

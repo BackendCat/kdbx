@@ -34,14 +34,18 @@ pub fn new_password() -> Result<Vec<u8>, String> {
 /// Refuses an input that goes on behind the lines that were read. If a script gives a password of two lines, each line behind
 /// the first is taken for another one, and nobody would see that. It waits until the input ends. A terminal gives what is asked for.
 pub fn end_of_input() -> Result<(), String> {
+    check_end("the input has more lines than kdbx reads. Nothing was changed. If the password of the file \
+            comes from a program that prints more than one line, take the first: `| head -n 1`")
+}
+
+pub fn check_end(extra: &str) -> Result<(), String> {
     if io::stdin().is_terminal() {
         return Ok(());
     }
     match io::stdin().lock().bytes().next() {
         None => Ok(()),
         Some(Err(error)) => Err(format!("the end of the input can't be read: {error}. Nothing was changed")),
-        Some(Ok(_)) => Err("the input has more lines than kdbx reads. Nothing was changed. If the password of the file \
-            comes from a program that prints more than one line, take the first: `| head -n 1`".to_string()),
+        Some(Ok(_)) => Err(extra.to_string()),
     }
 }
 

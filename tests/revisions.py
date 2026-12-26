@@ -263,7 +263,7 @@ def limited():
 def history_warning(status, output, error):
     check("saved with a warning on stderr", (status, "ahead" in output, len(error.splitlines())), (0, False, 2))
     for word in ("20400101-000000 UTC", "still current", "old password", "third file",
-                 "Compare it", "both originals", "KeePassXC", "replace all working copies"):
+                 "lost A B MERGED", "one merge", "both originals", "KeePassXC", "replace all working copies"):
         check(f"warning includes {word}", word in error, True)
     check("no wait for history", "wait" in error.lower(), False)
 
@@ -327,11 +327,19 @@ def future_history():
         # A still has the 2040 version as its current entry.
         for target in both():
             check(f"old password wins into {target.name}, {slots} slots", passwords(MERGED)[0], BASE)
-            check("displaced password in history", "last" in passwords(MERGED)[1:], slots == 10)
+            status, output, error = run(PROGRAM, "lost", A, B, MERGED, typed=b"pass\n" * 3)
+            state = "missing from MERGED" if slots == 1 else "only in MERGED history"
+            why = "both changed or order unknown (check both)" if slots == 1 else "went back (this copy is probably right)"
+            line = f"Copy 2, entry 2, password at field 2: {why}, {state}"
+            check("find the displaced password", (status, line in output, error),
+                  (5 if slots == 1 else 1, True, ""))
             original = MERGED.read_bytes()
             output = edit(MERGED, "last")
             check("only the current date warns", "Wait until after 20400101-000001 UTC." in output, True)
             check("recovered", (passwords(MERGED)[0], versions(MERGED)[0].mtime.timestamp()), ("last", future + 1))
+            status, output, error = run(PROGRAM, "lost", "--all", A, B, MERGED, typed=b"pass\n" * 3)
+            check("now the desired password is current", (status, "Copy 2, entry 2, password at field 2: current" in output, error),
+                  (1, True, ""))
 
             # KeePassXC can instead put the entry back on the clock. Replace both working copies.
             MERGED.write_bytes(original)

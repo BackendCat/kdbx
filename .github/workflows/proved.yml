@@ -135,6 +135,7 @@ jobs:
           export KDBX_PROGRAM="$RUNNER_TEMP/kdbx-$VERSION-linux-x86_64/kdbx_cli"
           python tests/readme.py "$KDBX_PROGRAM"
           tests/run.sh .scratch/keepass/tests/resources
+          python tests/survival.py "$KDBX_PROGRAM" --rounds 25
 
       - name: Disk and memory
         if: always()

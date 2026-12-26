@@ -3,6 +3,7 @@
 mod arguments;
 mod line;
 mod listing;
+mod lost;
 mod password;
 mod renaming;
 mod report;
@@ -75,20 +76,29 @@ fn main() -> ExitCode {
     if linux::prctl_set_dumpable(SET_DUMPABLE, 0) != 0 {
         let _ = note("the system doesn't let this program switch off core files, so a crash could write passwords to the disk");
     }
-    let result = match request(env::args_os().skip(1).collect()) {
-        Ok(Request::Help) => print(USAGE.to_string()),
-        Ok(Request::Version) => print(format!("kdbx {VERSION}")),
-        Ok(Request::Generate { length }) => generated(length).map_err(Failure::from).and_then(|it| print(text(&it))),
-        Ok(Request::Open(call)) => run(&call),
-        Err(reason) => Err(Failure { message: format!("{reason}. `--help` has all calls"), status: NOT_DONE }),
+    let arguments: Vec<_> = env::args_os().skip(1).collect();
+    let result = if arguments.get(0).is_some_and(|word| word == "lost") {
+        lost::run(arguments)
+    } else {
+        command(arguments).map(|()| 0)
     };
     match result {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(status) => ExitCode::from(status),
         Err(failure) => {
             // Whoever reads neither output has the status.
             let _ = writeln!(io::stderr(), "{}", failure.message);
             ExitCode::from(failure.status)
         }
+    }
+}
+
+fn command(arguments: Vec<std::ffi::OsString>) -> Result<(), Failure> {
+    match request(arguments) {
+        Ok(Request::Help) => print(USAGE.to_string()),
+        Ok(Request::Version) => print(format!("kdbx {VERSION}")),
+        Ok(Request::Generate { length }) => generated(length).map_err(Failure::from).and_then(|it| print(text(&it))),
+        Ok(Request::Open(call)) => run(&call),
+        Err(reason) => Err(Failure { message: format!("{reason}. `--help` has all calls"), status: NOT_DONE }),
     }
 }
 
@@ -223,7 +233,7 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
 
 fn history_warning(time: u64) -> String {
     format!("history is ahead of the clock ({} UTC). A copy with that version still current can win a merge and bring back the old password.\n\
-        Merge into a third file. Compare it with both originals from before the merge. If the old password won, set the right one on a fresh copy of MERGED with KeePassXC. Check it and replace all working copies without merging again.", stamp(time))
+        Merge into a third file. Run `lost A B MERGED` for one merge with both originals from before it. If the old password won, set the right one on a fresh copy of MERGED with KeePassXC. Check it and replace all working copies without merging again.", stamp(time))
 }
 
 /// Waits for a time that is just ahead, as after two changes in one second. For one further ahead it gives a line instead.
