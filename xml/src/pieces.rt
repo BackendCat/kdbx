@@ -307,6 +307,13 @@ impl<'t, 'a> Model for Cursor<'t, 'a> {
 }
 
 impl<'a> Tape<'a> {
+    /// The input, with the original spelling of every piece.
+    pub fn as_bytes(&self) -> &'a [u8]
+        ensures { result.now ≡ written_all self.now }
+    {
+        self.text
+    }
+
     pub fn byte_len(&self) -> usize
         ensures { result ≡ length (written_all self.now) }
     {
@@ -368,6 +375,11 @@ impl<'a> Tape<'a> {
 }
 
 impl<'t, 'a> Cursor<'t, 'a> {
+    /// Distance to the end of the source, including any pieces beyond this range.
+    pub fn bytes_to_end(&self) -> usize {
+        self.text.len()
+    }
+
     pub fn len(&self) -> usize
         ensures { result ≡ length self.now }
     {

@@ -11,7 +11,7 @@ use super::events::{decoded_len, is_protected, only_text, protected, same_events
 use super::vault::{STREAM_KEY, Vault, binaries, protected_values, read_document, streamed};
 use container::{Error, Field, Fresh, Header, Limits, Place, Secret, read_fields, seal_owned, write_fields};
 use encoding::to_base64;
-use xml::{Piece, Tape, write_piece};
+use xml::{Piece, Tape};
 
 const DAMAGED: Error = Error::Damaged(Place::Document);
 
@@ -137,20 +137,10 @@ impl<'a> Document<'a> {
 /// Whoever calls this looks at the result with `check`.
 fn with_values(pieces: &Tape<'_>, values: &[u8], mut text: Vec<u8>, mut expected: Option<&[u8]>) -> Result<Vec<u8>, Error> {
     let mut left = values;
+    let mut source = pieces.as_bytes();
     let mut rest = pieces.cursor();
     while let Some((first, after)) = rest.split_first() {
         rest = after;
-        if let Some(bytes) = expected {
-            if text.len() >= 16384 {
-                expected = Some(bytes.strip_prefix(text.as_slice()).ok_or(Error::Unwritable)?);
-                text.clear();
-            }
-            if let Piece::Text(raw) = &first {
-                compare(&mut text, &mut expected, raw)?;
-                continue;
-            }
-        }
-        write_piece(&first, &mut text);
         let Piece::Open(tag) = first else { continue };
         if !is_protected(&tag)? {
             continue;
@@ -159,36 +149,37 @@ fn with_values(pieces: &Tape<'_>, values: &[u8], mut text: Vec<u8>, mut expected
         if old.is_empty() {
             continue;
         }
-        let count = decoded_len(old);
-        let (value, others) = left.split_at_checked(count).ok_or(Error::Unwritable)?;
+        // Include the opening tag. Keep every byte up to the value itself.
+        let count = source.len().checked_sub(after.bytes_to_end()).ok_or(DAMAGED)?;
+        let (unchanged, from_value) = source.split_at_checked(count).ok_or(DAMAGED)?;
+        put(&mut text, &mut expected, unchanged)?;
+        source = from_value.get(old.len()..).ok_or(DAMAGED)?;
+
+        let (value, others) = left.split_at_checked(decoded_len(old)).ok_or(Error::Unwritable)?;
         // No padding until the last group. The complete output is
         // checked by same_events against both protected streams.
         for part in value.chunks(12288) {
-            let coded = to_base64(part);
-            if expected.is_some() {
-                compare(&mut text, &mut expected, &coded)?;
-            } else {
-                text.extend_from_slice(&coded);
-            }
+            put(&mut text, &mut expected, &to_base64(part))?;
         }
         left = others;
         rest = after.split_first().ok_or(DAMAGED)?.1;
     }
+    put(&mut text, &mut expected, source)?;
     if let Some(bytes) = expected {
-        if text.as_slice() != bytes {
+        if !bytes.is_empty() {
             return Err(Error::Unwritable);
         }
     }
     Ok(text)
 }
 
-/// Compare the tags accumulated so far and the following text. A large
-/// leaf is already in memory, so keep it out of the tag buffer.
-fn compare(buffer: &mut Vec<u8>, expected: &mut Option<&[u8]>, text: &[u8]) -> Result<(), Error> {
-    let bytes = expected.ok_or(Error::Unwritable)?;
-    let rest = bytes.strip_prefix(buffer.as_slice()).ok_or(Error::Unwritable)?;
-    *expected = Some(rest.strip_prefix(text).ok_or(Error::Unwritable)?);
-    buffer.clear();
+/// On read-back the expected XML is already in memory.
+fn put(text: &mut Vec<u8>, expected: &mut Option<&[u8]>, span: &[u8]) -> Result<(), Error> {
+    if let Some(bytes) = expected {
+        *expected = Some(bytes.strip_prefix(span).ok_or(Error::Unwritable)?);
+    } else {
+        text.extend_from_slice(span);
+    }
     Ok(())
 }
 
