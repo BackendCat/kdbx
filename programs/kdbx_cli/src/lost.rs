@@ -14,6 +14,7 @@ use std::path::PathBuf;
 const USAGE: &str = "\
 usage: kdbx.sh lost [--all] [OPTIONS] A [OPTIONS] B ... [OPTIONS] MERGED
 Check one merge against the files as they were before it. Pause sync, close editors and merge into a new file.
+In KeePassXC use Save As before merging. Autosave can overwrite the original.
 After a second merge, compare with the files from before the first one.
 Before each file use --key-file PATH and, if needed, --no-password.
 Copy 1 is A, copy 2 is B. Give each file its own password in order, even when equal. MERGED comes last.
@@ -25,8 +26,9 @@ Use --all to include current matches and probable replacements. Use list on the 
 Went back means this copy remembers the result as old. Its current value is probably right.
 Probably replaced means another copy has the result and remembers this version. A merge can do that too.
 Both changed or order unknown means check both copies. Keep the originals outside sync.
-Exit 0 if all checked values are current (possibly none) and no bin move or identical copy was flagged.
-Exit 1 for probable replacements even if pruned, other history-only matches, bin moves or a byte-identical copy.
+Exit 0 if all checked values are current (possibly none) and no bin move, repeated source or possible overwrite was flagged.
+Exit 1 for probable replacements even if pruned, other history-only matches, bin moves, repeated sources
+or a copy holding every MERGED entry version.
 Exit 5 takes priority for missing values other than probable replacements.
 Exit 3 for wrong credentials, 2 for other failures. Discard any partial output.";
 
@@ -57,7 +59,7 @@ struct Summary {
     history: usize,
     missing: usize,
     moved: bool,
-    identical: bool,
+    possible_overwrite: bool,
     warned: bool,
     urgent: Vec<String>,
     absent: Vec<String>,
@@ -99,22 +101,35 @@ pub fn run(arguments: Vec<OsString>) -> Result<u8, Failure> {
 
     // Each source can explain a difference in any other source.
     let mut summary = Summary { all, ..Summary::default() };
+    for i in 1..last {
+        if let Some(first) = ids[..i].iter().position(|id| id == &ids[i]) {
+            summary.possible_overwrite = true;
+            summary.lines.push(format!("Copies {} and {} are the same file. Check that you supplied both originals.", first + 1, i + 1));
+        }
+    }
     let target = read(&mut handles[last]).map_err(|error| at_file("MERGED", error))?;
     let content = decrypt(&files[last], &readers[last].take(), &target).map_err(|error| at_file("MERGED", error))?;
     let mut merged = view(&content, &mut summary.warned).map_err(|error| at_file("MERGED", error))?;
     let mut contents = Vec::new();
+    let mut identical = Vec::new();
     for i in 0..last {
         let encrypted = read(&mut handles[i]).map_err(|error| at_file(&label(i, last), error))?;
-        if encrypted == target {
-            summary.identical = true;
-            summary.lines.push(format!("Copy {} has the same bytes as MERGED. Check for a backup from before the merge.", i + 1));
-        }
+        identical.push(encrypted == target);
         contents.push(decrypt(&files[i], &readers[i].take(), &encrypted).map_err(|error| at_file(&label(i, last), error))?);
     }
     drop(target);
     let mut sources = Vec::new();
     for (i, bytes) in contents.iter().enumerate() {
         let source = view(bytes, &mut summary.warned).map_err(|error| at_file(&label(i, last), error))?;
+        if identical[i] || source.contains_result(&merged) {
+            summary.possible_overwrite = true;
+            let reason = if identical[i] {
+                "has the same bytes as MERGED."
+            } else {
+                "has every entry version in MERGED. It may already hold the merge, or the merge added nothing new."
+            };
+            summary.lines.push(format!("Copy {} {reason} Check for a backup from before the merge.", i + 1));
+        }
         if let Some(bin) = source.places.bin {
             for (group, id) in &source.places.groups {
                 if *group == bin {
@@ -243,7 +258,39 @@ fn view<'a>(bytes: &'a Bytes, warned: &mut bool) -> Result<CopyView<'a>, Failure
     Ok(view)
 }
 
+// Resealing changes the encrypted bytes. Compare the values instead,
+// including unprotected fields and the bytes behind attachment references.
+// Sorting borrowed pairs preserves duplicate names and ignores their order.
+#[derive(Eq, Ord, PartialEq, PartialOrd)]
+struct Version<'a> {
+    time: Option<u64>,
+    fields: Vec<(&'a [u8], &'a [u8])>,
+    files: Vec<(&'a [u8], &'a [u8])>,
+}
+
 impl CopyView<'_> {
+    fn version(&self, index: usize) -> Version<'_> {
+        let vault = &self.items.vault;
+        let entry = &vault.entries[index];
+        let mut fields: Vec<_> = entry.fields.iter().map(|f| (f.name.as_slice(), f.value.as_slice())).collect();
+        let mut files: Vec<_> = entry.attachments.iter().map(|f| (f.name.as_slice(), vault.binaries[f.binary])).collect();
+        fields.sort_unstable();
+        files.sort_unstable();
+        Version { time: self.stamps[index], fields, files }
+    }
+
+    // A source can have extra versions that were pruned in the merge.
+    fn contains_result(&self, merged: &Self) -> bool {
+        merged.current.iter().all(|(id, row)| {
+            let Some(source) = self.current.get(id) else { return false };
+            let mut known: Vec<_> = std::iter::once(source.index).chain(self.history(source.index))
+                .map(|i| self.version(i)).collect();
+            known.sort_unstable();
+            std::iter::once(row.index).chain(merged.history(row.index))
+                .all(|i| known.binary_search(&merged.version(i)).is_ok())
+        })
+    }
+
     fn recycled(&self, index: usize) -> bool {
         let mut group = Some(self.items.vault.entries[index].group);
         while let Some(i) = group {
@@ -441,7 +488,7 @@ impl Summary {
     }
 
     fn finish(mut self) -> Result<u8, Failure> {
-        let review = self.history > 0 || self.moved || self.identical;
+        let review = self.history > 0 || self.moved || self.possible_overwrite;
         let status = if self.missing > 0 { MISSING } else if review || self.replaced > 0 { REVIEW } else { 0 };
         let back = self.urgent.len();
         self.urgent.extend(self.absent);

@@ -71,7 +71,18 @@ def run(*args, password=b"pass\n", output=subprocess.PIPE):
 ACTION = "Keep the copies. Use list on each file. Recover into a separate copy of MERGED if needed."
 
 
-def lost(program, *args, password=b"pass\n" * 3, status=0, output=subprocess.PIPE, error=None):
+def repeated_source(i):
+    return f"Copies 1 and {i} are the same file. Check that you supplied both originals."
+
+
+def resealed(i):
+    return (f"Copy {i} has every entry version in MERGED. It may already hold the merge, "
+            "or the merge added nothing new. Check for a backup from before the merge.")
+
+
+def lost(program, *args, covered=(), password=b"pass\n" * 3, status=0, output=subprocess.PIPE, error=None):
+    if covered:
+        assert status in (1, 5)
     before = {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in Path.cwd().iterdir() if p.is_file()}
     names = set(Path.cwd().iterdir())
     result = run(program, "lost", *args, password=password, output=output)
@@ -88,10 +99,13 @@ def lost(program, *args, password=b"pass\n" * 3, status=0, output=subprocess.PIP
     assert not result.stderr, result.stderr
     lines = text.decode().splitlines()
     if ACTION in lines:
-        assert status and lines[-2] == ACTION
+        assert status and lines[-3 if lines[-2].startswith("Skipped ") else -2] == ACTION
         lines.remove(ACTION)
     elif status:
         assert "probably replaced." in lines[-1] and WARNING in lines[-1]
+    for i in covered:
+        assert resealed(i) in lines, lines
+        lines.remove(resealed(i))
     return lines
 
 
@@ -203,9 +217,15 @@ def judge(program, sources, timelines, counts, changed):
             totals[state] += 1
             counts[label.split()[0], "went back" if why == BACK else state] += 1
     missing, history = totals["missing"], totals["in history"]
-    identical = [f"Copy {i} has the same bytes as MERGED. Check for a backup from before the merge."
-                 for i, path in enumerate(("A", "B"), 1) if Path(path).read_bytes() == Path("M").read_bytes()]
-    status = 5 if missing else 1 if history or identical or probable else 0
+    warnings = []
+    result = timeline("M")
+    for i, source in enumerate(timelines, 1):
+        if Path(("A", "B")[i - 1]).read_bytes() == Path("M").read_bytes():
+            warnings.append(f"Copy {i} has the same bytes as MERGED. Check for a backup from before the merge.")
+        elif all(
+                version in source.get(uid, []) for uid, versions in result.items() for version in versions):
+            warnings.append(resealed(i))
+    status = 5 if missing else 1 if history or warnings or probable else 0
     unclear = missing + history - len(urgent)
     summary = (f"{totals['current']} current, {len(urgent)} went back, {unclear} unclear, "
                f"{len(probable)} probably replaced.")
@@ -214,7 +234,7 @@ def judge(program, sources, timelines, counts, changed):
     if probable:
         summary += WARNING
     got = lost(program, "--all", "A", "B", "M", status=status)
-    want = urgent + absent + identical + expected + probable + [summary]
+    want = urgent + absent + warnings + expected + probable + [summary]
     assert want == got, (want, got)
 
 
@@ -259,6 +279,29 @@ def prior_merge(program, source, latest, counts):
                 counts["probable"] += 1
                 if key[3] == latest.get(key[1:3]):
                     counts["wrong"] += 1
+
+
+def autosave(program):
+    # Simulate opening A, merging B with autosave on, then using Save As.
+    old = Version()
+    for slots in (1, 10):
+        Path("before").write_bytes(database([(1, [old, Version(200, "hidden-new")])], slots))
+        Path("B").write_bytes(database([(1, [old, Version(300, notes="hidden-later")])], slots))
+        merge("before", "B", "A")
+        PyKeePass("A", password="pass").save("M")
+        assert Path("A").read_bytes() != Path("M").read_bytes()
+        assert timeline("A") == timeline("M")
+        assert lost(program, "A", "B", "M", status=1)[0] == resealed(1)
+        lines = lost(program, "before", "B", "M", status=5 if slots == 1 else 1)
+        assert ("missing" if slots == 1 else "only in MERGED history") in lines[0]
+    # A separate change in the result breaks containment. Preserve status
+    # zero for ordinary sources even when all the checked secrets match.
+    Path("A").write_bytes(database([(1, [old])]))
+    Path("B").write_bytes(database([(1, [old])], plain=True))
+    for changed in (replace(old, time=101), replace(old, notes="hidden-note")):
+        Path("M").write_bytes(database([(1, [changed])]))
+        assert lost(program, "A", "B", "M") == [CLEAN]
+    print("autosave and Save As checked")
 
 
 def known_limit(program):
@@ -398,7 +441,10 @@ def examples(program):
     merged.write_bytes(database([(1, [base, changed, base])]))
     terminal(program)
     assert lost(program, a, b, merged) == [CLEAN]
-    assert len(lost(program, "--all", a, b, a, merged, password=b"pass\n" * 4)) == 10
+    lines = lost(program, "--all", a, b, a, merged, password=b"pass\n" * 4, status=1)
+    assert len(lines) == 11 and lines[0] == repeated_source(3)
+    os.link(b, "other-name")
+    assert lost(program, b, "other-name", merged, status=1) == [repeated_source(2), CLEAN]
 
     merged.write_bytes(database([(2, [base]), (1, [base, changed])]))
     lines = lost(program, a, b, merged, status=1)
@@ -415,16 +461,16 @@ def examples(program):
     assert sum("shares no entry IDs" in s for s in lines) == 2
     assert sum("(entry UUID absent)" in s for s in lines) == 6
     merged.write_bytes(database([], deleted=[1]))
-    lines = lost(program, a, b, merged, status=5)
+    lines = lost(program, a, b, merged, status=5, covered=(1, 2))
     assert len(lines) == 7 and all("missing from MERGED and its history (deletion recorded)" in s for s in lines[:-1])
     merged.write_bytes(database(one, deleted=[1]))
-    assert len(lost(program, a, b, merged)) == 1
+    assert len(lost(program, a, b, merged, status=1, covered=(1, 2))) == 1
     merged.write_bytes(database(one, bin_group=True))
-    lines = lost(program, a, b, merged, status=1)
+    lines = lost(program, a, b, merged, status=1, covered=(1, 2))
     assert len(lines) == 4 and all("moved to the recycle bin" in s for s in lines[:2])
     assert lines[-2] == "Check the recycle bin before emptying it."
     a.write_bytes(database(one, bin_group=True))
-    lines = lost(program, "--all", a, a, merged)
+    lines = lost(program, "--all", a, a, merged, status=1, covered=(1, 2))
     assert sum("still in the recycle bin" in s for s in lines) == 2
 
     # Neither Unicode normalization nor newline trimming. Empty values count.
@@ -432,27 +478,27 @@ def examples(program):
     a.write_bytes(database(one))
     merged.write_bytes(database([(1, [Version(password="e\u0301", data=b"")])]))
     lines = lost(program, a, a, merged, status=5)
-    assert len(lines) == 5 and "password" in lines[0] and "protected field" in lines[1]
+    assert len(lines) == 6 and repeated_source(2) in lines and "password" in lines[0] and "protected field" in lines[1]
     empty = database([(1, [Version(password="", code="", data=b"")])])
     a.write_bytes(empty)
     merged.write_bytes(database([(1, [Version(password="", code="", data=b"")])]))
-    assert lost(program, a, a, merged) == [CLEAN]
-    assert sum("(empty)" in line for line in lost(program, "--all", a, a, merged)) == 6
+    assert lost(program, a, a, merged, status=1) == [repeated_source(2), resealed(1), resealed(2), CLEAN]
+    assert sum("(empty)" in line for line in lost(program, "--all", a, a, merged, status=1, covered=(1, 2))) == 6
     for link in ("hidden-link", "hidden-hard"):
         (os.symlink if link == "hidden-link" else os.link)(merged, link)
     for same in (merged, "./M", "hidden-link", "hidden-hard"):
         lost(program, same, a, merged, status=2, error=b"backup from before the merge")
     b.write_bytes(empty)
-    assert "same bytes" in lost(program, merged, a, b, status=1)[0]
+    assert "same bytes" in lost(program, merged, a, b, status=1, covered=(1,))[0]
     a.write_bytes(database([]))
-    assert lost(program, a, a, merged)[-1].startswith("No current")
-    assert lost(program, a, b, merged)[0].startswith("Copy 1 has no current")
+    assert lost(program, a, a, merged, status=1)[-1].startswith("No current")
+    assert lost(program, a, b, merged, status=1, covered=(2,))[0].startswith("Copy 1 has no current")
     plain = document(f"<Group><UUID>{identity(10)}</UUID><Name>Root</Name>"
                      f"<Entry><UUID>{identity(1)}</UUID>{string('custom', 'hidden-plain')}</Entry></Group>")
     a.write_bytes(seal(content(plain)))
-    assert lost(program, a, b, merged)[0].startswith("Copy 1 has no current")
+    assert lost(program, a, b, merged, status=1, covered=(2,))[0].startswith("Copy 1 has no current")
 
-    assert "Skipped 1 unprotected custom field" in lost(program, a, b, merged)[-2]
+    assert "Skipped 1 unprotected custom field" in lost(program, a, b, merged, status=1, covered=(2,))[-2]
     a.write_bytes(database(one + one))
     lost(program, b, a, merged, status=2, error=b"entries 1 and 2")
     for bad in (database([(0, [base])]), b"broken"):
@@ -474,7 +520,7 @@ def examples(program):
     b.write_bytes(database(one, key=key1.read_bytes(), password=None))
     merged.write_bytes(database(one, key=key2.read_bytes(), password=b"hidden-m"))
     args = [a, "--key-file", key1, "--no-password", b, "--key-file", key2, merged]
-    assert len(lost(program, *args, password=b"hidden-a\nhidden-m\n")) == 1
+    assert len(lost(program, *args, status=1, covered=(1, 2), password=b"hidden-a\nhidden-m\n")) == 1
     lost(program, *args, password=b"hidden-a\nhidden-m\nextra", status=2, error=b"extra input")
     third = Path("third")
     third.write_bytes(database(one, key=key1.read_bytes(), password=None))
@@ -484,14 +530,14 @@ def examples(program):
         spare.write(b"untouched")
         spare.seek(0)
         result = subprocess.run([program, "lost", *keys], stdin=spare, capture_output=True, timeout=45)
-        assert result.returncode == 0 and result.stdout.decode().splitlines() == [CLEAN]
+        assert result.returncode == 1 and result.stdout.decode().splitlines() == [repeated_source(2), resealed(1), resealed(2), ACTION, CLEAN]
         assert spare.read() == b"untouched"
     args[2] = key2
     lost(program, *args, password=b"hidden-a\nhidden-m\n", status=3)
     passwords = [b"hidden-a", b"hidden-b", b"hidden-m"]
     for path, password in zip((a, b, merged), passwords):
         path.write_bytes(database(one, password=password))
-    assert lost(program, a, b, merged, password=b"\r\n".join(passwords)) == [CLEAN]
+    assert lost(program, a, b, merged, status=1, covered=(1, 2), password=b"\r\n".join(passwords)) == [CLEAN]
     for i, label in enumerate((b"Copy 1 (A)", b"Copy 2 (B)", b"MERGED")):
         wrong = passwords.copy()
         wrong[i] = b"wrong"
@@ -512,7 +558,7 @@ def changes(program):
     save("A", [old, fresh])
     save("B", [old])
     save("M", [fresh])  # All three old values were pruned.
-    assert lost(program, "A", "B", "M", status=1) == [
+    assert lost(program, "A", "B", "M", status=1, covered=(1,)) == [
         "3 current, 0 went back, 0 unclear, 3 probably replaced." + WARNING]
     lines = lost(program, "--all", "A", "B", "M", status=1)
     assert sum(": probably replaced" in s and "missing" in s for s in lines) == 3
@@ -520,7 +566,7 @@ def changes(program):
     lines = lost(program, "--all", "B", "A", "M", status=5)
     assert all(s.startswith("Copy 2, entry 1") and BACK in s and "missing" in s for s in lines[:3])
     save("M", [fresh, old])
-    lines = lost(program, "A", "B", "M", status=1)
+    lines = lost(program, "A", "B", "M", status=1, covered=(1,))
     assert len(lines) == 4 and all(BACK in s and "only in MERGED history" in s for s in lines[:3])
     # Both signs, a missing witness, and clocks that do not increase.
     for versions in ([fresh, replace(old, time=111)], [old], [replace(old, time=150), old],
@@ -531,13 +577,13 @@ def changes(program):
             save("A", [fresh])
         else:
             save("A", [old, fresh])
-        lines = lost(program, "A", "B", "M", status=1)
+        lines = lost(program, "A", "B", "M", status=1, covered=() if versions == [old] else (1,))
         assert len(lines) == 4 and all(BOTH in s for s in lines[:3])
     # The last source can supply the evidence for earlier copies.
     save("A", [old])
     save("B", [old, fresh])
-    assert lost(program, "A", "A", "B", "M", password=b"pass\n" * 4, status=1) == [
-        "3 current, 0 went back, 0 unclear, 6 probably replaced." + WARNING]
+    assert lost(program, "A", "A", "B", "M", password=b"pass\n" * 4, status=1, covered=(3,)) == [
+        repeated_source(2), "3 current, 0 went back, 0 unclear, 6 probably replaced." + WARNING]
 
     for limit in (1, 10):
         # Real order is B's two changes, then A's two changes. A reuses
@@ -574,9 +620,9 @@ def metadata(program):
         save("B", changed)
         save("M", changed)
         if date == times(100):
-            assert "1 probably replaced" in lost(program, "A", "B", "M", status=1)[0]
+            assert "1 probably replaced" in lost(program, "A", "B", "M", status=1, covered=(2,))[0]
         else:
-            assert "only in MERGED history" in lost(program, "A", "B", "M", status=1)[0]
+            assert "only in MERGED history" in lost(program, "A", "B", "M", status=1, covered=(2,))[0]
     save("B", old, "<RecycleBinEnabled>yes</RecycleBinEnabled>")
     lost(program, "A", "B", "M", status=2, error=b"RecycleBinEnabled")
     save("B", old, deleted="<DeletedObjects><DeletedObject><UUID/></DeletedObject></DeletedObjects>")
@@ -592,7 +638,7 @@ def metadata(program):
     moved = group(21, group(22, old))
     save("B", moved, bin_id(21))
     save("M", group(20, "") + moved, bin_id(20))
-    assert "Copy 1, entry 1 moved to the recycle bin" in lost(program, "A", "B", "M", status=1)[0]
+    assert "Copy 1, entry 1 moved to the recycle bin" in lost(program, "A", "B", "M", status=1, covered=(1, 2))[0]
     print("history UUID, clock, bin and deletion checks passed")
 
 
@@ -602,7 +648,7 @@ def restore(program):
     b.write_bytes(database([(1, [Version()])]))
     merged.write_bytes(database([(1, [Version()])]))
     work.write_bytes(merged.read_bytes())
-    lines = lost(program, a, b, work, status=5)
+    lines = lost(program, a, b, work, status=5, covered=(2,))
     assert len(lines) == 2 and "password" in lines[0]
     result = run(program, "edit", "--password", work, "--number", "1", password=b"pass\nhidden-recovered\n")
     assert result.returncode == 0, result.stderr
@@ -648,7 +694,7 @@ def repeated(program):
     save("A", [0, 0, 0], [b"same"], [])
     save("M", [1, 0, 0], [b"different", b"same", b"same"], [1, 1])
     save("B", [1, 0, 0], [b"different", b"same"], [1, 1])
-    lines = lost(program, "--all", "A", "B", "M", status=5)
+    lines = lost(program, "--all", "A", "B", "M", status=5, covered=(2,))
     assert len(lines) == 7
     assert "attachment 1: current" in lines[1]
     assert "attachment 2: " + BOTH + ", only in MERGED history" in lines[2]
@@ -672,7 +718,7 @@ def malformed(program):
         doc = document(f"<Group><UUID>{identity(10)}</UUID><Name>Root</Name>{entry(1, field)}</Group>")
         Path(target).write_bytes(seal(content(doc)))
     Path("M").write_bytes(seal(content(doc)))
-    assert len(lost(program, "A", "B", "M", status=5)) == 2
+    assert len(lost(program, "A", "B", "M", status=5, covered=(2,))) == 2
     print("UUID, reference and byte checks passed")
 
 
@@ -704,6 +750,7 @@ def main():
         examples(program)
         changes(program)
         metadata(program)
+        autosave(program)
         known_limit(program)
         restore(program)
         repeated(program)

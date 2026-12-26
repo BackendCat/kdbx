@@ -12,12 +12,27 @@ keepassxc-cli merge MERGED B &&
 ./kdbx.sh lost A B MERGED
 ```
 
+**In the KeePassXC window, use Save As first.** Open A, save it as
+MERGED and only then merge B into MERGED. Autosave can write the
+merge back into A before you get to Save As.
+
 **Already merged into A?** Keep that result and B. Look for a backup of A
-from before the merge, for example in file version history. Save it under
+from before the merge. Try KeePassXC's own backup or file version history. Save it under
 a separate name and run `./kdbx.sh lost A-before B A`. Without that older
 copy you cannot check what A lost. `lost A B A` gives 2, even through a
 link. Copying A now only duplicates the result. Identical bytes in a
 separate file prompt a warning even if the merge made no changes.
+
+Saving again changes the encrypted bytes. So you also get a warning
+if one source already holds every entry version in MERGED. That can
+mean autosave replaced the original, or the merge added nothing new.
+This check includes current entries and history. It uses the entry UUID,
+modification time, all field names and values, and attachment names
+and bytes. It ignores their order and protection flags. A version can
+match even if one copy has it only in history. An empty result also
+triggers the warning. Editing MERGED can hide the sign. Run the check
+before editing it. There is no way to reconstruct a missing original
+from this warning.
 
 Supply the file passwords in order, even if all three are the same.
 Copy 1 is A and copy 2 is B. MERGED normally still uses A's password.
@@ -71,8 +86,8 @@ can show titles and paths.
 
 | Status | Meaning |
 | --- | --- |
-| 0 | All checked values are current and no bin move or identical copy was flagged. An empty check says so. |
-| 1 | A value was probably replaced, an unresolved value is only in history, an entry moved into a bin, or a source has the same bytes as MERGED. |
+| 0 | All checked values are current and no bin move, repeated source or possible overwrite was flagged. An empty check says so. |
+| 1 | A value was probably replaced, an unresolved value is only in history, an entry moved into a bin, two source paths name the same file, or one source holds every version in MERGED. |
 | 5 | An unresolved value is missing from MERGED and its history. This takes priority over 1. |
 | 2 | Same file as MERGED, bad arguments, unreadable data, ambiguous identity or an input or output failure. Discard partial output. |
 | 3 | A file did not open with the supplied credentials. |
