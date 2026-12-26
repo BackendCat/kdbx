@@ -1,0 +1,36 @@
+from RattleGenerated.Prelude use ThisTarget
+mod ForTests ⦃this_target : ThisTarget⦄ where
+from Rattle.kdbx.crate.needs use round_trip-round_trip-prove-goal, round_trip-round_trip-prove-2-goal
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.kdbx.specs.Document use IsSavedAs
+from Rattle.kdbx.specs.Lemmas.Saved use opens-what-is-sealed, reads-saved-content, saved-reading
+from std.Path use subst, sym, ◌≡◌
+
+pub round_trip-round_trip-prove {𝓁} : round_trip-round_trip-prove-goal {𝓁}
+round_trip-round_trip-prove known =
+    let args = known.args in
+    let file = known.in-Ok.field-0 in
+    let saved = known.seal-file.ensures.value file known.in-Ok.is in
+    let equal : file ≡ known.deref.result.now = grind with_elements in
+    let read = known.open_container-opened in
+    let (it, ok, _, _) = opens-what-is-sealed args.doc.now args.header.now args.secret.now args.limits.now
+          args.fresh known.deref.result.now grind
+          (subst (IsSavedAs args.doc.now args.header.now args.secret.now args.limits.now args.fresh) equal saved)
+          read.result read.ensures.value read.ensures.refuses_only_bad in
+    (it, ok)
+
+pub round_trip-round_trip-prove-2 {𝓁} : round_trip-round_trip-prove-2-goal {𝓁}
+round_trip-round_trip-prove-2 known =
+    let args = known.args in
+    let file = known.in-Ok.field-0 in
+    let saved = known.seal-file.ensures.value file known.in-Ok.is in
+    let it = known.in-Ok-opened.field-0 in
+    let equal : file ≡ known.deref.result.now = grind with_elements in
+    let read = known.open_container-opened.ensures.value it known.in-Ok-opened.is in
+    let (_, witness) = saved-reading args.doc.now args.header.now args.secret.now args.limits.now
+          args.fresh known.deref.result.now it.header it.content grind
+          (subst (IsSavedAs args.doc.now args.header.now args.secret.now args.limits.now args.fresh) equal saved) read in
+    let parsed = known.read_content-parsed in
+    let content : it.content ≡ known.deref-2.result.now = grind with_elements in
+    reads-saved-content args.doc.now known.deref-2.result.now (grind only (content, witness))
+      parsed.result parsed.ensures.all parsed.ensures.accepts

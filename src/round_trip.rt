@@ -1,0 +1,16 @@
+ghost { from Rattle.kdbx.specs.Document use IsOpenedAs, IsSameAs };
+
+use super::{Document, Fresh, Header, Limits, Secret, open, read_content};
+
+// The two Err arms must be unreachable for every successful save, including XML keys.
+fn round_trip(doc: &Document, header: &Header, secret: &Secret, limits: &Limits, fresh: Fresh) {
+    let Ok(file) = doc.seal(header, secret, limits, fresh) else { return };
+    let opened = open(&file, secret, limits);
+    prove! { (it : _) × (opened ≡ Ok it) };
+    let Ok(it) = opened else { return };
+    let parsed = read_content(&it.content);
+    prove! {
+        (content : _) × ((other : _) × (parsed ≡ Ok content)
+          × IsOpenedAs content other × IsSameAs doc.now other)
+    };
+}

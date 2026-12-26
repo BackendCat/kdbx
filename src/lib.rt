@@ -36,3 +36,7 @@ pub use content::{Content, MOST_PIECES, read_content};
 pub use document::Document;
 pub use expected::HistoryLimits;
 pub use vault::{Attachment, Entry, EntryField, Group, Vault, read_vault};
+
+// A proof over arbitrary calls. This helper runs no additional checks on a user's save.
+#[cfg(test)]
+mod round_trip;

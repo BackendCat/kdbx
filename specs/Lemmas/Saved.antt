@@ -4,8 +4,10 @@ from Prim.Native.Nat use suc, zero, ℕ
 from Rattle.container.specs use AreBounded, Holds, IsRenewed
 from Rattle.container.specs.Lemmas.Reading use one-reading
 from Rattle.container.types use
-    fields-Field as Field, fresh-Fresh as Fresh, header-Header as Header, keys-Secret as Secret, settings-Limits as Limits
+    Opened, errors-Error as Error, fields-Field as Field, fresh-Fresh as Fresh, header-Header as Header, keys-Secret as Secret, settings-Limits as Limits
 from Rattle.kdbx.specs use IsContent
+from Rattle.kdbx.specs.Lemmas.Content use one-content
+from RattleGenerated.Prelude use Result, Ok, Err
 from Rattle.kdbx.specs.Document use
     AreAlike, IsInProtected, IsOpenedAs, IsRestreamed, IsSameAs, IsSavedAs, IsSealedAs, is_text, rekeyed
 from Rattle.kdbx.types use content-Content as Content, document-Document as Document
@@ -68,3 +70,31 @@ saved-reading doc old secret limits fresh file header text bounded
     let (head, same) = one-reading file secret limits {a = new} {b = header} {u = bytes} {v = text} bounded saved read in
     let (other, opens, alike) = opens-as doc fresh.stream_key content sealed in
     (subst (IsRenewed fresh old) head renewed, (content, (other, subst (λ it. IsContent it content) same parsed, opens, alike)))
+
+-- The arguments after 'opened' are exactly the two clauses on open_container.
+-- Seal supplies IsSavedAs. The proof in ForTests connects these statements
+-- to calls on the same arguments, including the u64 bounds on Limits.
+pub opens-what-is-sealed : (doc : Document) (old : Header) (secret : Secret) (limits : Limits)
+    (fresh : Fresh) (file : List ℕ) → AreBounded limits → IsSavedAs doc old secret limits fresh file
+    → (opened : Result Opened Error)
+    → ((it : Opened) → opened ≡ Ok it → Holds file secret limits it.header it.content)
+    → ((e : Error) (h : Header) (text : List ℕ) → opened ≡ Err e → Holds file secret limits h text → ⊥)
+    → (it : Opened) × (opened ≡ Ok it) × IsRenewed fresh old it.header
+      × ((content : Content) × ((other : Document) × IsContent it.content content × IsOpenedAs content other × IsSameAs doc other))
+opens-what-is-sealed doc old secret limits fresh file bounded saved (Ok it) value refuses =
+    let (renewed, witness) = saved-reading doc old secret limits fresh file it.header it.content bounded saved (value it refl) in
+    (it, refl, renewed, witness)
+opens-what-is-sealed doc old secret limits fresh file bounded
+    (new, (bytes, (content, renewed, witness, parsed, sealed))) (Err e) value refuses =
+    absurd (refuses e new bytes refl witness)
+
+pub reads-saved-content : (doc : Document) (text : List ℕ)
+    → ((content : Content) × ((other : Document) × IsContent text content × IsOpenedAs content other × IsSameAs doc other))
+    → (parsed : Result Content Error)
+    → ((it : Content) → parsed ≡ Ok it → IsContent text it)
+    → ((e : Error) (it : Content) → parsed ≡ Err e → IsContent text it → ⊥)
+    → (content : Content) × ((other : Document) × (parsed ≡ Ok content) × IsOpenedAs content other × IsSameAs doc other)
+reads-saved-content doc text (c, (other, valid, opens, same)) (Ok it) value refuses =
+    (c, (other, ap Ok (one-content text it c (value it refl) valid), opens, same))
+reads-saved-content doc text (c, (other, valid, opens, same)) (Err e) value refuses =
+    absurd (refuses e c refl valid)
