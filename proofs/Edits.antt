@@ -13,26 +13,27 @@ from Rattle.kdbx.crate.needs use
     expected-version_count-loop-count-preserved-goal, expected-version_count-returns-in-None-goal,
     expected-with_group-returns-goal, expected-with_value-loop-field-preserved-goal
 from Rattle.kdbx.crate.needs use
-    edits-has_no_other-returns-goal,
-    edits-impl-Document-a-adding_entry-with_added-edited-requires-goal,
+    edits-impl-Viewed-a-setting_fields-returns-clause-changed-goal, edits-has_no_other-returns-goal,
+    edits-impl-Viewed-a-adding_entry-with_added-edited-requires-goal,
     edits-impl-Document-a-bin-returns-clause-some-goal,
     edits-impl-Document-a-bin-returns-then-same-clause-none-goal,
     edits-impl-Viewed-a-move_at-returns-goal,
     edits-impl-Viewed-a-move_to_bin-returns-goal,
-    edits-impl-Document-a-recycle_at-returns-goal,
+    edits-impl-Viewed-a-recycle_at-returns-goal,
     edits-impl-Document-a-with_container-returns-else-find-goal,
     edits-impl-Document-a-with_dropped_versions-loop-document-init-goal,
     edits-impl-Document-a-with_dropped_versions-loop-document-preserved-goal,
     edits-impl-Document-a-with_leaf-returns-goal,
-    edits-impl-Document-a-with_new_group-returns-clause-change-goal,
-    edits-impl-Document-a-with_new_group-with_added-edited-requires-goal,
+    edits-impl-Viewed-a-with_new_group-returns-clause-change-goal,
+    edits-impl-Viewed-a-with_new_group-returns-clause-view-goal,
+    edits-impl-Viewed-a-with_new_group-with_added-edited-requires-goal,
     edits-impl-Viewed-a-with_origin-returns-clause-origin-goal,
     edits-is_other-returns-goal,
     expected-newest-returns-goal
 from Rattle.kdbx.specs.Document use IsDocument, IsViewOf
 from Rattle.kdbx.specs.Edits use SaysOrigin
 from Rattle.kdbx.specs.Edits use
-    AreDropped, AreVersions, Each, HasNoOther, IsAt, IsBin, IsBinWanted, IsGroupAdded, IsId, IsLeafSet, IsMoved, IsOtherId, IsOutside, StartsAnew, below_new, in_new, none_dropped,
+    AreDropped, AreVersions, Each, HasNoOther, IsAt, IsBin, IsBinWanted, IsGroupAdded, IsId, IsLeafSet, IsMoved, IsOtherId, IsOutside, LacksBin, Later, StartsAnew, below_new, in_new, none_dropped,
     one_dropped
 from Rattle.kdbx.specs.Reading use renamed
 from Rattle.kdbx.specs.Elements use group_pieces, time_text, words
@@ -232,20 +233,20 @@ edits-impl-Viewed-a-with_origin-returns-clause-origin known it found =
       subst (λ text. IsLeafSet (Within.Entry known.args.entry) ORIGIN text known.parts-document.result.0 known.in_ok-with_leaf.field-0) is_id
         (known.with_leaf.ensures.value _ known.in_ok-with_leaf.is))))))
 
-pub edits-impl-Document-a-adding_entry-with_added-edited-requires {𝓁} : edits-impl-Document-a-adding_entry-with_added-edited-requires-goal {𝓁}
-edits-impl-Document-a-adding_entry-with_added-edited-requires known =
+pub edits-impl-Viewed-a-adding_entry-with_added-edited-requires {𝓁} : edits-impl-Viewed-a-adding_entry-with_added-edited-requires-goal {𝓁}
+edits-impl-Viewed-a-adding_entry-with_added-edited-requires known =
     known.pieces-pieces.ensures.value known.in_ok-pieces.field-0 known.in_ok-pieces.is
 
-pub edits-impl-Document-a-with_new_group-with_added-edited-requires {𝓁} : edits-impl-Document-a-with_new_group-with_added-edited-requires-goal {𝓁}
-edits-impl-Document-a-with_new_group-with_added-edited-requires known =
+pub edits-impl-Viewed-a-with_new_group-with_added-edited-requires {𝓁} : edits-impl-Viewed-a-with_new_group-with_added-edited-requires-goal {𝓁}
+edits-impl-Viewed-a-with_new_group-with_added-edited-requires known =
     known.pieces-pieces.ensures.value known.in_ok-pieces.field-0 known.in_ok-pieces.is
 
-pub edits-impl-Document-a-with_new_group-returns-clause-change {𝓁} : edits-impl-Document-a-with_new_group-returns-clause-change-goal {𝓁}
-edits-impl-Document-a-with_new_group-returns-clause-change known it found =
+pub edits-impl-Viewed-a-with_new_group-returns-clause-change {𝓁} : edits-impl-Viewed-a-with_new_group-returns-clause-change-goal {𝓁}
+edits-impl-Viewed-a-with_new_group-returns-clause-change known it found =
     let id = known.args.id.now in
     let now = known.args.now in
     let new = group_pieces known.args.name.now known.args.is_bin id now in
-    let before = known.in_ok-before.field-0 in
+    let before = known.parts-document.result.1 in
     let after = known.in_ok-expected.field-0 in
     let is_view = subst (IsViewOf known.in_ok-edited.field-0) (known.is_same.ensures.value known.if-not-is_same.is)
         (known.view-actual.ensures.value _ known.in_ok-actual.is) in
@@ -256,8 +257,10 @@ edits-impl-Document-a-with_new_group-returns-clause-change known it found =
     let is_name : known.to_vec.result ≡ known.args.name.now = grind with_elements in
     let grown = subst (λ name. IsGroupAdded known.args.parent name before after) is_name
         (known.with_group.ensures.value after (grind only (known.ok_or-expected.ensures.value, known.in_ok-expected.is))) in
-    (subst (Performs (Action.added (Within.Group known.args.parent) new) known.args.self) (sym is_it) performed,
-      (before, after, known.view-before.ensures.value before known.in_ok-before.is, subst (λ it. IsViewOf it after) (sym is_it) is_view, grown))
+    let acts = Performs (Action.added (Within.Group known.args.parent) new) in
+    (subst (λ doc. acts doc it.0) known.parts-document.ensures.value.0
+      (subst (acts known.parts-document.result.0) (sym is_it) performed),
+      (before, after, known.parts-document.ensures.value.1, subst (λ it. IsViewOf it after) (sym is_it) is_view, grown))
 
 -- ---- The recycle bin
 
@@ -342,18 +345,17 @@ edits-impl-Viewed-a-move_to_bin-returns known moved found =
         around_one pieces start first there, is_place, outside_bin)),
       known.move_at.ensures.value moved found)
 
-pub edits-impl-Document-a-recycle_at-returns {𝓁} : edits-impl-Document-a-recycle_at-returns-goal {𝓁}
-edits-impl-Document-a-recycle_at-returns known it found =
+pub edits-impl-Viewed-a-recycle_at-returns {𝓁} : edits-impl-Viewed-a-recycle_at-returns-goal {𝓁}
+edits-impl-Viewed-a-recycle_at-returns known it found =
     let before = known.args.self in
     let id = known.args.bin_id.now in
+    let same : known.fields_of-self.document ≡ known.args.self = grind only known.fields_of-self in
     elim known.match-bin.branch [
       | inl way ↦
           let bin = way.in-Some.field-0 in
           let (is_outside, is_moved) = way.move_to_bin.ensures.value it (sym way.value-is ∙ found) in
-          let same = way.viewed.ensures.value _ way.in_ok-viewed.is in
-          (before, (bin, inl refl, known.bin.ensures.some bin (known.in_ok-bin.is ∙ ap Ok way.in-Some.is),
-            subst (IsOutside known.args.entry bin) same is_outside,
-            subst (λ start. IsMoved known.args.entry bin known.args.minor known.args.next start it) same is_moved))
+          (before, (bin, inl refl, subst (IsBin bin) same (known.bin.ensures.some bin (known.in_ok-bin.is ∙ ap Ok way.in-Some.is)),
+            is_outside, is_moved))
       | inr way ↦
           let grown = way.in_ok-grown.field-0.0 in
           let named = way.in_ok-named.field-0 in
@@ -368,8 +370,9 @@ edits-impl-Document-a-recycle_at-returns known it found =
           let is_time : way.deref-in-None.result.now ≡ time_text way.in_ok-stamp.field-0 =
             grind (with_elements, way.time.ensures.value way.in_ok-time.field-0 way.in_ok-time.is) in
           (ready, (bin,
-            inr (way.in_ok-stamp.field-0, way.later-stamp.ensures.value _ way.in_ok-stamp.is,
-              (grown, named, known.bin.ensures.none (known.in_ok-bin.is ∙ ap Ok way.in-None.is),
+            inr (way.in_ok-stamp.field-0, subst (λ doc. Later Within.Meta BIN_CHANGED doc known.args.now way.in_ok-stamp.field-0)
+              same (way.later-stamp.ensures.value _ way.in_ok-stamp.is),
+              (grown, named, subst LacksBin same (known.bin.ensures.none (known.in_ok-bin.is ∙ ap Ok way.in-None.is)),
               way.with_new_group-grown.ensures.change _ way.in_ok-grown.is,
               subst (λ text. IsLeafSet Within.Meta BIN text grown named) is_id
                 (way.with_leaf-named.ensures.value named way.in_ok-named.is),
@@ -426,3 +429,21 @@ expected-unchanged-returns known same found =
     let it = known.in_ok-it.field-0.now in
     let there : get_elem? known.args.view.now.entries known.args.index ≡ some it = grind with_elements in
     (it, there, grind, (λ yes. grind (with_elements, found, yes)), (λ equal. grind (with_elements, found, equal)))
+
+pub edits-impl-Viewed-a-setting_fields-returns-clause-changed {𝓁} : edits-impl-Viewed-a-setting_fields-returns-clause-changed-goal {𝓁}
+edits-impl-Viewed-a-setting_fields-returns-clause-changed known edit found =
+    let expected = known.in_ok-expected.field-0 in
+    let (same, view) = known.checked-document.ensures.value _ known.in_ok-document.is in
+    let fields = known.with_set.ensures.value expected (grind only (known.ok_or-expected.ensures.value, known.in_ok-expected.is)) in
+    (grind (known.later-next.ensures.value _ known.in_ok-next.is, known.parts-document.ensures.value.0, found),
+      grind (same, known.check_time.ensures.value known.in_ok-check_time.is, found),
+      (known.in_ok-kept.field-0, known.in_ok-written.field-0,
+        grind (known.parts-document.ensures.value.0, known.with_history-kept.ensures.value _ known.in_ok-kept.is),
+        grind (with_elements, known.with_fields-written.ensures.value _ known.in_ok-written.is),
+        grind (same, known.with_times-timed.ensures.value _ known.in_ok-timed.is, found)),
+      (known.parts-document.result.1, expected.0, known.parts-document.ensures.value.1,
+        grind (same, view, found), grind (fields, found)))
+pub edits-impl-Viewed-a-with_new_group-returns-clause-view {𝓁} : edits-impl-Viewed-a-with_new_group-returns-clause-view-goal {𝓁}
+edits-impl-Viewed-a-with_new_group-returns-clause-view known it found =
+    let is_it : (known.in_ok-edited.field-0, known.in_ok-actual.field-0) ≡ it = grind only found in
+    subst (λ pair. IsViewOf pair.0 pair.1) is_it (known.view-actual.ensures.value _ known.in_ok-actual.is)

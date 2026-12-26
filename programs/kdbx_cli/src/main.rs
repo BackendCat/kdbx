@@ -149,41 +149,41 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
     let document = document.on_prefix(&prefix)?;
     drop(opened.content);
     std::alloc::release_kept();
-    let vault = document.view()?;
-    let rows = rows(&vault);
+    let viewed = document.viewed()?;
+    let document = viewed.document();
+    let vault = viewed.vault();
+    let rows = rows(vault);
 
     let (changed, message, time, history) = match task {
         Task::Add { group, title, values } => {
             let group = match group {
-                Some(path) => the_group(&vault, path)?,
+                Some(path) => the_group(vault, path)?,
                 None => 0,
             };
             drop(rows);
-            let mut fields = new_fields(&document, &[], Some(title), values)?;
+            let mut fields = new_fields(document, &[], Some(title), values)?;
             // KeePass writes these five in each entry.
             for name in [b"Title".as_slice(), b"UserName", b"Password", b"URL", b"Notes"] {
                 if fields.iter().all(|field| field.name != name) {
                     fields.push(EntryField { name: name.to_vec(), value: Vec::new(), is_protected: document.protects(name)? });
                 }
             }
-            let path = path(&vault, group, &fields);
-            drop(vault);
+            let path = path(vault, group, &fields);
             let clock = now()?;
             std::alloc::release_kept();
-            let changed = document.adding_entry(group, fields, &new()?, clock)?;
+            let changed = viewed.adding_entry(group, fields, &new()?, clock)?;
             (changed, format!("the entry was added: {path}"), clock, None)
         }
         Task::Edit { entry, title, values } => {
-            let row = the_row(&vault, rows, entry)?;
+            let row = the_row(vault, rows, entry)?;
             let has = &vault.entries[row.index].fields;
-            let path = printed_path(&vault, &vault.entries[row.index]);
-            let fields = new_fields(&document, has, title.as_ref(), values)?;
+            let path = printed_path(vault, &vault.entries[row.index]);
+            let fields = new_fields(document, has, title.as_ref(), values)?;
             let clock = now()?;
-            let history = document.future_history(&vault, row.index, clock);
-            drop(vault);
+            let history = document.future_history(vault, row.index, clock);
             let limits = document.history_limits()?;
             std::alloc::release_kept();
-            let Some(edit) = document.setting_fields(row.index, fields, &limits, clock)? else {
+            let Some(edit) = viewed.setting_fields(row.index, fields, &limits, clock)? else {
                 return report::report(format!("already so, so nothing was written: {path}"), None, None, target.unchanged()?);
             };
             let kept = if edit.replaced_dropped { "removed" } else { "kept" };
@@ -191,14 +191,13 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
             (edit.document, format!("the entry was changed: {path}\n{versions}"), edit.modified, history)
         }
         Task::Remove(entry) => {
-            let row = the_row(&vault, rows, entry)?;
+            let row = the_row(vault, rows, entry)?;
             let clock = now()?;
-            let history = document.future_history(&vault, row.index, clock);
-            let path = printed_path(&vault, &vault.entries[row.index]);
-            drop(vault);
+            let history = document.future_history(vault, row.index, clock);
+            let path = printed_path(vault, &vault.entries[row.index]);
             let time = document.move_time(row.index, clock)?;
             std::alloc::release_kept();
-            let changed = document.recycling(row.index, b"Recycle Bin", &new()?, opened.header.minor, clock)?;
+            let changed = viewed.recycling(row.index, b"Recycle Bin", &new()?, opened.header.minor, clock)?;
             (changed, format!("the entry was moved to the recycle bin: {path}"), time, history)
         }
         _ => return Ok(()),

@@ -35,7 +35,7 @@ pub use container::{
 };
 pub use content::{Content, MOST_PIECES, read_content};
 pub use document::Document;
-pub use edits::Edit;
+pub use edits::{Edit, Viewed};
 pub use expected::HistoryLimits;
 pub use vault::{Attachment, Entry, EntryField, Group, Vault, read_vault};
 

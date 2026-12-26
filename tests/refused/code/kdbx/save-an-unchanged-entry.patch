@@ -1,10 +1,10 @@
-Refused: `edits-impl-Document-a-setting_fields` has goals that its tactic doesn't prove
+Refused: `edits-impl-Viewed-a-setting_fields` has goals that its tactic doesn't prove
 --- a/src/edits.rt
 +++ b/src/edits.rt
-@@ -64,7 +64,7 @@
-         let before = self.view()?;
-         self.refuse_unknown_inside(entry)?;
-         self.refuse_unclear(entry, &fields)?;
+@@ -422,7 +422,7 @@
+         let (document, before) = self.parts();
+         document.refuse_unknown_inside(entry)?;
+         document.refuse_unclear(entry, &fields)?;
 -        if unchanged(&before, entry, &fields).ok_or(Error::NotThere)? {
 +        if !unchanged(&before, entry, &fields).ok_or(Error::NotThere)? {
              return Ok(None);
