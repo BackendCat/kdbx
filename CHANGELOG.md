@@ -1,6 +1,16 @@
 # Changelog
 
-## Not released yet
+## 0.7.0
+
+- Files work in both 0.6.1 and 0.7.0. Keep a checked copy outside sync.
+- **Scripts using `lost A B MERGED`** can now get status 5 where 0.6.1 gave 1.
+  A prior merge can put a password into history just like an intentional edit.
+  A date still helps locate it. Check both copies whenever a current value was displaced.
+- Without an exchange of names, the program now syncs the folder before each rename.
+  FILE can be missing between them. [Recover from the backup and hidden file](docs/guarantees.md#if-the-file-system-cannot-exchange-names).
+- `remove` can create the recycle bin with an empty `<Meta/>`.
+  Edits drop adjacent old versions together when the history limit requires it.
+- [A first library caller](docs/first-use.md) checks for current entries without printing their values.
 
 - XML and 64-digit key files now use arithmetic instead of key-indexed lookups for hexadecimal and Base64.
   The reader compares all 32 bytes of each header and block authentication code. Existing files need no conversion.
