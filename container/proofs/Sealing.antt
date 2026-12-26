@@ -151,10 +151,7 @@ sealing-encrypted-returns known =
 
 pub blocks-write_blocks-loop-rest-init {𝓁} : blocks-write_blocks-loop-rest-init-goal {𝓁}
 blocks-write_blocks-loop-rest-init known =
-    (omega,
-      λ later sealed.
-        subst (λ it. IsSealed known.args.codes.now 0 (it ++ later) known.args.text.now)
-          (sym known.with_capacity-sealed.ensures.value) sealed)
+    (omega, λ later sealed. (later, grind with_lists, sealed))
 
 pub blocks-write_blocks-overflow_add-number {𝓁} : blocks-write_blocks-overflow_add-number-goal {𝓁}
 blocks-write_blocks-overflow_add-number known = grind (known.loop-rest.invariant.0, known.len.range)
@@ -179,12 +176,11 @@ blocks-write_blocks-loop-rest-preserved known =
             grown ∙ ap (λ it. sealed ++ it) known.block_code.ensures.value) in
     (omega (known.loop-rest.invariant.0, sum, long, known.number.is),
       λ later behind.
-        subst (λ it. IsSealed codes 0 it known.args.text.now)
-          (sym (ap (λ it. it ++ later) added ∙ simp append_assoc))
-          (known.loop-rest.invariant.1 (one ++ sized here.now ++ later)
+        let (all, complete, holds) = known.loop-rest.invariant.1 (one ++ sized here.now ++ later)
             (subst (IsSealed codes number (one ++ sized here.now ++ later)) (sym parts)
               (block number here.now later after.now some_left small
-                (subst (λ n. IsSealed codes n later after.now) known.number.is behind)))))
+                (subst (λ n. IsSealed codes n later after.now) known.number.is behind))) in
+        (all, ap (λ it. it ++ later) added ∙ simp append_assoc ∙ complete, holds))
 
 pub blocks-write_blocks-returns {𝓁} : blocks-write_blocks-returns-goal {𝓁}
 blocks-write_blocks-returns known =
@@ -199,8 +195,9 @@ blocks-write_blocks-returns known =
           (let grown : known.borrow-extend_from_slice-2.new ≡ sealed ++ known.block_code-2.result = grind with_lists in
             grown ∙ ap (λ it. sealed ++ it) known.block_code-2.ensures.value)
       ∙ append_assoc sealed one (sized []) in
-    subst (λ it. IsSealed codes 0 it known.args.text.now) (sym added)
-      (known.loop-rest.invariant.1 (one ++ sized []) (subst (IsSealed codes number (one ++ sized [])) (sym none) (last number)))
+    let (all, complete, holds) = known.loop-rest.invariant.1 (one ++ sized [])
+          (subst (IsSealed codes number (one ++ sized [])) (sym none) (last number)) in
+    (all, added ∙ complete, holds)
 
 pub sealing-seal_container-returns {𝓁} : sealing-seal_container-returns-goal {𝓁}
 sealing-seal_container-returns known file found =
@@ -236,11 +233,10 @@ sealing-seal_container-returns known file found =
     let is_hash : known.sha256-hash.result ≡ sha256 head = known.sha256-hash.ensures.value ∙ ap sha256 (hashed ∙ is_head) in
     let is_code : known.code-head_code.result ≡ code codes (2 ^ 64 - 1) head =
       known.code-head_code.ensures.value ∙ (λ i. code (is_codes i) (2 ^ 64 - 1) ((coded ∙ is_head) i)) in
-    let sealed = known.write_blocks.result in
+    let (sealed, three, holds) = known.write_blocks.ensures.value in
     let one : known.borrow-extend_from_slice.new ≡ known.write_header-file.result ++ known.sha256-hash.result = grind with_lists in
     let two : known.borrow-extend_from_slice-2.new ≡ known.borrow-extend_from_slice.new ++ known.code-head_code.result = grind with_lists in
-    let three : known.borrow-extend_from_slice-3.new ≡ known.borrow-extend_from_slice-2.new ++ sealed = grind (with_lists, with_elements) in
-    let same_file : known.borrow-extend_from_slice-3.new ≡ file = grind only found in
+    let same_file : known.write_blocks.result ≡ file = grind only found in
     let parts : file ≡ head ++ sha256 head ++ code codes (2 ^ 64 - 1) head ++ sealed =
       sym same_file
       ∙ three
@@ -268,7 +264,7 @@ sealing-seal_container-returns known file found =
         (parts,
           (λ (it : IsSealed known.keys-keys.result.codes 0 sealed known.deref-9.result.now).
             subst (λ codes. IsSealed codes 0 sealed text) is_codes
-              (subst (IsSealed known.keys-keys.result.codes 0 sealed) is_text it)) known.write_blocks.ensures.value,
+              (subst (IsSealed known.keys-keys.result.codes 0 sealed) is_text it)) holds,
           subst (λ key. IsCiphertext settings.cipher key packed text) is_cipher
             (subst (λ it. IsCiphertext settings.cipher known.keys-keys.result.cipher it text) is_packed
               known.encrypted-text.ensures.value)),

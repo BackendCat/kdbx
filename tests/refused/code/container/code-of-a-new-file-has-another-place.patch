@@ -9,4 +9,4 @@ Refused: the two values differ only where one has `(2 ^ 64 - 1)` (found)
 +    let head_code = code(&keys.codes, 0, &file);
      file.extend_from_slice(&hash);
      file.extend_from_slice(&head_code);
-     file.extend_from_slice(&write_blocks(&text, &keys.codes));
+     Ok(write_blocks(file, &text, &keys.codes))

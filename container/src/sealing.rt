@@ -50,8 +50,7 @@ pub fn seal_container(
     let head_code = code(&keys.codes, u64::MAX, &file);
     file.extend_from_slice(&hash);
     file.extend_from_slice(&head_code);
-    file.extend_from_slice(&write_blocks(&text, &keys.codes));
-    Ok(file)
+    Ok(write_blocks(file, &text, &keys.codes))
 }
 
 /// The fields with the new values in their places.

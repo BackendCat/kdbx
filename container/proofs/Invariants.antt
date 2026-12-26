@@ -107,7 +107,7 @@ blocks-write_blocks = record {
       (now.number + length now.rest.now ≤ length now.text.now)
       × ((later : List ℕ)
           → IsSealed now.codes.now now.number later now.rest.now
-          → IsSealed now.codes.now 0 (now.sealed ++ later) now.text.now);
+          → (all : _) × (now.sealed ++ later ≡ now.args.prefix ++ all) × IsSealed now.codes.now 0 all now.text.now);
   loop-rest-measure = λ now. length now.rest;
 }
 

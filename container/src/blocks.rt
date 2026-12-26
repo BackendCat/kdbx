@@ -31,7 +31,7 @@ pub fn read_blocks(sealed: &[u8], codes: &[u8; 64]) -> Result<Vec<u8>, Error>
 fn block_code(codes: &[u8; 64], number: u64, block: &[u8]) -> [u8; 32]
     ensures { result ≡ specs.block_code codes.now number block.now }
 {
-    let mut message = Vec::with_capacity(block.len());
+    let mut message = Vec::with_capacity(block.len().saturating_add(12));
     message.extend_from_slice(&number.to_le_bytes());
     message.extend_from_slice(&((block.len() % 0x100000000) as u32).to_le_bytes());
     message.extend_from_slice(block);
@@ -42,10 +42,13 @@ fn block_code(codes: &[u8; 64], number: u64, block: &[u8]) -> [u8; 32]
 const BLOCK_BYTES: usize = 1 << 20;
 
 /// The text cut into blocks, each behind its code, and the empty one that ends them.
-pub fn write_blocks(text: &[u8], codes: &[u8; 64]) -> Vec<u8>
-    ensures { specs.IsSealed codes.now 0 result text.now }
+pub fn write_blocks(prefix: Vec<u8>, text: &[u8], codes: &[u8; 64]) -> Vec<u8>
+    ensures { (sealed : _) × (result ≡ prefix ++ sealed) × specs.IsSealed codes.now 0 sealed text.now }
 {
-    let mut sealed = Vec::with_capacity(text.len());
+    let mut sealed = prefix;
+    // A size and a code per block, including the final empty one.
+    let overhead = (text.len() / BLOCK_BYTES + 2) * 36;
+    sealed.reserve_exact(text.len().saturating_add(overhead));
     let mut rest = text;
     let mut number = 0_u64;
     while !rest.is_empty() {
