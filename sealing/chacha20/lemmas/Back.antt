@@ -1,9 +1,9 @@
 -- The same key, nonce and first number take a text back: encrypted twice, it is the text.
 
 from Prim.Native.Nat use bit_xor, min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.chacha20.specs use
+from Rattle.kdbx_chacha20.specs use
     block, blocks_in, bytes_of, chacha20, combined, double_round, double_rounds, first_state, quarter_round, xor
-from Rattle.chacha20.specs.Lemmas.Steps use block-is, combined-done, combined-next, length-bytes_of
+from Rattle.kdbx_chacha20.specs.Lemmas.Steps use block-is, combined-done, combined-next, length-bytes_of
 from native.Bits use bit_xor_cancel_right
 from native.List use
     drop, drop_left, drop_of_length-le, length, length-append, length-drop, length-set, length-take, length-zip_with, lengths, take, take-append-drop,

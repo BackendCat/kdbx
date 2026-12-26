@@ -2,7 +2,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Events ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌<◌
-from Rattle.chacha20.specs use chacha20
+from Rattle.kdbx_chacha20.specs use chacha20
 from Rattle.container.specs use values_of
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next

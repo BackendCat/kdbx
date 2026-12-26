@@ -2,7 +2,7 @@
 -- which says what a file is.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌
-from Rattle.chacha20.specs use chacha20
+from Rattle.kdbx_chacha20.specs use chacha20
 from Rattle.core.specs.Text.Utf8 use IsUtf8
 from Rattle.container.specs use IsEnded, values_of, written_fields
 pub from Rattle.container.specs use same

@@ -5,7 +5,7 @@ from Rattle.aes.specs.Chaining use cbc, padding
 from Rattle.aes.specs.Repeated use repeated
 from Rattle.argon2.specs use argon2
 from Rattle.argon2.types use Cost, Kind
-from Rattle.chacha20.specs use chacha20
+from Rattle.kdbx_chacha20.specs use chacha20
 from Rattle.container.types use
     dictionary-Item as Item, fields-Field as Field, fresh-Fresh as Fresh, header-Header as Header, key_file-BYTE_ORDER_MARK as BYTE_ORDER_MARK, key_file-START as START,
     keys-Secret as Secret, settings-AES256 as AES256, settings-AES_KDF as AES_KDF, settings-ARGON2D as ARGON2D,

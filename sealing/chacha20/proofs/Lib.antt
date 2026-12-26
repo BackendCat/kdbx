@@ -1,12 +1,12 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.chacha20.crate.needs use
+from Rattle.kdbx_chacha20.crate.needs use
     block-loop-i-preserved-goal, block-returns-goal, chacha20-loop-i-preserved-goal,
     chacha20-loop-rest-preserved-goal, double_round-returns-goal, word-returns-goal
-from Rattle.chacha20.specs use
+from Rattle.kdbx_chacha20.specs use
     block, blocks_in, bytes_of, combined, double_round, double_rounds, first_state, xor
-from Rattle.chacha20.specs.Lemmas.Steps use
+from Rattle.kdbx_chacha20.specs.Lemmas.Steps use
     block-is, bytes_of-cons, bytes_of-nil, combined-done, combined-next, double_rounds-next,
     double_rounds-zero, finished, length-bytes_of, xor-all, zip-grown, zip-update
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists

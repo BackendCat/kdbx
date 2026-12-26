@@ -1,7 +1,7 @@
 -- The recursive definitions one step at a time, and lists that a loop fills from the front.
 
 from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.chacha20.specs use
+from Rattle.kdbx_chacha20.specs use
     block, blocks_in, bytes_of, combined, double_round, double_rounds, first_state, xor
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_drop, written_next
 from Rattle.core.specs.Numbers.Bits use little_endian

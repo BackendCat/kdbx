@@ -9,7 +9,7 @@ ghost { from Rattle.kdbx.specs.Reading use Closes, IsSound, Moves, change, enter
 use super::content::Content;
 use super::events::{Event, Leaf, Value, attribute, read_events};
 use super::places::{KEY, Kind, Place, REFERENCE, VALUE, kind, same};
-use chacha20::chacha20;
+use kdbx_chacha20::chacha20;
 use container::{Error, Feature, Field, Place as Damage, only};
 use sha512::sha512;
 use xml::number;

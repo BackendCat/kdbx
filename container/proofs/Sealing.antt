@@ -1,8 +1,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Sealing ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.chacha20.specs use chacha20
-from Rattle.chacha20.specs.Lemmas.Back use back
+from Rattle.kdbx_chacha20.specs use chacha20
+from Rattle.kdbx_chacha20.specs.Lemmas.Back use back
 from Rattle.container.crate.needs use
     blocks-write_blocks-loop-rest-init-goal, blocks-write_blocks-loop-rest-preserved-goal,
     blocks-write_blocks-overflow_add-number-goal, blocks-write_blocks-returns-goal,

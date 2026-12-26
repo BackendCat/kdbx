@@ -35,6 +35,7 @@ for crate in "${crates[@]}"; do
   case $crate in
     .) name=kdbx ;;
     */rattle-tls) name=fips197 ;;
+    sealing/chacha20) name=kdbx_chacha20 ;;
     *) name=$(basename "$crate") ;;
   esac
   roots+=("$name=$(ls "$crate"/src/lib.r[st]),$below")

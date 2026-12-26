@@ -27,7 +27,7 @@ pub use settings::Limits;
 
 use aes::aes256_cbc_decrypt;
 use blocks::read_blocks;
-use chacha20::chacha20;
+use kdbx_chacha20::chacha20;
 use gzip::GzipError;
 use header::read_header;
 use keys::{code, composite, keys, transformed};

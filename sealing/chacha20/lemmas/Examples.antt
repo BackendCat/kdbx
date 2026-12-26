@@ -1,7 +1,7 @@
 -- The definitions give the first test vector of RFC 8439, appendix A.1, and a text over the end of a block as OpenSSL
 -- encrypts it.
 
-from Rattle.chacha20.specs use block, bytes_of, chacha20, combined, double_round, double_rounds
+from Rattle.kdbx_chacha20.specs use block, bytes_of, chacha20, combined, double_round, double_rounds
 from native.List use replicate
 from std.List use [], zip_with, ◌∷◌
 from std.Path use refl, ◌≡◌

@@ -1,8 +1,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.chacha20.crate.given use block-given, bytes_of-given, chacha20-given
-from Rattle.chacha20.specs use blocks_in, bytes_of as written, combined, double_rounds, xor
+from Rattle.kdbx_chacha20.crate.given use block-given, bytes_of-given, chacha20-given
+from Rattle.kdbx_chacha20.specs use blocks_in, bytes_of as written, combined, double_rounds, xor
 from native.List use drop, length, take
 from std.List use zip_with, ◌++◌
 from std.Path use ◌≡◌

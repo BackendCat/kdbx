@@ -11,7 +11,7 @@ use super::header::{Header, write_header};
 use super::keys::{Secret, code, composite, keys, transformed};
 use super::settings::{Cipher, Limits, settings};
 use aes::aes256_cbc_encrypt;
-use chacha20::chacha20;
+use kdbx_chacha20::chacha20;
 use sha256::sha256;
 
 /// The file with this content. Everything in its header is as in `header`, but for the seed, the initialization vector and
