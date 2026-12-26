@@ -1,8 +1,9 @@
 # What kdbx promises
 
 The rows are about version 0.3.0. *Proof*: AnTT checked the contract of the function that is named, for every input. Most contracts say what holds
-**if** something comes out. That a good file is not refused is proved for what `seal` wrote, and only tested for others. Of the terminal program two
-small decisions are proved, and the rest of what it does with files, screen and input rests on tests. **Nothing**: we mean it, and no check of ours holds it.
+**if** something comes out. That `open` and `read_content` refuse no file that fits the definitions in `specs` is proved too, given enough memory. That
+`Document::from_content`, `view` and `read_vault` then take it is only tested, also for what `seal` wrote. Of the terminal program two small
+decisions are proved, and the rest of what it does with files, screen and input rests on tests. **Nothing**: we mean it, and no check of ours holds it.
 Tests are in `tests/`, named as `file: function`.
 
 ## Promises
@@ -31,9 +32,9 @@ Tests are in `tests/`, named as `file: function`.
 |---|---|---|
 | A change alters what was asked for, the times of the entry and its history, and no other piece of the document, known to kdbx or not | proof | `Document::set_fields`, `add_entry`, `recycle` (`HasNewFields`, `IsNewEntry`, `IsRecycled`) |
 | Attachments, ciphers, packing and the cost of the key stay as they are | proof, tests | `Document::seal` (`IsSavedAs`, `IsRenewed`); `whole.py: changed` |
-| An entry that changes gets a later time than it had, also twice in one second or after a clock that was ahead: the time of the clock, or one second after the old one. So over any edits and moves its times only rise. The same goes for a group's new name and for the setting that names a new bin | proof; tests for missing times, and that a change after the last possible time is refused | `IsNext`, [edits-go-up](../specs/Lemmas/Revisions.antt), `HasNewName`, `RecycledAt`; `edits.py: clocks` |
+| An entry that changes gets a later time than it had, also twice in one second or after a clock that was ahead: the time of the clock, or one second after the old one. So the time of its last change rises from call to call, if each takes the very document that the one before gave: the theorem covers no save and no edit of another entry between them. The time of the last access can go back. The same goes for a group's new name and for the setting that names a new bin | proof; tests for missing times, and that a change after the last possible time is refused | `IsNext`, [edits-go-up](../specs/Lemmas/Revisions.antt), `HasNewName`, `RecycledAt`; `edits.py: clocks` |
 | If the new time of the entry is up to two seconds ahead of the clock, `edit` and `remove` wait for it before they write the file. If it is further ahead, they save and say until when | tests | `revisions.py: ahead` |
-| `edit` keeps the entry as it was, as its last earlier version, unless the limits of the file leave none. It says how many versions went, and whether the one just replaced is among them | proof; tests for what is printed, and for how much a limit in bytes leaves | `set_fields` (`AreFieldsSet`), [the-replaced-stays-or-is-told](../specs/Lemmas/Revisions.antt); `revisions.py: growth`, `limited`, `edits.py: limits_of_keepassxc` |
+| `edit` keeps the entry as it was, as its last earlier version, unless the limits of the file leave none. It says how many versions went, and whether the one just replaced is among them. An attachment above the limit in bytes, 6 MiB if the file says none, leaves none at any edit, so only the `.bak` has the old password | proof; tests for what is printed, and for how much a limit in bytes leaves | `set_fields` (`AreFieldsSet`), [the-replaced-stays-or-is-told](../specs/Lemmas/Revisions.antt); `revisions.py: growth`, `limited`, `edits.py: limits_of_keepassxc` |
 | An edit that changes no field writes nothing, so it pushes no version out. To empty a field that isn't there is such an edit | proof for the library, tests for the program | `set_fields` (`Compared`); `revisions.py: empty`, `saving.py: commands` |
 | `remove` moves the entry whole into the bin of the file, and deletes nothing. It makes a missing bin, or refuses if the file wants none | proof for the move, tests for the rest | `recycle`; `edits.py: every_edit`, `every_refusal`, `saving.py: commands` |
 | `add`, `edit` and `remove` name the path of the entry. If a number and a title are given and don't fit, nothing is done | tests | `saving.py: commands`, `program.py: names` |
@@ -89,21 +90,24 @@ Tests are in `tests/`, named as `file: function`.
 you have compared every entry that was changed on either side.** kdbx can't repair such a merge, and a `.bak` is the
 file from before a save, so it may not have what is lost.
 
-This is what KeePassXC 2.8.0 did in our tests (`revisions.py`: `different_fields`, `conflicts`, `restored`, `limited`):
+This is what KeePassXC 2.8.0 did in our tests (`revisions.py`: `different_fields`, `conflicts`, `one_second`, `restored`, `limited`):
 
 | One entry in two copies, A and B | After a merge, in either order |
 |---|---|
-| A new password in A. Seconds later new notes in B | The old password. The new one is only in the history if the file keeps up to 2 or 10 earlier versions, and **nowhere** if it keeps 1 or any number (`-1`) |
+| A new password in A. Seconds later new notes in B | The old password. The new one is only in the history if the file limits the earlier versions to 2 or more, and **nowhere** if it limits them to 0 or 1, or not at all (`-1`) |
 | In the same second a new password in A, and in B another one or a new attachment | What was changed in the copy merged into. The other change is **nowhere** |
 | B is an old `.bak`, and gets a new user name | The old password with the new user name. The later password is only in the history, with 10 versions kept |
 | The entry is dated ahead, as after a wrong clock. KeePassXC changes it in B, and dates that by the clock | The change in B is lost, and **nowhere** if the file keeps 1 earlier version. A later edit of B here doesn't bring it back and gives no warning |
 
-An attachment that KeePassXC replaced twice in one second can go the same way, even if only one copy was changed.
+A password or an attachment that is changed twice in one second, the second time by KeePassXC, can go the same way though only one copy was changed:
+if the other copy was made between the two.
 
 **To compare,** close the editors on both computers and pause the sync. Put both copies where no sync reaches them, and merge into a third. Then
 look at each of the three. This prints passwords, and the exported file is not encrypted:
 
 ```sh
+cp A.kdbx merged.kdbx
+keepassxc-cli merge merged.kdbx B.kdbx    # asks for both passwords
 ./kdbx.sh list A.kdbx
 ./kdbx.sh show --history --reveal A.kdbx Bank
 keepassxc-cli attachment-export A.kdbx Bank scan A.scan    # then: cmp A.scan merged.scan

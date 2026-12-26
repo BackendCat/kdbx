@@ -55,15 +55,17 @@ file_password=$(pass show NAME | head -n 1) &&
   printf '%s\n%s\n' "$file_password" "$new_password" | ./kdbx.sh edit --password FILE ENTRY
 ```
 
-**An edit** says how many earlier versions the limits of the file removed. If the one just replaced is among them, only the `.bak` has it. An edit that changes nothing writes nothing.
+**Three things can cost you a password:**
 
-**A save** writes the new file beside the old one, reads it back from the disk, opens it and compares. Then they exchange names, and the old file becomes `FILE.20261225-062001.bak`, by UTC. Where a file system can't exchange names, FILE is missing for a moment. No other file is replaced or removed. Owner, group, mode and access list stay, other attributes get lost.
+1. **Another editor or a sync at the same time.** Close and pause them first. Two simultaneous saves can go unseen, even with status 0.
+2. **A `.bak` deleted too early.** `edit` says how many earlier versions the limits of the file removed, and if the one just replaced is among them. Then only the `.bak` has the old password. With an attachment above the limit in bytes, usually 6 MiB, that is so at every edit of the entry.
+3. **A merge of copies from two computers.** KeePassXC can lose a password in it without a word, also with right clocks. Keep both copies until you have [compared them](docs/guarantees.md#two-computers). If `edit` or `remove` says that an entry is ahead of the clock, change it nowhere else before that time.
 
-- **Close all other editors and pause sync first.** Two simultaneous saves can go unseen, even with status 0.
+**A save** writes the new file beside the old one, reads it back from the disk, opens it and compares. Then they exchange names, and the old file becomes `FILE.20261225-062001.bak`, by UTC. Where a file system can't exchange names, FILE is missing for a moment. No other file is replaced or removed. Owner, group, mode and access list stay, other attributes get lost. An edit that changes nothing writes nothing.
+
 - Status 2 means that FILE was not saved. **Status 4 means that names changed, and then the save or its report failed.** After it or a killed save, first copy FILE, its `.bak` files and each hidden `.FILE.saving-...`, and look into them before you try again: a second `add` makes a second entry.
-- **With copies on two computers, keep both until you have [compared them](docs/guarantees.md#two-computers).** A merge in KeePassXC can lose a password without a word, also with right clocks. If `edit` or `remove` says that an entry is ahead of the clock, change it nowhere else before that time.
 - Old files stay, and open with the password that FILE had then.
-- Refused: beside a lock file of KeePassXC or KeePass, for a read-only FILE or one with a second hard link, and on NFS and older FUSE.
+- Refused: beside a lock file of KeePassXC or KeePass, for a read-only FILE or one with a second hard link, and on NFS and older FUSE. If the other program crashed, open and close FILE there once, so that its lock file goes.
 
 ## The library
 
@@ -166,14 +168,14 @@ A file that needs a hardware key gives the error for a wrong password. Attachmen
 
 AnTT checks these theorems, without axioms or gaps. [container/specs](container/specs/Lib.antt) and [specs](specs/Lib.antt) state them.
 
-- **`open`:** the file is exactly the header, its SHA-256, its HMAC under this password and key file, and blocks with the right HMAC each. The content is what they decrypt and unpack to, within limits. No other header or content fits the file.
+- **`open`:** the file is exactly the header, its SHA-256, its HMAC under this password and key file, and blocks with the right HMAC each. The content is what they decrypt and unpack to, within limits. No other header or content fits the file with the same secret and limits.
 - **`read_content`:** the fields and pieces, written one after another, are the content. Tags match.
 - **`read_vault`:** all groups, entries, versions, fields and attachments of the document are there, in order, each value in its own field and entry.
 - **`seal`:** the file is, as `open` defines it, one with this secret and all fields and pieces of the document in their order. Only the protected values are encrypted anew, and open to the same bytes. All header fields but the random ones are the old ones. `open` and `read_content` take the file again, and it is the same document.
 - **Edits:** each has the steps of [Edits](specs/Edits.antt), in this order, and a step keeps all pieces before and behind its place. The view afterwards is the one before with exactly this edit.
-  - Over any edits and moves of an entry, its times only rise.
+  - An edit or move of an entry gives it a later time of its last change than it had.
   - A value goes into the field with its key. A name, time or setting goes into the only element for it, or a new one if there is none.
-  - After a change of fields, the earlier versions are the end of the old list and one copy of the entry as it was, without its history. The limits can leave none, and `Edit` says so.
+  - After a change of fields, the earlier versions are the end of the old list and one copy of the entry as it was, without its history. The limits can leave none, and `Edit` says so. How many a limit in bytes leaves is only tested.
   - The bin is the group whose id the settings have, if they want one, and the entry isn't in it. It is made only if there is none. From 4.1 on, the entry says where it was.
 - **Parts:** hashes, ciphers and gzip compute what the `specs` folders define.
 - No input makes the library panic or run forever. Without enough memory, it aborts by a signal.

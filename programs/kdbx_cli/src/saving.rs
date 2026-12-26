@@ -239,7 +239,7 @@ impl Target {
                 Err(error) => return Err(at(lock, &error)),
                 Ok(_) => {
                     return Err(format!(
-                        "KeePassXC or KeePass has this file open, or it crashed: {} is there. Lock or close it there first",
+                        "KeePassXC or KeePass has this file open, or it crashed: {} is there. Close the file there first. After a crash, open and close it there once",
                         shown_path(lock)
                     ));
                 }

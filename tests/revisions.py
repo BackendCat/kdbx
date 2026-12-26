@@ -149,6 +149,24 @@ def together(kind):
     raise RuntimeError(f"could not fit {kind} into one second")
 
 
+def one_second():
+    """One copy is changed twice in a second, here and then by KeePassXC, and the other copy was made between the two."""
+    for attempt in range(8):
+        fixture()
+        time.sleep(1.02 - time.time() % 1)
+        start = int(time.time())
+        edit(A, "first")
+        shutil.copyfile(A, B)
+        xc("edit", "-p", A, "Bank", typed=b"second\n")
+        if int(time.time()) == start:
+            break
+    else:
+        raise RuntimeError("could not fit two edits into one second")
+    check("two edits in one second have one time", [versions(path)[0].mtime.timestamp() for path in (A, B)], [start, start])
+    for target in both():
+        print("two edits in one second into", target.name, passwords(MERGED))
+
+
 def linear():
     fixture()
     edit(A, "first")
@@ -253,7 +271,7 @@ def limited():
 
 
 def different_fields():
-    for slots in (-1, 1, 2, 10):
+    for slots in (-1, 0, 1, 2, 10, 20):
         fixture(max_items=slots)
         shutil.copyfile(A, B)
         edit(A, "service")
@@ -272,6 +290,7 @@ if shutil.which("keepassxc-cli"):
     empty()
     linear()
     conflicts()
+    one_second()
     restored()
     growth()
     limited()

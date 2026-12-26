@@ -48,8 +48,9 @@ be taken for the new one. So they wait until the input ends, as long as another 
 file stays beside it, as FILE.20261225-062001.bak with the time of the save in UTC. No save replaces or removes such a file, so
 old versions and old passwords are there until you delete them. Each opens with the password that FILE had then. If that got
 out, a new one protects neither these files nor their copies in a cloud. `edit` keeps the entry as it was among its earlier
-versions, as many as the file wants, and says how many went. It writes nothing if all is so already. `remove` moves the
-entry to the recycle bin.
+versions, as many as the file wants, and says how many went. If the one just replaced went too, as with an attachment above
+the limit in bytes, only that .bak has the old password. It writes nothing if all is so already. `remove` moves the entry to
+the recycle bin.
 
 Close all other editors of the file and pause what syncs it, before you change it. Two saves at the same time can go unseen,
 even with status 0. After status 4 or an interruption, copy FILE, each FILE.*.bak and each hidden .FILE.saving-... first.
