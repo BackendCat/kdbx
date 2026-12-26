@@ -1,6 +1,6 @@
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌<◌
 from Rattle.aes.specs.Lemmas.Ranges use from-bytes
-from Rattle.container.specs use IsKeyIn, IsXmlFile, behind_declaration, without_blanks, without_spaces
+from Rattle.container.specs use HasAttribute, IsKeyIn, IsXmlFile, behind_declaration, without_blanks, without_spaces
 from Rattle.container.specs.Lemmas.Digits use Clear, clear-data, one-data
 from Rattle.container.specs.Lemmas.Suffix use Ending, closing, compact, cut, ending, spaces-cat
 from Rattle.container.types use key_file-BYTE_ORDER_MARK as BYTE_ORDER_MARK
@@ -43,7 +43,7 @@ tail-of file ps valid (inr p) = subst (λ it. Ending it (without_blanks (behind_
 
 extract : (file key : List ℕ) → IsXmlFile file key
     → (tag : Tag) × ((v w : List ℕ) × IsKeyIn tag v w key × Located file (without_spaces w))
-extract file key (ps, source, _, valid, xml) =
+extract file key (ps, source, _, valid, xml, _) =
     let (outer, meta, version, inner, tag, (v, w, (end1, end2, end3, end4, end5, shape, ends, _, _, _, _, _, payload))) = xml in
     let (ok, (x, same)) = subst (Ending file) shape (tail-of file ps valid source) in
     let (a, ad, pa) = closing end3 ends.2 (ok 9 end3 refl) in
@@ -68,3 +68,11 @@ one-xml-key file a b p q l r left right =
     let (t, (v, z, y, second)) = extract file b right in
     one-data s t u v w z a b (from-bytes a p) (from-bytes b q) l r x y
       (one-place file (without_spaces w) (without_spaces z) (clear-data s u w a x) (clear-data t v z b y) first second)
+
+pub one-attribute : (tag : Tag) (name x y : List ℕ)
+    → HasAttribute tag name x → HasAttribute tag name y → x ≡ y
+one-attribute tag name x y (i, (a, at, left, val, first)) (j, (b, bt, right, other, early)) =
+    let lt : i < j → ⊥ = λ small. early i a small at left in
+    let gt : j < i → ⊥ = λ small. first j b small bt right in
+    let eq : i ≡ j = omega only (lt, gt) in
+    grind only (eq, at, bt, val, other)

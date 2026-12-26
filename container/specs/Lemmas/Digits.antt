@@ -109,3 +109,14 @@ one-data s t u v w z a b p q l r (inr x) (inl y) same =
     absurd (apart b a (without_spaces w) r l (y.2 ∙ sym same) x.3)
 one-data s t u v w z a b p q l r (inr x) (inr y) same =
     one-hex a b (x.3 ∙ ap lowered same ∙ sym y.3)
+
+-- Padding determines the exact number of decoded bytes in the last group.
+pub decoded-size : (a b : List ℕ) → to_base64 a ≡ to_base64 b → length a ≡ length b
+unfolding to_base64
+decoded-size [] [] _ = refl
+decoded-size [ a ] [ b ] _ = refl
+decoded-size [ a, b ] [ x, y ] _ = refl
+decoded-size (a ∷ b ∷ c ∷ xs) (x ∷ y ∷ z ∷ ys) same =
+    let rest = tail-eq_of_cons-eq (tail-eq_of_cons-eq (tail-eq_of_cons-eq (tail-eq_of_cons-eq same))) in
+    omega only (decoded-size xs ys rest)
+decoded-size _ _ same = grind only same

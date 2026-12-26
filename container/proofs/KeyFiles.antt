@@ -1,20 +1,33 @@
 -- Key files.
 from RattleGenerated.Prelude use ThisTarget
 mod KeyFiles ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ℕ, ◌*◌
+from Prim.Native.Nat use ℕ, ◌*◌, ◌-◌, ◌^◌
 from Rattle.container.crate.needs use
+    key_file-key_in-returns-clause-missing-goal,
+    key_file-key_in-returns-in_err-hash-clause-missing-goal,
+    key_file-key_in-returns-then-is_some-clause-missing-goal,
+    key_file-from_xml-returns-goal,
+    key_file-from_xml-returns-clause-missing-goal,
+    key_file-start-returns-clause-missing-goal,
+    key_file-attribute-returns-clause-missing-goal,
     key_file-contains-loop-rest-preserved-goal, key_file-contains-returns-then-is_some-goal,
     key_file-from_digits-returns-clause-none-goal
-from Rattle.container.specs use contains
+from Rattle.container.specs use contains, IsXmlKey
+from Rattle.container.specs.Lemmas.Digits use decoded-size, one-hex
+from Rattle.container.specs.Lemmas.XmlKey use one-attribute
+from Rattle.xml.specs.Lemmas.Steps use one-parse
+from Rattle.xml.specs use Parses
+from Rattle.xml.types use pieces-Piece as Piece
+from std.List use head-eq_of_cons-eq
 from Rattle.container.specs.Lemmas.Search use contains-here, contains-next, length-to_hex
 from Rattle.core.specs.Lemmas.Auto use with_elements
-from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next
 from native.List use drop, length, lengths
-from std.Bool use true
+from std.Bool use true, false
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌≢◌
 from std.Option use Option, none, some
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 first_apart : (xs : List ℕ) → xs ≢ [] → (first : ℕ) × (xs ≡ first ∷ drop 1 xs)
 first_apart [] some_left = absurd (some_left refl)
@@ -55,3 +68,60 @@ key_file-from_digits-returns-clause-none known nothing key are_bytes many digits
         ∙ length-to_hex key in
     let right : length own ≡ 32 = omega (same, many) in
     absurd (grind (with_elements, right, nothing))
+
+pub key_file-attribute-returns-clause-missing {𝓁} : key_file-attribute-returns-clause-missing-goal {𝓁}
+key_file-attribute-returns-clause-missing known _ v (i, (it, at, name, value, skipped)) =
+    known.loop-i.invariant i it (grind (at_bound known.args.tag.now.attributes i at)) at name
+
+pub key_file-start-returns-clause-missing {𝓁} : key_file-start-returns-clause-missing-goal {𝓁}
+key_file-start-returns-clause-missing known failed t tail shape name =
+    let some = known.next-first.ensures.some known.in_ok-first.field-0 known.in_ok-first.is in
+    let same = head-eq_of_cons-eq (sym some ∙ shape) in
+    grind (with_elements, same)
+
+pub key_file-from_xml-returns-clause-missing {𝓁} : key_file-from_xml-returns-clause-missing-goal {𝓁}
+key_file-from_xml-returns-clause-missing known failed k bytes (ps, source, nested, formed, xml, (text, bom, run)) =
+    let same : known.match-behind.text.now ≡ text = grind (with_elements, bom) in
+    let actual = known.in_ok-pieces.field-0 in
+    let parsed = known.read-pieces.ensures.parsed actual known.in_ok-pieces.is in
+    let equal = one-parse text false [] (2 ^ 64 - 1) actual ps
+          (subst (λ it. Parses it false [] (2 ^ 64 - 1) actual) same parsed) run in
+    let pieces : known.deref.result.now ≡ ps = (grind with_elements) ∙ equal in
+    known.from_pieces.ensures.missing failed k bytes (subst (λ it. IsXmlKey it k) (sym pieces) xml)
+
+pub key_file-from_xml-returns {𝓁} : key_file-from_xml-returns-goal {𝓁}
+key_file-from_xml-returns known k found =
+    let ps = known.in_ok-pieces.field-0 in
+    let text = known.match-behind.text.now in
+    let same : known.deref.result.now ≡ ps = grind with_elements in
+    (ps, grind, known.read-pieces.ensures.nested ps known.in_ok-pieces.is,
+      known.read-pieces.ensures.formed ps known.in_ok-pieces.is,
+      subst (λ it. IsXmlKey it k) same (known.from_pieces.ensures.value k found),
+      (text, grind, known.read-pieces.ensures.parsed ps known.in_ok-pieces.is))
+
+pub key_file-key_in-returns-then-is_some-clause-missing {𝓁} : key_file-key_in-returns-then-is_some-clause-missing-goal {𝓁}
+key_file-key_in-returns-then-is_some-clause-missing known failed k bytes p =
+    elim p [
+      | inl payload ↦
+          let width = decoded-size k known.in_ok-key.field-0 (grind (with_elements, payload)) in
+          grind (with_elements, width)
+      | inr payload ↦ grind payload
+    ]
+
+pub key_file-key_in-returns-in_err-hash-clause-missing {𝓁} : key_file-key_in-returns-in_err-hash-clause-missing-goal {𝓁}
+key_file-key_in-returns-in_err-hash-clause-missing known failed k bytes p =
+    elim p [
+      | inl payload ↦ grind payload
+      | inr payload ↦ known.attribute-hash.ensures.missing known.in_err-hash.is payload.1 payload.4
+    ]
+
+pub key_file-key_in-returns-clause-missing {𝓁} : key_file-key_in-returns-clause-missing-goal {𝓁}
+key_file-key_in-returns-clause-missing known failed k bytes p =
+    elim p [
+      | inl payload ↦ grind payload
+      | inr payload ↦
+          let key = one-hex k known.in_ok-key-2.field-0 (grind (with_elements, payload)) in
+          let hash = one-attribute known.args.tag.now [ 72, 97, 115, 104 ] payload.1 known.in_ok-hash.field-0.now payload.4
+                (known.attribute-hash.ensures.value known.in_ok-hash.field-0 known.in_ok-hash.is) in
+          grind (with_elements, key, hash, payload)
+    ]

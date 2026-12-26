@@ -5,9 +5,9 @@ from Rattle.container.crate.given use
     blocks-read_blocks-given, blocks-write_blocks-given, dictionary-named-given, dictionary-with_salt-given,
     fields-is_ended-given, fields-write_fields-given, sealing-renewed-given, dictionary-read_dictionary-given, fields-only-given,
     fields-read_fields-given, key_file-contains-given, key_file-lowered-given,
-    key_file-next-given, key_file-without_spaces-given, key_file-without_zeros-given
+    key_file-attribute-given, key_file-next-given, key_file-without_spaces-given, key_file-without_zeros-given
 from Rattle.container.specs use
-    HasKinds, IsSealed, NoneIsLast, Selects, contains, held, lowered, renewed, salted, typed, values_of, without_blanks, without_spaces, without_zeros,
+    Skipped, HasKinds, IsSealed, NoneIsLast, Selects, contains, held, lowered, renewed, salted, typed, values_of, without_blanks, without_spaces, without_zeros,
     written_fields, written_items
 from native.List use drop, length, take
 from std.List use List, [], map, ◌++◌, ◌∷◌
@@ -109,4 +109,9 @@ blocks-write_blocks = record {
           → IsSealed now.codes.now now.number later now.rest.now
           → IsSealed now.codes.now 0 (now.sealed ++ later) now.text.now);
   loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub key_file-attribute {𝓁} : key_file-attribute-given {𝓁, _}
+key_file-attribute = record {
+  loop-i = λ now. Skipped now.tag.now now.name.now now.i;
 }

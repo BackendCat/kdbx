@@ -59,7 +59,8 @@ fn contains(text: &[u8], part: &[u8]) -> bool
 }
 
 fn from_xml(file: &[u8]) -> Option<[u8; 32]>
-    ensures { (key : _) → result ≡ Some key → specs.IsXmlFile file.now key }
+    ensures missing { result ≡ None → (k : _) → specs.KeyBytes k → specs.IsXmlFile file.now k → ⊥ }
+    ensures value { (key : _) → result ≡ Some key → specs.IsXmlFile file.now key }
 {
     let text = match behind(file, &BYTE_ORDER_MARK) {
         Some(text) => text,
@@ -70,7 +71,8 @@ fn from_xml(file: &[u8]) -> Option<[u8; 32]>
 }
 
 fn from_pieces(pieces: &[Piece<'_>]) -> Option<[u8; 32]>
-    ensures { (key : _) → result ≡ Some key → specs.IsXmlKey pieces.now key }
+    ensures missing { result ≡ None → (k : _) → specs.KeyBytes k → specs.IsXmlKey pieces.now k → ⊥ }
+    ensures value { (key : _) → result ≡ Some key → specs.IsXmlKey pieces.now key }
 {
     let (_, rest) = start(behind_declaration(pieces), b"KeyFile")?;
     let (_, rest) = start(rest, b"Meta")?;
@@ -87,7 +89,8 @@ fn from_pieces(pieces: &[Piece<'_>]) -> Option<[u8; 32]>
 
 /// The key that the element `Data` has, with this start tag and this text.
 fn key_in(tag: &Tag<'_>, version: &[u8], data: &[u8]) -> Option<[u8; 32]>
-    ensures { (key : _) → result ≡ Some key → specs.IsKeyIn tag.now version.now data.now key }
+    ensures missing { result ≡ None → (k : _) → specs.KeyBytes k → specs.IsKeyIn tag.now version.now data.now k → ⊥ }
+    ensures value { (key : _) → result ≡ Some key → specs.IsKeyIn tag.now version.now data.now key }
 {
     let digits = without_spaces(data);
     if behind(version, b"1.").is_some() {
@@ -138,7 +141,8 @@ fn is_blank(piece: &Piece<'_>) -> bool
 }
 
 fn start<'p, 'a>(pieces: &'p [Piece<'a>], name: &[u8]) -> Option<(&'p Tag<'a>, &'p [Piece<'a>])>
-    ensures {
+    ensures missing { result ≡ None → (t tail : _) → specs.without_blanks pieces.now ≡ AnyPiece.Open t ∷ tail → t.name.now ≡ name.now → ⊥ }
+    ensures value {
         (it : _) → result ≡ Some it
             → (specs.without_blanks pieces.now ≡ AnyPiece.Open it.0.now ∷ specs.without_blanks it.1.now)
                 × (it.0.now.name.now ≡ name.now)
@@ -150,7 +154,8 @@ fn start<'p, 'a>(pieces: &'p [Piece<'a>], name: &[u8]) -> Option<(&'p Tag<'a>, &
 }
 
 fn text<'p, 'a>(pieces: &'p [Piece<'a>]) -> Option<(&'a [u8], &'p [Piece<'a>])>
-    ensures {
+    ensures missing { result ≡ None → (v tail : _) → specs.without_blanks pieces.now ≡ AnyPiece.Text v ∷ tail → ⊥ }
+    ensures value {
         (it : _) → result ≡ Some it → specs.without_blanks pieces.now ≡ AnyPiece.Text it.0 ∷ specs.without_blanks it.1.now
     }
 {
@@ -160,7 +165,8 @@ fn text<'p, 'a>(pieces: &'p [Piece<'a>]) -> Option<(&'a [u8], &'p [Piece<'a>])>
 }
 
 fn end<'p, 'a>(pieces: &'p [Piece<'a>]) -> Option<&'p [Piece<'a>]>
-    ensures {
+    ensures missing { result ≡ None → (p tail : _) → specs.IsEnd p → specs.without_blanks pieces.now ≡ p ∷ tail → ⊥ }
+    ensures value {
         (rest : _) → result ≡ Some rest
             → (end : _) × specs.IsEnd end × (specs.without_blanks pieces.now ≡ end ∷ specs.without_blanks rest.now)
     }
@@ -170,7 +176,8 @@ fn end<'p, 'a>(pieces: &'p [Piece<'a>]) -> Option<&'p [Piece<'a>]>
 }
 
 fn attribute<'a>(tag: &Tag<'a>, name: &[u8]) -> Option<&'a [u8]>
-    ensures { (value : _) → result ≡ Some value → specs.HasAttribute tag.now name.now value.now }
+    ensures missing { result ≡ None → (v : _) → specs.HasAttribute tag.now name.now v → ⊥ }
+    ensures value { (value : _) → result ≡ Some value → specs.HasAttribute tag.now name.now value.now }
 {
     for i in 0..tag.attributes.len() {
         let it: Attribute<'a> = tag.attributes[i];

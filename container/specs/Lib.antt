@@ -18,7 +18,7 @@ from Rattle.gzip.specs use IsMember
 from Rattle.kdf.specs.Hmac use hmac
 from Rattle.sha256.specs use sha256
 from Rattle.sha512.specs use sha512
-from Rattle.xml.specs use AreFormed, Nested, is_space, written_all
+from Rattle.xml.specs use AreFormed, Nested, Parses, is_space, written_all
 from Rattle.xml.types use pieces-Attribute as Attribute, pieces-Piece as Piece, pieces-Tag as Tag
 from native.Bool use eqb
 from native.List use drop, get_elem?, length, take
@@ -247,9 +247,12 @@ abbrev pub IsEnd : Piece → Type 0
 IsEnd (Piece.Close _ _) = Unit {0}
 IsEnd _ = ⊥
 
+abbrev pub Skipped : Tag → List ℕ → ℕ → Type 0
+Skipped tag name n = (j : ℕ) (it : Attribute) → j < n → get_elem? tag.attributes j ≡ some it → it.name.now ≢ name
+
 abbrev pub HasAttribute : (tag : Tag) (name value : List ℕ) → Type 0
 HasAttribute tag name value =
-    (i : ℕ) × ((it : Attribute) × (get_elem? tag.attributes i ≡ some it) × (it.name.now ≡ name) × (it.value.now ≡ value))
+    (i : ℕ) × ((it : Attribute) × (get_elem? tag.attributes i ≡ some it) × (it.name.now ≡ name) × (it.value.now ≡ value) × Skipped tag name i)
 
 -- Version 1 has the key in Base64. Version 2 has it in hexadecimal digits, and the first four bytes of its SHA-256 beside it.
 abbrev pub IsKeyIn : (tag : Tag) (version written key : List ℕ) → Type 0
@@ -284,6 +287,8 @@ IsXmlFile file key =
     × Nested false [] pieces
     × AreFormed pieces
     × IsXmlKey pieces key
+    × ((text : List ℕ) × (((file ≡ text) × ((rest : List ℕ) → file ≢ BYTE_ORDER_MARK ++ rest))
+          ⊎ (file ≡ BYTE_ORDER_MARK ++ text)) × Parses text false [] (2 ^ 64 - 1) pieces)
 
 abbrev pub without_zeros : List ℕ → List ℕ
 without_zeros [] = []
@@ -302,6 +307,9 @@ abbrev pub HasNoDigits : (text : List ℕ) → Type 0
 HasNoDigits text = (key : List ℕ) → AreBytes key → length key ≡ 32 → HasDigits text key → ⊥
 
 -- For a key of 32 bytes these cases exclude each other. `START` is `<KeyFile`.
+abbrev pub KeyBytes : List ℕ → Type 0
+KeyBytes key = (length key ≡ 32) × AreBytes key
+
 abbrev pub IsKeyOf : (file key : List ℕ) → Type 0
 IsKeyOf file key =
     ((contains (without_zeros file) START ≡ true) × IsXmlFile file key)
