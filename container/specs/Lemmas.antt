@@ -6,3 +6,4 @@ pub mod Prefixes
 pub mod Settings
 pub mod Blocks
 pub mod Payload
+pub mod Digits

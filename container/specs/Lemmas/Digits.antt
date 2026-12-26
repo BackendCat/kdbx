@@ -1,0 +1,111 @@
+-- A key has 44 Base64 symbols or 64 hex digits. Neither alphabet contains '>'.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌
+from Rattle.aes.specs.Lemmas.Ranges use Small
+from Rattle.container.specs use HasDigits, IsKeyIn, lowered, without_spaces
+from Rattle.container.specs.Lemmas.Search use length-to_hex
+from Rattle.core.specs.Text.Char use to_ascii_lowercase
+from Rattle.encoding.specs use base64_symbol, hex_digit, to_base64, to_hex
+from Rattle.xml.types use pieces-Tag as Tag
+from native.List use length, length-map
+from std.List use List, [], head-eq_of_cons-eq, tail-eq_of_cons-eq, nil≢cons, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Clear : ℕ → List ℕ → Type 0
+Clear m [] = Unit {0}
+Clear m (b ∷ bs) = (b ≢ m) × Clear m bs
+
+digit : (a b : ℕ) → hex_digit a ≡ hex_digit b → a ≡ b
+digit a b same = grind
+
+pub one-hex : (a b : List ℕ) → to_hex a ≡ to_hex b → a ≡ b
+unfolding to_hex
+one-hex [] [] same = refl
+one-hex [] (_ ∷ _) same = absurd (nil≢cons same)
+one-hex (_ ∷ _) [] same = absurd (nil≢cons (sym same))
+one-hex (a ∷ xs) (b ∷ ys) same =
+    let high = digit (a / 16) (b / 16) (head-eq_of_cons-eq same) in
+    let low = digit (a % 16) (b % 16) (head-eq_of_cons-eq (tail-eq_of_cons-eq same)) in
+    let first : a ≡ b = omega only (high, low) in
+    let rest = one-hex xs ys (tail-eq_of_cons-eq (tail-eq_of_cons-eq same)) in
+    λ i. first i ∷ rest i
+
+hex-clear : (a : List ℕ) → Clear 62 (to_hex a)
+unfolding to_hex
+hex-clear [] = tt
+hex-clear (a ∷ xs) = (grind, (grind, hex-clear xs))
+
+original : (a : List ℕ) → Clear 62 (lowered a) → Clear 62 a
+original [] _ = tt
+original (a ∷ xs) p = (λ same. p.0 (ap to_ascii_lowercase same), original xs p.1)
+
+symbol : (a b : ℕ) → a < 64 → b < 64 → base64_symbol a ≡ base64_symbol b → a ≡ b
+symbol a b p q same = grind
+
+symbols : (xs : List ℕ) → Clear 62 (to_base64 xs)
+unfolding to_base64
+symbols [] = tt
+symbols [ a ] = (grind, (grind, (grind, (grind, tt))))
+symbols [ a, b ] = (grind, (grind, (grind, (grind, tt))))
+symbols (a ∷ b ∷ c ∷ xs) = (grind, (grind, (grind, (grind, symbols xs))))
+
+count : (xs : List ℕ) → length (to_base64 xs) ≡ 4 * ((length xs + 2) / 3)
+unfolding to_base64
+count [] = refl
+count [ a ] = refl
+count [ a, b ] = refl
+count (a ∷ b ∷ c ∷ xs) = omega (count xs)
+
+one-base64 : (xs ys : List ℕ)
+    → Small xs → Small ys → length xs ≡ length ys → to_base64 xs ≡ to_base64 ys → xs ≡ ys
+unfolding to_base64
+one-base64 [] [] _ _ _ _ = refl
+one-base64 [ a ] [ x ] p q width same =
+    let high = symbol (a / 4) (x / 4) (omega only p.0) (omega only q.0) (head-eq_of_cons-eq same) in
+    let low = symbol (a % 4 * 16) (x % 4 * 16) omega omega (head-eq_of_cons-eq (tail-eq_of_cons-eq same)) in
+    let first : a ≡ x = omega only (high, low) in λ i. [ first i ]
+one-base64 [ a, b ] [ x, y ] p q width same =
+    let next = tail-eq_of_cons-eq same in
+    let high = symbol (a / 4) (x / 4) (omega only p.0) (omega only q.0) (head-eq_of_cons-eq same) in
+    let mid = symbol (a % 4 * 16 + b / 16) (x % 4 * 16 + y / 16)
+          (omega only p.1.0) (omega only q.1.0) (head-eq_of_cons-eq next) in
+    let low = symbol (b % 16 * 4) (y % 16 * 4) omega omega (head-eq_of_cons-eq (tail-eq_of_cons-eq next)) in
+    let first : a ≡ x = omega only (high, mid, p.1.0, q.1.0) in
+    let second : b ≡ y = omega only (mid, low, p.1.0, q.1.0) in
+    λ i. [ first i, second i ]
+one-base64 (a ∷ b ∷ c ∷ xs) (x ∷ y ∷ z ∷ ys) p q width same =
+    let next = tail-eq_of_cons-eq same in
+    let later = tail-eq_of_cons-eq next in
+    let last = tail-eq_of_cons-eq later in
+    let high = symbol (a / 4) (x / 4) (omega only p.0) (omega only q.0) (head-eq_of_cons-eq same) in
+    let mid = symbol (a % 4 * 16 + b / 16) (x % 4 * 16 + y / 16)
+          (omega only p.1.0) (omega only q.1.0) (head-eq_of_cons-eq next) in
+    let third = symbol (b % 16 * 4 + c / 64) (y % 16 * 4 + z / 64)
+          (omega only p.1.1.0) (omega only q.1.1.0) (head-eq_of_cons-eq later) in
+    let low = symbol (c % 64) (z % 64) omega omega (head-eq_of_cons-eq last) in
+    let first : a ≡ x = omega only (high, mid, p.1.0, q.1.0) in
+    let second : b ≡ y = omega only (mid, third, p.1.0, q.1.0, p.1.1.0, q.1.1.0) in
+    let final : c ≡ z = omega only (third, low, p.1.1.0, q.1.1.0) in
+    let rest = one-base64 xs ys p.1.1.1 q.1.1.1 (omega only width) (tail-eq_of_cons-eq last) in
+    λ i. first i ∷ second i ∷ final i ∷ rest i
+one-base64 _ _ _ _ width _ = absurd (omega only width)
+
+pub clear-data : (tag : Tag) (v w k : List ℕ) → IsKeyIn tag v w k → Clear 62 (without_spaces w)
+clear-data tag v w k (inl p) = subst (Clear 62) p.2 (symbols k)
+clear-data tag v w k (inr p) = original (without_spaces w) (subst (Clear 62) p.3 (hex-clear k))
+
+apart : (a b x : List ℕ) → length a ≡ 32 → length b ≡ 32 → to_base64 a ≡ x → HasDigits x b → ⊥
+apart a b x p q base hex =
+    omega only (p, q, ap length base, ap length hex, length-map x to_ascii_lowercase, length-to_hex b, count a)
+
+pub one-data : (s t : Tag) (u v w z a b : List ℕ)
+    → Small a → Small b → length a ≡ 32 → length b ≡ 32
+    → IsKeyIn s u w a → IsKeyIn t v z b → without_spaces w ≡ without_spaces z → a ≡ b
+one-data s t u v w z a b p q l r (inl x) (inl y) same =
+    one-base64 a b p q (l ∙ sym r) (x.2 ∙ same ∙ sym y.2)
+one-data s t u v w z a b p q l r (inl x) (inr y) same =
+    absurd (apart a b (without_spaces z) l r (x.2 ∙ same) y.3)
+one-data s t u v w z a b p q l r (inr x) (inl y) same =
+    absurd (apart b a (without_spaces w) r l (y.2 ∙ sym same) x.3)
+one-data s t u v w z a b p q l r (inr x) (inr y) same =
+    one-hex a b (x.3 ∙ ap lowered same ∙ sym y.3)
