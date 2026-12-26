@@ -12,7 +12,7 @@ use container::Error;
 use encoding::to_base64;
 
 /// Seconds from the start of the year 1 to that of 1970.
-const YEAR_1970: u64 = 62_135_596_800;
+pub const YEAR_1970: u64 = 62_135_596_800;
 
 /// A text between tags that stands for this one. An error if it isn't UTF-8 or has a character that XML has no way to write.
 pub fn escaped(text: &[u8]) -> Result<Vec<u8>, Error>

@@ -1,0 +1,54 @@
+//! KDBX 4 stores whole seconds. A merge can discard one of two versions with the same second.
+
+ghost { from Rattle.core.specs.Numbers.Bits use little_endian };
+ghost { from Rattle.encoding.specs use to_base64 };
+ghost { from Rattle.kdbx.specs.Edits use IsNext, ReadsTime, TimeAt };
+ghost { from Rattle.kdbx.specs.Steps use texts_in };
+ghost { from Rattle.xml.specs use Means };
+
+use super::document::Document;
+use super::standing::{Within, text_in_place};
+use super::writing::YEAR_1970;
+use container::{Error, Feature, Place};
+use encoding::from_base64;
+use xml::{Piece, meaning};
+
+impl<'a> Document<'a> {
+    pub(crate) fn time_at(&self, place: Within, name: &[u8]) -> Result<u64, Error>
+        ensures { (old : _) → result ≡ Ok old → TimeAt place name.now self.now old }
+    {
+        read(&self.pieces()?, place, name)
+    }
+}
+
+/// The input from the file counts from year 1. The clock and the answer count from 1970.
+pub fn next_time(old: u64, now: u64) -> Result<u64, Error>
+    ensures { (next : _) → result ≡ Ok next → IsNext old now next }
+{
+    let clock = now.checked_add(YEAR_1970).ok_or(Error::Unwritable)?;
+    if old < clock {
+        return Ok(now);
+    }
+    let after = old.checked_add(1).ok_or(Error::Unwritable)?;
+    Ok(after - YEAR_1970)
+}
+
+fn read(pieces: &[Piece<'_>], place: Within, name: &[u8]) -> Result<u64, Error>
+    ensures { (old : _) → result ≡ Ok old → ReadsTime (texts_in place name.now pieces.now) old }
+{
+    let Some(text) = text_in_place(pieces, place, name)? else { return Ok(0) };
+    let text = text.ok_or(Error::Damaged(Place::Document))?;
+    if text.is_empty() {
+        return Ok(0);
+    }
+    seconds(text)
+}
+
+fn seconds(text: &[u8]) -> Result<u64, Error>
+    ensures { (old : _) → result ≡ Ok old → Means text.now (to_base64 (little_endian 8 old)) }
+{
+    let unreadable = Error::Unsupported(Feature::TextTime);
+    let value = meaning(text).ok_or(Error::Damaged(Place::Document))?;
+    let bytes = from_base64(&value).ok_or(unreadable)?;
+    Ok(u64::from_le_bytes(*bytes.as_array().ok_or(unreadable)?))
+}

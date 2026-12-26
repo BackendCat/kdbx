@@ -25,6 +25,7 @@ mod settings;
 mod sizes;
 mod standing;
 mod steps;
+mod times;
 mod vault;
 mod writing;
 

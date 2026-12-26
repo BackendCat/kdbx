@@ -23,6 +23,7 @@ pub enum Within {
     /// A field of this entry, and so on.
     Field(usize),
     Times(usize),
+    GroupTimes(usize),
     History(usize),
     Other,
 }
@@ -133,6 +134,7 @@ fn same_place(a: Within, b: Within) -> bool
         (Within::Entry(a), Within::Entry(b)) => a == b,
         (Within::Field(a), Within::Field(b)) => a == b,
         (Within::Times(a), Within::Times(b)) => a == b,
+        (Within::GroupTimes(a), Within::GroupTimes(b)) => a == b,
         (Within::History(a), Within::History(b)) => a == b,
         (Within::Other, Within::Other) => true,
         _ => false,
@@ -223,9 +225,12 @@ pub fn inside(around: Within, name: &[u8], groups: usize, entries: usize) -> Wit
             if same(name, &ROOT) { Within::Root } else { Within::Other }
         }
         Within::Root => if same(name, &GROUP) { Within::Group(groups) } else { Within::Other },
-        Within::Group(_) => {
+        Within::Group(group) => {
             if same(name, &GROUP) {
                 return Within::Group(groups);
+            }
+            if same(name, &TIMES) {
+                return Within::GroupTimes(group);
             }
             if same(name, &ENTRY) { Within::Entry(entries) } else { Within::Other }
         }

@@ -1,6 +1,7 @@
 -- What a view is after an edit, told by the view before it. A reader has to trust this file too.
 
-from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from Rattle.core.specs.Numbers.Bits use little_endian
 from Rattle.core.specs.Text.Str use SameButCase
 from Rattle.encoding.specs use to_base64
 from Rattle.kdbx.specs use same
@@ -357,3 +358,18 @@ IsRecycled entry name id minor now before after =
       × IsBin bin ready
       × IsOutside entry bin ready
       × IsMoved entry bin minor now ready after)
+
+-- KDBX 4 counts from year 1. Missing and empty times impose no lower bound on a Unix clock.
+abbrev pub ReadsTime : List (Option (List ℕ)) → ℕ → Type 0
+ReadsTime texts seconds =
+    ((seconds ≡ 0) × ((texts ≡ []) ⊎ (texts ≡ [ some [] ])))
+    ⊎ ((text : List ℕ) × (texts ≡ [ some text ]) × Means text (to_base64 (little_endian 8 seconds)))
+
+abbrev pub TimeAt : Within → List ℕ → Document → ℕ → Type 0
+TimeAt place name document seconds =
+    (pieces : List Piece) × IsDocument document.text pieces × ReadsTime (texts_in place name pieces) seconds
+
+abbrev pub IsNext : (old now next : ℕ) → Type 0
+IsNext old now next =
+    (old < next + 62135596800) × (now ≤ next)
+    × ((next ≡ now) ⊎ (next + 62135596800 ≡ suc old))

@@ -28,8 +28,9 @@ abbrev pub inside : (around : Within) (name : List ℕ) (groups entries : ℕ) �
 inside Within.Top name groups entries = cond (same name FILE) Within.File Within.Other
 inside Within.File name groups entries = cond (same name META) Within.Meta (cond (same name ROOT) Within.Root Within.Other)
 inside Within.Root name groups entries = cond (same name GROUP) (Within.Group groups) Within.Other
-inside (Within.Group _) name groups entries =
-    cond (same name GROUP) (Within.Group groups) (cond (same name ENTRY) (Within.Entry entries) Within.Other)
+inside (Within.Group group) name groups entries =
+    cond (same name GROUP) (Within.Group groups)
+      (cond (same name TIMES) (Within.GroupTimes group) (cond (same name ENTRY) (Within.Entry entries) Within.Other))
 inside (Within.Entry entry) name groups entries =
     cond (same name FIELD) (Within.Field entry)
       (cond (same name TIMES) (Within.Times entry) (cond (same name HISTORY) (Within.History entry) Within.Other))
@@ -84,6 +85,7 @@ same_place (Within.Group a) (Within.Group b) = eqb a b
 same_place (Within.Entry a) (Within.Entry b) = eqb a b
 same_place (Within.Field a) (Within.Field b) = eqb a b
 same_place (Within.Times a) (Within.Times b) = eqb a b
+same_place (Within.GroupTimes a) (Within.GroupTimes b) = eqb a b
 same_place (Within.History a) (Within.History b) = eqb a b
 same_place Within.Other Within.Other = true
 same_place _ _ = false
