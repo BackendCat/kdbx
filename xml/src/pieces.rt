@@ -187,6 +187,8 @@ fn tag(text: &[u8]) -> Option<(Tag<'_>, &[u8])>
 }
 
 fn attribute(text: &[u8]) -> Option<(Attribute<'_>, &[u8])>
+    ensures exact { (it : _) → result ≡ Some it → specs.AttributeAt text.now it.0 it.1.now }
+    ensures missing { result ≡ None → (a rest : _) → specs.AttributeAt text.now a rest → ⊥ }
     ensures all { (read : _) → result ≡ Some read → text.now ≡ specs.written_attribute read.0 ++ read.1.now }
     ensures formed { (read : _) → result ≡ Some read → specs.IsAttribute read.0 }
 {

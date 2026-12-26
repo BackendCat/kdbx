@@ -215,3 +215,16 @@ abbrev pub First : (text mark before rest : List ℕ) → Type 0
 First text mark before rest =
     (text ≡ before ++ (mark ++ rest))
     × ((j : ℕ) → j < length before → (after : List ℕ) → drop j text ≢ mark ++ after)
+
+abbrev pub AttributeAt : (text : List ℕ) → Attribute → (rest : List ℕ) → Type 0
+AttributeAt text a rest =
+    let gap = scan Class.Space text in
+    let name = scan Class.Name gap.1 in
+    let before = scan Class.Space name.1 in
+    let after = scan Class.Space (drop 1 before.1) in
+    let value = scan (Class.Quoted a.quote) (drop 1 after.1) in
+    (a.gap.now ≡ gap.0) × (a.name.now ≡ name.0)
+    × (a.sign.now ≡ take (length before.0 + 1 + length after.0) name.1)
+    × (a.value.now ≡ value.0) × (a.gap.now ≢ []) × (a.name.now ≢ [])
+    × (before.1 ≡ 61 ∷ drop 1 before.1) × (after.1 ≡ a.quote ∷ drop 1 after.1)
+    × ((a.quote ≡ 34) ⊎ (a.quote ≡ 39)) × (value.1 ≡ a.quote ∷ rest)

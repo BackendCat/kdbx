@@ -2,7 +2,7 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.xml.specs use
-    First, scan, AllIn, AreAttributes, AreFormed, Fits, IsAttribute, IsFormed, Lacks, Nested, has_started, is_in,
+    AttributeAt, First, scan, AllIn, AreAttributes, AreFormed, Fits, IsAttribute, IsFormed, Lacks, Nested, has_started, is_in,
     open_after, weight, weight_of_all, written, written_all, written_attribute, written_attributes
 from Rattle.xml.types use
     cuts-Class as Class, pieces-Attribute as Attribute, pieces-Piece as Piece
@@ -139,3 +139,15 @@ first-equal text mark a b c d p q =
     (sym (take_left a (mark ++ b)) ∙ ap (take (length a)) (sym p.0)
       ∙ ap (λ n. take n text) size ∙ ap (take (length c)) q.0 ∙ take_left c (mark ++ d),
      sym (drop_left mark b) ∙ ap (drop (length mark)) (sym left ∙ ap (λ n. drop n text) size ∙ right) ∙ drop_left mark d)
+
+pub one-attribute : (text : List ℕ) (a b : Attribute) (x y : List ℕ)
+    → AttributeAt text a x → AttributeAt text b y → (a ≡ b) × (x ≡ y)
+one-attribute text a b x y p q =
+    let quote : a.quote ≡ b.quote = grind only (p.7, q.7) in
+    let gap = p.0 ∙ sym q.0 in
+    let name = p.1 ∙ sym q.1 in
+    let sign = p.2 ∙ sym q.2 in
+    let value : a.value.now ≡ b.value.now = grind only (p.3, q.3, quote) in
+    ((λ i. record { gap = record { now = gap i }; name = record { now = name i };
+                   sign = record { now = sign i }; quote = quote i; value = record { now = value i } }),
+      grind only (p.9, q.9, quote))
