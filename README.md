@@ -47,7 +47,7 @@ ENTRY is a title or path as `list` prints it, `--number N`, or both, which must 
 
 Passwords come from the input: that of the file, then a new one on a line of its own. If that is empty or has no newline at its end, it is refused, as a program that broke off looks the same. [kdbx.sh](programs/kdbx_cli/kdbx.sh) hides what is typed.
 
-In a script, take only the first line of a program that prints notes below the password, as `pass show` can. `add`, `edit` and `remove` wait for the end of the input and refuse more lines than they read, or a note could become the new password. Keep each `&&`, or what a failed program printed so far does:
+In scripts, `add`, `edit` and `remove` wait for EOF after the last password and refuse extra input. With no password to read, they leave input alone. Take only the first line of `pass show` so a note cannot become the new password. Keep both `&&` checks.
 
 ```sh
 file_password=$(pass show NAME | head -n 1) &&

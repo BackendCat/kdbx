@@ -100,8 +100,8 @@ fn run(call: &Call) -> Result<(), Failure> {
         None => None,
     };
     let password = if call.has_password { Some(password()?) } else { None };
-    if is_changed && !call.reads_new_password() {
-        end_of_input(call.has_password)?;
+    if is_changed && call.has_password && !call.reads_new_password() {
+        end_of_input()?;
     }
     let secret = Secret { password: password.as_deref(), key_file: key_file.as_deref() };
     match &target {

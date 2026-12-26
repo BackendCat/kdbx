@@ -41,7 +41,7 @@ Tests are in `tests/`, named as `file: function`.
 | Each save draws new random values, and never uses those of a save that failed | proof that they are used, tests that they differ | `IsRenewed`; `whole.py: is_fresh`, `after_an_error` |
 | A generated password has only the 64 characters, each as likely as the others | tests | `saving.py: generating` |
 | A new password that is empty or has no newline behind it is refused, as a program that broke off looks the same. Spaces stay. At a terminal it is typed twice, and both have to be the same | proof that only a line with a newline at its end gives one, tests for the rest | `before_lf`; `saving.py: password_lines`, `program.py: new_password_in_a_terminal` |
-| `add`, `edit` and `remove` refuse an input that goes on behind the lines that they read, also by an empty line, and then change nothing. So the second line of a password doesn't take the place of the next one. They wait until the input ends. What is typed at a terminal isn't looked at, and if a line too many meets one too few, nobody can tell | tests | `saving.py: more_input` |
+| Outside a terminal, `add`, `edit` and `remove` wait for EOF after the last password and refuse even one extra byte with status 2. With no password to read they leave input alone. An extra line can still take the place of a missing one | tests | `saving.py: more_input` |
 
 **Keep the file**
 

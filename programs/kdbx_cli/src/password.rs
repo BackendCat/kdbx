@@ -27,23 +27,21 @@ pub fn new_password() -> Result<Vec<u8>, String> {
     if io::stdin().is_terminal() && read("the same again: ")? != password {
         return Err("these two are not the same. Nothing was changed".to_string());
     }
-    end_of_input(true)?;
+    end_of_input()?;
     Ok(password)
 }
 
 /// Refuses an input that goes on behind the lines that were read. If a script gives a password of two lines, each line behind
 /// the first is taken for another one, and nobody would see that. It waits until the input ends. A terminal gives what is asked for.
-pub fn end_of_input(has_read: bool) -> Result<(), String> {
+pub fn end_of_input() -> Result<(), String> {
     if io::stdin().is_terminal() {
         return Ok(());
     }
     match io::stdin().lock().bytes().next() {
         None => Ok(()),
         Some(Err(error)) => Err(format!("the end of the input can't be read: {error}. Nothing was changed")),
-        Some(Ok(_)) if has_read => Err("the input has more lines than kdbx reads. Nothing was changed. If the password of the file \
+        Some(Ok(_)) => Err("the input has more lines than kdbx reads. Nothing was changed. If the password of the file \
             comes from a program that prints more than one line, take the first: `| head -n 1`".to_string()),
-        Some(Ok(_)) => Err("the input is not empty, and this call reads none of it. Nothing was changed. If it is not for kdbx, \
-            write `< /dev/null` behind the call".to_string()),
     }
 }
 

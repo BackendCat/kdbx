@@ -16,12 +16,10 @@ What breaks for scripts:
 
 - **A new password of an entry needs its newline.** Without one it is refused, as a program that broke off looks the same. The password of the file
   may still end without.
-- **`add`, `edit` and `remove` refuse an input that goes on behind the lines that they read,** also by an empty line, with status 2. Before, if a
-  script gave the password of the file with a second line, as `pass show` prints it with a note, that line became the new password of the entry, with
-  status 0, and the right one was nowhere. Take the first line, `| head -n 1`. A new password of two lines is refused too, and no longer cut.
-  If you have such a script, look at the entries that it changed.
-- So these three wait until the input ends. A program that keeps the pipe open makes them wait. In a loop that reads lines itself, a call with
-  `--no-password` that needs no input is refused: write `< /dev/null` behind it.
+- **When `add`, `edit` or `remove` reads a password from a pipe, it waits for EOF and refuses extra input with status 2.**
+  Close the pipe. With `--no-password` and no new password to read, the input stays untouched.
+  A note below the file password could become the new password in 0.2.1. Take only the first line with `| head -n 1`.
+  Check the entries your script changed.
 - **Status 4 instead of 2 if FILE was saved and the report could not be written.** Status 2 now always means that this command did not save FILE.
   With status 4 the error text also has what the change did to the history.
 - `generate`, `list`, `find`, `show` and `--help` return 2 if the output is closed or can't be written.

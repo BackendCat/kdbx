@@ -31,8 +31,6 @@ EXCHANGE = 2  # `RENAME_EXCHANGE`
 TYPED = b"pass\nsecret of it\n"
 MORE = ("the input has more lines than kdbx reads. Nothing was changed. If the password of the file comes from a program that "
         "prints more than one line, take the first: `| head -n 1`\n")
-UNREAD = ("the input is not empty, and this call reads none of it. Nothing was changed. If it is not for kdbx, write "
-          "`< /dev/null` behind the call\n")
 
 BACKUP_NAME = re.escape(FILE.name) + r"\.20\d{6}-\d{6}(-\d+)?\.bak"
 HIDDEN_NAME = re.escape(f".{FILE.name}.saving-") + "[0-9a-f]{32}"
@@ -193,10 +191,20 @@ def more_input():
     for command in ("edit", "--generate"), ("edit", "--url", "x"), ("add", "--generate"), ("remove",):
         FILE.write_bytes(only_key)
         call = [*command, *without, FILE, "Bank"]
-        for more in (b"\n", b"pass\n"):
-            refused(f"{command} reads nothing, and there is {more!r}", call, UNREAD, typed=more)
+        check(f"{command} needs no input", program(*call, typed=b"pass\n")[0], 0)
+        FILE.write_bytes(only_key)
         status = subprocess.run([PROGRAM, *call], preexec_fn=lambda: os.close(0), capture_output=True, env=ENVIRONMENT, timeout=30).returncode
         check(f"{command} reads nothing, and the input is closed", status, 0)
+        FILE.write_bytes(only_key)
+        read, write = os.pipe()
+        with os.fdopen(read, "rb") as pipe, os.fdopen(write, "wb"):
+            status = subprocess.run([PROGRAM, *call], stdin=pipe, capture_output=True, env=ENVIRONMENT, timeout=10).returncode
+            check(f"{command} does not wait for the pipe to close", status, 0)
+
+    FILE.write_bytes(only_key)
+    loop = 'while read -r title; do "$0" "$@" "$title" >/dev/null || exit 1; echo "$title"; done'
+    check("both lines stay in the loop", run("sh", "-c", loop, PROGRAM, "add", "--generate", *without, FILE,
+                                            typed=b"One\nTwo\n"), (0, "One\nTwo\n", ""))
 
     fresh_folder()
     with subprocess.Popen([PROGRAM, *ADD], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=ENVIRONMENT) as process:
