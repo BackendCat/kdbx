@@ -1,0 +1,205 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Accept ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
+from Rattle.container.crate.needs use
+    settings-settings-returns-in_err-derivation-clause-accepts-goal,
+    settings-derivation-returns-in_err-id-clause-accepts-goal,
+    settings-derivation-returns-clause-accepts-goal,
+    settings-aes-returns-in_err-seed-clause-accepts-goal,
+    settings-aes-returns-in_err-needed-2-clause-accepts-goal,
+    settings-aes-returns-in_err-array-clause-accepts-goal,
+    settings-aes-returns-then-rounds-rounds-clause-accepts-goal,
+    settings-argon2-returns-else-eq-clause-accepts-goal,
+    settings-argon2-returns-in_err-version-clause-accepts-goal,
+    settings-argon2-returns-in_err-named-clause-accepts-goal,
+    settings-argon2-returns-in_err-named-2-clause-accepts-goal,
+    settings-argon2-returns-then-is_some-clause-accepts-goal,
+    settings-argon2-returns-in_err-needed-clause-accepts-goal,
+    settings-argon2-returns-in_err-array-clause-accepts-goal,
+    settings-argon2-returns-in_err-needed-2-clause-accepts-goal,
+    settings-argon2-returns-in_err-array-2-clause-accepts-goal,
+    settings-argon2-returns-in_err-needed-3-clause-accepts-goal,
+    settings-argon2-returns-in_err-array-3-clause-accepts-goal,
+    settings-argon2-returns-then-len-clause-accepts-goal,
+    settings-argon2-returns-in_err-cost-clause-accepts-goal
+from Rattle.container.specs use Derives, Selects, UUID, written_dictionary
+from Rattle.container.specs.Lemmas.Prefixes use field-fits, one-dictionary, one-number
+from Rattle.container.specs.Lemmas.Settings use one-selection, value
+from Rattle.container.types use settings-Cipher as Cipher, settings-Derivation as Derivation
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from native.List use length, lengths
+from std.List use List, [], ◌∷◌, head-eq_of_cons-eq
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub settings-settings-returns-in_err-derivation-clause-accepts {𝓁} : settings-settings-returns-in_err-derivation-clause-accepts-goal {𝓁}
+settings-settings-returns-in_err-derivation-clause-accepts known e it failed ends sets fits valid =
+    let (m, (items, first, derived, kinds)) = sets.3 in
+    let size = field-fits 11 known.args.fields.now (written_dictionary m items) ends first in
+    let equal = head-eq_of_cons-eq (sym (known.field-5.ensures.value known.in_ok-field-5.field-0 known.in_ok-field-5.is) ∙ first) in
+    known.derivation-derivation.ensures.accepts known.in_err-derivation.field-0 it.derivation known.in_err-derivation.is (grind only (size, equal))
+      (m, items, equal, derived, kinds) fits valid
+
+pub settings-derivation-returns-in_err-id-clause-accepts {𝓁} : settings-derivation-returns-in_err-id-clause-accepts-goal {𝓁}
+settings-derivation-returns-in_err-id-clause-accepts known e it failed small (m, items, same, derived, kinds) fits valid =
+    let read = known.read_dictionary-items.ensures.value known.in_ok-items.field-0 known.in_ok-items.is in
+    let equal = (one-dictionary m read.0 items known.in_ok-items.field-0
+          (grind only (small, same)) (sym same ∙ read.1)).1 in
+    let actual = subst (λ xs. Derives xs it) equal derived in
+    elim it [
+      | Derivation.Aes seed rounds ↦ grind (with_elements, actual)
+      | Derivation.Argon2 kind salt memory cost ↦ grind (with_elements, actual)
+    ]
+
+pub settings-derivation-returns-clause-accepts {𝓁} : settings-derivation-returns-clause-accepts-goal {𝓁}
+settings-derivation-returns-clause-accepts known e it failed small (m, items, same, derived, kinds) fits valid =
+    let read = known.read_dictionary-items.ensures.value known.in_ok-items.field-0 known.in_ok-items.is in
+    let equal = (one-dictionary m read.0 items known.in_ok-items.field-0
+          (grind only (small, same)) (sym same ∙ read.1)).1 in
+    let actual = subst (λ xs. Derives xs it) equal derived in
+    grind (with_elements, actual)
+
+pub settings-aes-returns-in_err-seed-clause-accepts {𝓁} : settings-aes-returns-in_err-seed-clause-accepts-goal {𝓁}
+settings-aes-returns-in_err-seed-clause-accepts known e (Derivation.Argon2 kind salt memory cost) failed p fits valid =
+    let same = one-selection UUID known.args.items.now known.requires p.0.1 in
+    grind (same, p.0.2)
+settings-aes-returns-in_err-seed-clause-accepts known e (Derivation.Aes seed rounds) failed p fits valid =
+    grind (with_elements, one-selection)
+
+pub settings-aes-returns-in_err-needed-2-clause-accepts {𝓁} : settings-aes-returns-in_err-needed-2-clause-accepts-goal {𝓁}
+settings-aes-returns-in_err-needed-2-clause-accepts known e (Derivation.Argon2 kind salt memory cost) failed p fits valid =
+    let same = one-selection UUID known.args.items.now known.requires p.0.1 in
+    grind (same, p.0.2)
+settings-aes-returns-in_err-needed-2-clause-accepts known e (Derivation.Aes seed rounds) failed p fits valid =
+    grind (with_elements, one-selection)
+
+pub settings-aes-returns-in_err-array-clause-accepts {𝓁} : settings-aes-returns-in_err-array-clause-accepts-goal {𝓁}
+settings-aes-returns-in_err-array-clause-accepts known e (Derivation.Argon2 kind salt memory cost) failed p fits valid =
+    let same = one-selection UUID known.args.items.now known.requires p.0.1 in
+    grind (same, p.0.2)
+settings-aes-returns-in_err-array-clause-accepts known e (Derivation.Aes seed rounds) failed p fits valid =
+    grind (with_elements, one-selection)
+
+pub settings-aes-returns-then-rounds-rounds-clause-accepts {𝓁} : settings-aes-returns-then-rounds-rounds-clause-accepts-goal {𝓁}
+settings-aes-returns-then-rounds-rounds-clause-accepts known e (Derivation.Argon2 kind salt memory cost) failed p fits valid =
+    let same = one-selection UUID known.args.items.now known.requires p.0.1 in
+    grind (same, p.0.2)
+settings-aes-returns-then-rounds-rounds-clause-accepts known e (Derivation.Aes seed rounds) failed p fits valid =
+    grind (with_elements, one-selection)
+
+pub settings-argon2-returns-else-eq-clause-accepts {𝓁} : settings-argon2-returns-else-eq-clause-accepts-goal {𝓁}
+settings-argon2-returns-else-eq-clause-accepts known e (Derivation.Aes seed rounds) failed other p fits valid =
+    let same = one-selection UUID known.args.items.now known.requires p.0 in
+    grind only (same, other)
+settings-argon2-returns-else-eq-clause-accepts known e (Derivation.Argon2 kind salt memory cost) failed other p fits valid =
+    let (passes, lanes, times, parallel, is_cost) = p.6 in
+    grind (with_elements, one-selection)
+
+pub settings-argon2-returns-in_err-version-clause-accepts {𝓁} : settings-argon2-returns-in_err-version-clause-accepts-goal {𝓁}
+settings-argon2-returns-in_err-version-clause-accepts known e (Derivation.Aes seed rounds) failed other p fits valid =
+    let same = one-selection UUID known.args.items.now known.requires p.0 in
+    grind only (same, other)
+settings-argon2-returns-in_err-version-clause-accepts known e (Derivation.Argon2 kind salt memory cost) failed other p fits valid =
+    let (passes, lanes, times, parallel, is_cost) = p.6 in
+    grind (with_elements, one-selection)
+
+pub settings-argon2-returns-in_err-named-clause-accepts {𝓁} : settings-argon2-returns-in_err-named-clause-accepts-goal {𝓁}
+settings-argon2-returns-in_err-named-clause-accepts known e (Derivation.Aes seed rounds) failed other p fits valid =
+    let same = one-selection UUID known.args.items.now known.requires p.0 in
+    grind only (same, other)
+settings-argon2-returns-in_err-named-clause-accepts known e (Derivation.Argon2 kind salt memory cost) failed other p fits valid =
+    let (passes, lanes, times, parallel, is_cost) = p.6 in
+    grind (with_elements, one-selection)
+
+pub settings-argon2-returns-in_err-named-2-clause-accepts {𝓁} : settings-argon2-returns-in_err-named-2-clause-accepts-goal {𝓁}
+settings-argon2-returns-in_err-named-2-clause-accepts known e (Derivation.Aes seed rounds) failed other p fits valid =
+    let same = one-selection UUID known.args.items.now known.requires p.0 in
+    grind only (same, other)
+settings-argon2-returns-in_err-named-2-clause-accepts known e (Derivation.Argon2 kind salt memory cost) failed other p fits valid =
+    let (passes, lanes, times, parallel, is_cost) = p.6 in
+    grind (with_elements, one-selection)
+
+pub settings-argon2-returns-then-is_some-clause-accepts {𝓁} : settings-argon2-returns-then-is_some-clause-accepts-goal {𝓁}
+settings-argon2-returns-then-is_some-clause-accepts known e (Derivation.Aes seed rounds) failed other p fits valid =
+    let same = one-selection UUID known.args.items.now known.requires p.0 in
+    grind only (same, other)
+settings-argon2-returns-then-is_some-clause-accepts known e (Derivation.Argon2 kind salt memory cost) failed other p fits valid =
+    let (passes, lanes, times, parallel, is_cost) = p.6 in
+    grind (with_elements, one-selection)
+
+pub settings-argon2-returns-in_err-needed-clause-accepts {𝓁} : settings-argon2-returns-in_err-needed-clause-accepts-goal {𝓁}
+settings-argon2-returns-in_err-needed-clause-accepts known e (Derivation.Aes seed rounds) failed other p fits valid =
+    let same = one-selection UUID known.args.items.now known.requires p.0 in
+    grind only (same, other)
+settings-argon2-returns-in_err-needed-clause-accepts known e (Derivation.Argon2 kind salt memory cost) failed other p fits valid =
+    let (passes, lanes, times, parallel, is_cost) = p.6 in
+    grind (with_elements, one-selection)
+
+pub settings-argon2-returns-in_err-array-clause-accepts {𝓁} : settings-argon2-returns-in_err-array-clause-accepts-goal {𝓁}
+settings-argon2-returns-in_err-array-clause-accepts known e (Derivation.Aes seed rounds) failed other p fits valid =
+    let same = one-selection UUID known.args.items.now known.requires p.0 in
+    grind only (same, other)
+settings-argon2-returns-in_err-array-clause-accepts known e (Derivation.Argon2 kind salt memory cost) failed other p fits valid =
+    let (passes, lanes, times, parallel, is_cost) = p.6 in
+    grind (with_elements, one-selection)
+
+pub settings-argon2-returns-in_err-needed-2-clause-accepts {𝓁} : settings-argon2-returns-in_err-needed-2-clause-accepts-goal {𝓁}
+settings-argon2-returns-in_err-needed-2-clause-accepts known e (Derivation.Aes seed rounds) failed other p fits valid =
+    let same = one-selection UUID known.args.items.now known.requires p.0 in
+    grind only (same, other)
+settings-argon2-returns-in_err-needed-2-clause-accepts known e (Derivation.Argon2 kind salt memory cost) failed other p fits valid =
+    let (passes, lanes, times, parallel, is_cost) = p.6 in
+    grind (with_elements, one-selection)
+
+pub settings-argon2-returns-in_err-array-2-clause-accepts {𝓁} : settings-argon2-returns-in_err-array-2-clause-accepts-goal {𝓁}
+settings-argon2-returns-in_err-array-2-clause-accepts known e (Derivation.Aes seed rounds) failed other p fits valid =
+    let same = one-selection UUID known.args.items.now known.requires p.0 in
+    grind only (same, other)
+settings-argon2-returns-in_err-array-2-clause-accepts known e (Derivation.Argon2 kind salt memory cost) failed other p fits valid =
+    let (passes, lanes, times, parallel, is_cost) = p.6 in
+    let eq = value [ 73 ] known.args.items.now times (known.needed-2.ensures.value known.in_ok-needed-2.field-0 known.in_ok-needed-2.is) in
+    grind (with_elements, eq)
+
+pub settings-argon2-returns-in_err-needed-3-clause-accepts {𝓁} : settings-argon2-returns-in_err-needed-3-clause-accepts-goal {𝓁}
+settings-argon2-returns-in_err-needed-3-clause-accepts known e (Derivation.Aes seed rounds) failed other p fits valid =
+    let same = one-selection UUID known.args.items.now known.requires p.0 in
+    grind only (same, other)
+settings-argon2-returns-in_err-needed-3-clause-accepts known e (Derivation.Argon2 kind salt memory cost) failed other p fits valid =
+    let (passes, lanes, times, parallel, is_cost) = p.6 in
+    grind (with_elements, one-selection)
+
+pub settings-argon2-returns-in_err-array-3-clause-accepts {𝓁} : settings-argon2-returns-in_err-array-3-clause-accepts-goal {𝓁}
+settings-argon2-returns-in_err-array-3-clause-accepts known e (Derivation.Aes seed rounds) failed other p fits valid =
+    let same = one-selection UUID known.args.items.now known.requires p.0 in
+    grind only (same, other)
+settings-argon2-returns-in_err-array-3-clause-accepts known e (Derivation.Argon2 kind salt memory cost) failed other p fits valid =
+    let (passes, lanes, times, parallel, is_cost) = p.6 in
+    let eq = value [ 80 ] known.args.items.now parallel (known.needed-3.ensures.value known.in_ok-needed-3.field-0 known.in_ok-needed-3.is) in
+    grind (with_elements, eq)
+
+pub settings-argon2-returns-then-len-clause-accepts {𝓁} : settings-argon2-returns-then-len-clause-accepts-goal {𝓁}
+settings-argon2-returns-then-len-clause-accepts known e (Derivation.Aes seed rounds) failed other p fits valid =
+    let same = one-selection UUID known.args.items.now known.requires p.0 in
+    grind only (same, other)
+settings-argon2-returns-then-len-clause-accepts known e (Derivation.Argon2 kind salt memory cost) failed other p fits valid =
+    let (passes, lanes, times, parallel, is_cost) = p.6 in
+    let eq = value [ 83 ] known.args.items.now p.4 (known.needed-salt.ensures.value known.in_ok-salt.field-0 known.in_ok-salt.is) in
+    grind (with_elements, eq)
+
+pub settings-argon2-returns-in_err-cost-clause-accepts {𝓁} : settings-argon2-returns-in_err-cost-clause-accepts-goal {𝓁}
+settings-argon2-returns-in_err-cost-clause-accepts known e (Derivation.Aes seed rounds) failed other p fits valid =
+    let same = one-selection UUID known.args.items.now known.requires p.0 in
+    grind only (same, other)
+settings-argon2-returns-in_err-cost-clause-accepts known e (Derivation.Argon2 kind salt memory cost) failed other p fits valid =
+    let (passes, lanes, times, parallel, is_cost) = p.6 in
+    let val-memory = value [ 77 ] known.args.items.now p.5 (known.needed.ensures.value known.in_ok-needed.field-0 known.in_ok-needed.is) in
+    let eq-memory = one-number 8 memory known.from_le_bytes-memory.result (grind with_elements) (grind with_elements)
+          (val-memory ∙ sym (known.array.ensures.value known.in_ok-array.field-0 known.in_ok-array.is) ∙ sym known.from_le_bytes-memory.ensures.value.1) in
+    let val-passes = value [ 73 ] known.args.items.now times (known.needed-2.ensures.value known.in_ok-needed-2.field-0 known.in_ok-needed-2.is) in
+    let eq-passes = one-number 8 passes known.from_le_bytes-passes.result (grind with_elements) (grind with_elements)
+          (val-passes ∙ sym (known.array-2.ensures.value known.in_ok-array-2.field-0 known.in_ok-array-2.is) ∙ sym known.from_le_bytes-passes.ensures.value.1) in
+    let val-lanes = value [ 80 ] known.args.items.now parallel (known.needed-3.ensures.value known.in_ok-needed-3.field-0 known.in_ok-needed-3.is) in
+    let eq-lanes = one-number 4 lanes known.from_le_bytes-lanes.result (grind with_elements) (grind with_elements)
+          (val-lanes ∙ sym (known.array-3.ensures.value known.in_ok-array-3.field-0 known.in_ok-array-3.is) ∙ sym known.from_le_bytes-lanes.ensures.value.1) in
+    known.cost.ensures.accepts known.in_err-cost.field-0 cost known.in_err-cost.is
+      (grind only (is_cost, eq-memory, eq-passes, eq-lanes)) (grind only (fits, eq-memory)) valid.1

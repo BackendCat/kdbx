@@ -59,6 +59,10 @@ const ARGON2D: [u8; 16] = *b"\xef\x63\x6d\xdf\x8c\x29\x44\x4b\x91\xf7\xa9\xa4\x0
 const ARGON2ID: [u8; 16] = *b"\x9e\x29\x8b\x19\x56\xdb\x47\x73\xb2\x3d\xfc\x3e\xc6\xf0\xa1\xe6";
 
 pub fn settings<'a>(fields: &[Field<'a>], limits: &Limits) -> Result<Settings<'a>, Error>
+    ensures accepts {
+        (e it : _) → result ≡ Err e → specs.IsEnded fields.now → specs.Sets fields.now it
+            → specs.IsWithin limits.now it.derivation → specs.IsPossible it.derivation → ⊥
+    }
     ensures value {
         (it : _) → result ≡ Ok it
             → specs.Sets fields.now it × specs.IsWithin limits.now it.derivation × specs.IsPossible it.derivation
@@ -102,6 +106,11 @@ fn is_packed(value: &[u8]) -> Result<bool, Error>
 }
 
 fn derivation<'a>(dictionary: &'a [u8], limits: &Limits) -> Result<Derivation<'a>, Error>
+    ensures accepts {
+        (e it : _) → result ≡ Err e → length dictionary.now < 2 ^ 32
+            → ((minor items : _) × (dictionary.now ≡ specs.written_dictionary minor items) × specs.Derives items it × specs.HasKinds items)
+            → specs.IsWithin limits.now it → specs.IsPossible it → ⊥
+    }
     ensures value {
         (it : _) → result ≡ Ok it
             → ((minor items : _) × (dictionary.now ≡ specs.written_dictionary minor items) × specs.Derives items it × specs.HasKinds items)
@@ -115,6 +124,10 @@ fn derivation<'a>(dictionary: &'a [u8], limits: &Limits) -> Result<Derivation<'a
 
 fn aes<'a>(items: &[Item<'a>], limits: &Limits) -> Result<Derivation<'a>, Error>
     requires { specs.Selects specs.UUID items.now [ (0x42, types.settings-AES_KDF) ] }
+    ensures accepts {
+        (e it : _) → result ≡ Err e → specs.Derives items.now it
+            → specs.IsWithin limits.now it → specs.IsPossible it → ⊥
+    }
     ensures value {
         (it : _) → result ≡ Ok it
             → specs.Derives items.now it × specs.IsWithin limits.now it × specs.IsPossible it
@@ -130,6 +143,10 @@ fn aes<'a>(items: &[Item<'a>], limits: &Limits) -> Result<Derivation<'a>, Error>
 
 fn argon2<'a>(items: &[Item<'a>], id: &[u8], limits: &Limits) -> Result<Derivation<'a>, Error>
     requires { specs.Selects specs.UUID items.now [ (0x42, id.now) ] }
+    ensures accepts {
+        (e it : _) → result ≡ Err e → (id.now ≡ types.settings-AES_KDF → ⊥) → specs.Derives items.now it
+            → specs.IsWithin limits.now it → specs.IsPossible it → ⊥
+    }
     ensures value {
         (it : _) → result ≡ Ok it
             → specs.Derives items.now it × specs.IsWithin limits.now it × specs.IsPossible it

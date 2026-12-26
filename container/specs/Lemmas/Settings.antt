@@ -37,7 +37,7 @@ pub one-selection : (name : List ℕ) (items : List Item) {a b : List (ℕ × Li
     → Selects name items a → Selects name items b → a ≡ b
 one-selection name items {a} {b} p q = sym (selection name items a p) ∙ selection name items b q
 
-value : (name : List ℕ) (items : List Item) {a b : List ℕ} {i j : ℕ}
+pub value : (name : List ℕ) (items : List Item) {a b : List ℕ} {i j : ℕ}
     → Selects name items [ (i, a) ] → Selects name items [ (j, b) ] → a ≡ b
 value name items p q = ap (λ it. it.1) (head-eq_of_cons-eq (one-selection name items p q))
 
