@@ -23,10 +23,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: A tag names the version of MODULE.bazel
+      - name: A tag names the version of MODULE.bazel and of the program
         run: |
           version=$(sed -n 's/^    version = "\(.*\)",$/\1/p' MODULE.bazel)
           [ "$GITHUB_REF_TYPE" != tag ] || [ "$GITHUB_REF_NAME" = "v$version" ]
+          grep -Fxq "const VERSION: &str = \"$version\";" programs/kdbx_cli/src/main.rs
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
       - uses: BackendCat/rattle-prebuilt@9bde8fad45121c3e5e35e1cc96818e9d8195668a # v1

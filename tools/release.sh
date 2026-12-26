@@ -20,6 +20,11 @@ if [[ $(file -bL "$program") != *static* ]]; then
   echo "$program needs libraries of the system" >&2
   exit 1
 fi
+actual=$("$program" --version)
+if [[ $actual != "kdbx $version" ]]; then
+  echo "$program says '$actual', expected 'kdbx $version'" >&2
+  exit 1
+fi
 
 name=kdbx-$version-linux-x86_64
 out=.scratch/release

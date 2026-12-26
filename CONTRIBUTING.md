@@ -51,7 +51,8 @@ Each says how many checks it ran, and names what it skipped. Never put a real pa
 
 ## A release
 
-A tag `vVERSION`, with the version of `MODULE.bazel`, starts [release.yml](.github/workflows/release.yml). It proves, builds and tests as
+Set the version in `MODULE.bazel` and the constant `VERSION` in `programs/kdbx_cli/src/main.rs`.
+A tag `vVERSION` starts [release.yml](.github/workflows/release.yml). It proves, builds and tests as
 for each push, packs the program with `tools/release.sh`, signs where the archive comes from and leaves a draft. A person publishes that.
 Started by hand on a branch, it signs nothing.
 
