@@ -161,6 +161,7 @@ impl<'a> Document<'a> {
         let elements = outline(&pieces, Within::Entry(entry))?;
         let own = found(&elements, Within::Entry(entry))?;
         let history = found(&elements, Within::History(entry))?;
+        drop(elements);
         self.with_kept(&pieces, own.start, history.start, history.end, own.end.saturating_add(1), entry)
     }
 
@@ -181,6 +182,7 @@ impl<'a> Document<'a> {
         let pieces = self.pieces()?;
         let elements = outline(&pieces, Within::Entry(entry))?;
         let oldest = *versions(&elements, entry)?.first().ok_or(DAMAGED)?;
+        drop(elements);
         self.with_dropped(&pieces, oldest.start, oldest.end.saturating_add(1), entry)
     }
 
@@ -346,7 +348,7 @@ impl<'a> Document<'a> {
     /// The same for an entry that is to be copied or moved as a whole.
     fn refuse_unknown_inside(&self, entry: usize) -> Result<(), Error> {
         let pieces = self.pieces()?;
-        let elements = outline(&pieces, Within::Top)?;
+        let elements = outline(&pieces, Within::Root)?;
         let own = found(&elements, Within::Entry(entry))?;
         self.refuse_unknown(&pieces, &elements, &own)?;
         refuse_inside(&pieces, &own)
@@ -436,7 +438,9 @@ impl<'a> Viewed<'a> {
         let left = document.versions_left(&before, entry, limits)?;
         let next = document.later(Within::Times(entry), &MODIFIED, now)?;
         let kept = document.with_history(entry, left)?;
+        std::alloc::release_kept();
         let written = kept.with_fields(entry, &fields)?;
+        std::alloc::release_kept();
         let timed = written.with_times(entry, false, next)?;
         std::alloc::release_kept();
         timed.check_time(entry, &MODIFIED, next)?;

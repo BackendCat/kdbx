@@ -32,6 +32,9 @@ pub fn outline<'a>(pieces: &Tape<'a>, focus: Within) -> Result<Vec<Element<'a>>,
     let mut rest = pieces.cursor();
     let mut selected = None;
     let mut skipped = 0_usize;
+    // Add and move need all version positions. The root scan needs current
+    // entries. For an entry edit only index that entry and its versions.
+    let all_entries = focus == Within::Top || focus == Within::Root;
     for index in 0..pieces.len() {
         let (piece, after) = rest.split_first().ok_or(DAMAGED)?;
         rest = after;
@@ -70,8 +73,10 @@ pub fn outline<'a>(pieces: &Tape<'a>, focus: Within) -> Result<Vec<Element<'a>>,
             }
         }
         let parent = open.last().copied();
-        let unselected = selected.is_none() && matches!(standing.innermost(), Within::Entry(_)) && !matches!(place, Within::History(_));
-        if unselected || (place == Within::Other && !needed(parent.and_then(|i| elements.get(i)), name)) {
+        let skip_entry = !all_entries && selected.is_none() && matches!(place, Within::Entry(_));
+        let skip_contents = selected.is_none() && matches!(standing.innermost(), Within::Entry(_))
+            && !(focus == Within::Top && matches!(place, Within::History(_)));
+        if skip_entry || skip_contents || (place == Within::Other && !needed(parent.and_then(|i| elements.get(i)), name)) {
             if !is_empty {
                 skipped = 1;
             }
