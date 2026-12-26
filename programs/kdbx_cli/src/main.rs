@@ -141,8 +141,10 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
     let opened = open(&target.old, secret, &Limits::USUAL)?;
     let content = read_content(&opened.content)?;
     let document = Document::from_content(&content)?;
-    // The document has its own copy, and both are large.
     drop(content);
+    let prefix = document.prefix();
+    let document = document.on_prefix(&prefix)?;
+    drop(opened.content);
     let vault = document.view()?;
     let rows = rows(&vault);
 
@@ -163,7 +165,9 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
             let path = path(&vault, group, &fields);
             drop(vault);
             let clock = now()?;
-            (document.add_entry(group, fields, &new()?, clock)?, format!("the entry was added: {path}"), clock, None)
+            let changed = document.add_entry(group, fields, &new()?, clock)?;
+            drop(document);
+            (changed, format!("the entry was added: {path}"), clock, None)
         }
         Task::Edit { entry, title, values } => {
             let row = the_row(&vault, rows, entry)?;
@@ -173,7 +177,8 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
             let clock = now()?;
             let history = document.future_history(&vault, row.index, clock);
             drop(vault);
-            let Some(edit) = document.set_fields(row.index, fields, &document.history_limits()?, clock)? else {
+            let limits = document.history_limits()?;
+            let Some(edit) = document.setting_fields(row.index, fields, &limits, clock)? else {
                 return report::report(format!("already so, so nothing was written: {path}"), None, None, target.unchanged()?);
             };
             let kept = if edit.replaced_dropped { "removed" } else { "kept" };
@@ -187,13 +192,11 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
             let path = printed_path(&vault, &vault.entries[row.index]);
             drop(vault);
             let time = document.move_time(row.index, clock)?;
-            let changed = document.recycle(row.index, b"Recycle Bin", &new()?, opened.header.minor, clock)?;
+            let changed = document.recycling(row.index, b"Recycle Bin", &new()?, opened.header.minor, clock)?;
             (changed, format!("the entry was moved to the recycle bin: {path}"), time, history)
         }
         _ => return Ok(()),
     };
-
-    drop(document);
 
     let fresh = Fresh::draw().map_err(|_| no_randomness())?;
     let file = changed.seal(&opened.header, secret, &Limits::USUAL, fresh)?;

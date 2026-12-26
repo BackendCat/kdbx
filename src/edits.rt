@@ -63,6 +63,21 @@ impl<'a> Document<'a> {
         ensures same { result ≡ Ok None → (view : _) × IsViewOf self.now view × Compared entry fields view true }
         ensures different { (edit : _) → result ≡ Ok (Some edit) → (view : _) × IsViewOf self.now view × Compared entry fields view false }
     {
+        self.copy().setting_fields(entry, fields, limits, now)
+    }
+
+    /// As `set_fields`, releasing the original document as soon as the edit permits.
+    pub fn setting_fields(
+        self,
+        entry: usize,
+        fields: Vec<EntryField>,
+        limits: &HistoryLimits,
+        now: u64,
+    ) -> Result<Option<Edit<'a>>, Error>
+        ensures changed { (edit : _) → result ≡ Ok (Some edit) → HasNewFields entry fields limits.now now self edit }
+        ensures same { result ≡ Ok None → (view : _) × IsViewOf self view × Compared entry fields view true }
+        ensures different { (edit : _) → result ≡ Ok (Some edit) → (view : _) × IsViewOf self view × Compared entry fields view false }
+    {
         let before = self.view()?;
         self.refuse_unknown_inside(entry)?;
         self.refuse_unclear(entry, &fields)?;
@@ -71,12 +86,10 @@ impl<'a> Document<'a> {
         }
 
         let left = self.versions_left(&before, entry, limits)?;
+        let next = self.later(Within::Times(entry), &MODIFIED, now)?;
         let kept = self.with_history(entry, left)?;
         let written = kept.with_fields(entry, &fields)?;
-        drop(kept);
-        let next = self.later(Within::Times(entry), &MODIFIED, now)?;
         let timed = written.with_times(entry, false, next)?;
-        drop(written);
         timed.check_time(entry, &MODIFIED, next)?;
         let (expected, dropped, replaced_dropped) = with_set(before, entry, fields, limits, left).ok_or(Error::NotThere)?;
         let document = checked(timed, &expected)?;
@@ -107,11 +120,11 @@ impl<'a> Document<'a> {
     pub fn move_entry(&self, entry: usize, group: usize, minor: u16, now: u64) -> Result<Document<'a>, Error>
         ensures { (moved : _) → result ≡ Ok moved → MovesEntry entry group minor now self.now moved }
     {
-        self.move_at(entry, group, minor, self.move_time(entry, now)?)
+        self.copy().move_at(entry, group, minor, self.move_time(entry, now)?)
     }
 
-    fn move_at(&self, entry: usize, group: usize, minor: u16, now: u64) -> Result<Document<'a>, Error>
-        ensures { (moved : _) → result ≡ Ok moved → IsMoved entry group minor now self.now moved }
+    fn move_at(self, entry: usize, group: usize, minor: u16, now: u64) -> Result<Document<'a>, Error>
+        ensures { (moved : _) → result ≡ Ok moved → IsMoved entry group minor now self moved }
     {
         let before = self.view()?;
         if before.entries.get(entry).is_none_or(|it| it.version_of.is_some()) {
@@ -120,8 +133,8 @@ impl<'a> Document<'a> {
         self.refuse_unknown_at(Within::Group(group))?;
         self.refuse_unknown_inside(entry)?;
         let said = self.with_origin(entry, minor)?;
+        drop(self);
         let timed = said.with_times(entry, true, now)?;
-        drop(said);
 
         let pieces = timed.pieces()?;
         let elements = outline(&pieces, Within::Top)?;
@@ -152,13 +165,29 @@ impl<'a> Document<'a> {
             (recycled : _) → result ≡ Ok recycled → IsRecycled entry name.now bin_id.now minor now self.now recycled
         }
     {
+        self.copy().recycling(entry, name, bin_id, minor, now)
+    }
+
+    /// As `recycle`, releasing the original document as soon as the edit permits.
+    pub fn recycling(
+        self,
+        entry: usize,
+        name: &[u8],
+        bin_id: &[u8; 16],
+        minor: u16,
+        now: u64,
+    ) -> Result<Document<'a>, Error>
+        ensures {
+            (recycled : _) → result ≡ Ok recycled → IsRecycled entry name.now bin_id.now minor now self recycled
+        }
+    {
         let next = self.move_time(entry, now)?;
         self.recycle_at(entry, name, bin_id, minor, now, next)
     }
 
-    fn recycle_at(&self, entry: usize, name: &[u8], bin_id: &[u8; 16], minor: u16, now: u64, next: u64) -> Result<Document<'a>, Error>
+    fn recycle_at(self, entry: usize, name: &[u8], bin_id: &[u8; 16], minor: u16, now: u64, next: u64) -> Result<Document<'a>, Error>
         ensures {
-            (it : _) → result ≡ Ok it → RecycledAt entry name.now bin_id.now minor now next self.now it
+            (it : _) → result ≡ Ok it → RecycledAt entry name.now bin_id.now minor now next self it
         }
     {
         self.refuse_unknown_at(Within::Meta)?;
@@ -167,6 +196,7 @@ impl<'a> Document<'a> {
             None => {
                 let stamp = self.later(Within::Meta, &BIN_CHANGED, now)?;
                 let grown = self.with_new_group(0, name, true, bin_id, now)?;
+                drop(self);
                 let named = grown.with_leaf(Within::Meta, &BIN, &to_base64(bin_id))?;
                 let ready = named.with_leaf(Within::Meta, &BIN_CHANGED, &writing::time(stamp)?)?;
                 drop(named);
@@ -228,11 +258,12 @@ impl<'a> Document<'a> {
     // ---- Parts of edits
 
     /// The entry as it is becomes the last of its earlier versions, and then the oldest go until `left` of them remain.
-    fn with_history(&self, entry: usize, left: usize) -> Result<Document<'a>, Error>
-        ensures { (it : _) → result ≡ Ok it → IsVersionKept entry self.now it }
+    fn with_history(self, entry: usize, left: usize) -> Result<Document<'a>, Error>
+        ensures { (it : _) → result ≡ Ok it → IsVersionKept entry self it }
     {
         let count = self.version_count(entry)?;
         let ready = self.with_container(Within::Entry(entry), &HISTORY, Within::History(entry))?;
+        drop(self);
         let kept = ready.with_version(entry)?;
         drop(ready);
         kept.with_dropped_versions(entry, count.saturating_add(1).saturating_sub(left))
@@ -249,10 +280,10 @@ impl<'a> Document<'a> {
     }
 
     /// The oldest versions go, this many.
-    fn with_dropped_versions(&self, entry: usize, count: usize) -> Result<Document<'a>, Error>
-        ensures { (it : _) → result ≡ Ok it → AreDropped entry self.now it }
+    fn with_dropped_versions(self, entry: usize, count: usize) -> Result<Document<'a>, Error>
+        ensures { (it : _) → result ≡ Ok it → AreDropped entry self it }
     {
-        let mut document = self.copy();
+        let mut document = self;
         for _ in 0..count {
             document = document.without_oldest(entry)?;
         }
@@ -282,10 +313,10 @@ impl<'a> Document<'a> {
         Ok(())
     }
 
-    fn with_fields(&self, entry: usize, fields: &[EntryField]) -> Result<Document<'a>, Error>
-        ensures { (it : _) → result ≡ Ok it → AreWritten entry fields.now self.now it }
+    fn with_fields(self, entry: usize, fields: &[EntryField]) -> Result<Document<'a>, Error>
+        ensures { (it : _) → result ≡ Ok it → AreWritten entry fields.now self it }
     {
-        let mut document = self.copy();
+        let mut document = self;
         for field in fields {
             document = document.with_field(entry, field)?;
         }
@@ -337,13 +368,14 @@ impl<'a> Document<'a> {
     }
 
     /// The entry was changed now, and looked at. If it `moves`, then its place was changed too.
-    fn with_times(&self, entry: usize, moves: bool, now: u64) -> Result<Document<'a>, Error>
-        ensures { (it : _) → result ≡ Ok it → IsTimed entry moves now self.now it }
+    fn with_times(self, entry: usize, moves: bool, now: u64) -> Result<Document<'a>, Error>
+        ensures { (it : _) → result ≡ Ok it → IsTimed entry moves now self it }
     {
         self.time_at(Within::Times(entry), &ACCESSED)?;
         let text = writing::time(now)?;
         let times = Within::Times(entry);
         let ready = self.with_container(Within::Entry(entry), &TIMES, times)?;
+        drop(self);
         let changed = ready.with_leaf(times, &MODIFIED, &text)?;
         drop(ready);
         let seen = changed.with_leaf(times, &ACCESSED, &text)?;
@@ -388,9 +420,9 @@ impl<'a> Document<'a> {
     }
 
     /// An error if the entry is in the bin already, or in a group below it.
-    fn move_to_bin(&self, entry: usize, bin: usize, minor: u16, now: u64) -> Result<Document<'a>, Error>
+    fn move_to_bin(self, entry: usize, bin: usize, minor: u16, now: u64) -> Result<Document<'a>, Error>
         ensures {
-            (moved : _) → result ≡ Ok moved → IsOutside entry bin self.now × IsMoved entry bin minor now self.now moved
+            (moved : _) → result ≡ Ok moved → IsOutside entry bin self × IsMoved entry bin minor now self moved
         }
     {
         let pieces = self.pieces()?;

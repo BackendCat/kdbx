@@ -204,7 +204,7 @@ steps-is_whole = record {
 
 abbrev pub edits-impl-Document-a-with_dropped_versions {𝓁} : edits-impl-Document-a-with_dropped_versions-given {𝓁, _}
 edits-impl-Document-a-with_dropped_versions = record {
-  loop-document = λ now. AreDropped now.entry now.self.now now.document;
+  loop-document = λ now. AreDropped now.entry now.args.self now.document;
 }
 
 -- What is still to be written leads from here to where all fields lead from the start.
@@ -212,7 +212,7 @@ abbrev pub edits-impl-Document-a-with_fields {𝓁} : edits-impl-Document-a-with
 edits-impl-Document-a-with_fields = record {
   loop-field = λ now. (last : Document)
       → AreWritten now.entry now.field-iterator now.document last
-      → AreWritten now.entry now.fields.now now.self.now last;
+      → AreWritten now.entry now.fields.now now.args.self last;
 }
 
 

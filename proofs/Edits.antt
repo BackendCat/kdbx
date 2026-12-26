@@ -192,12 +192,12 @@ expected-parted-returns known parts found =
 
 pub edits-impl-Document-a-with_dropped_versions-loop-document-init {𝓁} : edits-impl-Document-a-with_dropped_versions-loop-document-init-goal {𝓁}
 edits-impl-Document-a-with_dropped_versions-loop-document-init known =
-    subst (AreDropped known.args.entry known.args.self.now) (sym known.copy-document.ensures.value) (none_dropped known.args.self.now)
+    none_dropped known.args.self
 
 pub edits-impl-Document-a-with_dropped_versions-loop-document-preserved {𝓁} : edits-impl-Document-a-with_dropped_versions-loop-document-preserved-goal {𝓁}
 edits-impl-Document-a-with_dropped_versions-loop-document-preserved known =
     let next = known.in_ok-document.field-0 in
-    one_dropped known.args.self.now known.loop-document.document next known.loop-document.invariant
+    one_dropped known.args.self known.loop-document.document next known.loop-document.invariant
       (known.without_oldest-document.ensures.value next known.in_ok-document.is)
 
 pub edits-impl-Document-a-with_container-returns-else-find {𝓁} : edits-impl-Document-a-with_container-returns-else-find-goal {𝓁}
@@ -358,7 +358,7 @@ edits-impl-Document-a-move_to_bin-returns known moved found =
 
 pub edits-impl-Document-a-recycle_at-returns {𝓁} : edits-impl-Document-a-recycle_at-returns-goal {𝓁}
 edits-impl-Document-a-recycle_at-returns known it found =
-    let before = known.args.self.now in
+    let before = known.args.self in
     let id = known.args.bin_id.now in
     elim known.match-bin.branch [
       | inl way ↦
@@ -422,7 +422,7 @@ edits-impl-Document-a-move_at-returns known it found =
     let after = known.in_ok-expected.field-0 in
     let (same, view) = known.checked.ensures.value it found in
     let filed = known.with_filed.ensures.value after (grind only (known.ok_or-expected.ensures.value, known.in_ok-expected.is)) in
-    subst (IsMoved known.args.entry known.args.group known.args.minor known.args.now known.args.self.now) (sym same)
+    subst (IsMoved known.args.entry known.args.group known.args.minor known.args.now known.args.self) (sym same)
       ((known.in_ok-said.field-0, known.in_ok-timed.field-0,
           known.with_origin-said.ensures.value _ known.in_ok-said.is,
           known.with_times-timed.ensures.value _ known.in_ok-timed.is,
