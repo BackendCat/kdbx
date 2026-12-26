@@ -2,10 +2,10 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.xml.specs use
-    AttributeAt, First, scan, AllIn, AreAttributes, AreFormed, Fits, IsAttribute, IsFormed, Lacks, Nested, has_started, is_in,
+    PieceAt, AttributesAt, TagAt, AttributeAt, First, scan, AllIn, AreAttributes, AreFormed, Fits, IsAttribute, IsFormed, Lacks, Nested, has_started, is_in,
     open_after, weight, weight_of_all, written, written_all, written_attribute, written_attributes
 from Rattle.xml.types use
-    cuts-Class as Class, pieces-Attribute as Attribute, pieces-Piece as Piece
+    cuts-Class as Class, pieces-Attribute as Attribute, pieces-Piece as Piece, pieces-Tag as Tag
 from native.Bool use eqb
 from native.List use drop, drop_left, elements, get_elem?, length, length-append, length-take_of_le, lengths, take, take_left
 from std.Bool use Bool, cond, false, true
@@ -151,3 +151,93 @@ one-attribute text a b x y p q =
     ((λ i. record { gap = record { now = gap i }; name = record { now = name i };
                    sign = record { now = sign i }; quote = quote i; value = record { now = value i } }),
       grind only (p.9, q.9, quote))
+
+pub attr-left : (text : List ℕ) (a : Attribute) (x : List ℕ) (bs : List Attribute) (y : List ℕ)
+    → AttributeAt text a x → AttributesAt text bs y
+    → (later : List Attribute) × (bs ≡ a ∷ later) × AttributesAt x later y
+attr-left text a x [] y p q = absurd (q.1 a x p)
+attr-left text a x (b ∷ bs) y p (z, q, more) =
+    let (same, rest) = one-attribute text a b x z p q in
+    (bs, ap (λ it. it ∷ bs) (sym same), subst (λ it. AttributesAt it bs y) (sym rest) more)
+
+one-attrs : (text : List ℕ) (aa bs : List Attribute) (x y : List ℕ)
+    → AttributesAt text aa x → AttributesAt text bs y → (aa ≡ bs) × (x ≡ y)
+one-attrs text [] [] x y p q = (refl, sym p.0 ∙ q.0)
+one-attrs text [] (b ∷ bs) x y p q = absurd (p.1 b q.0 q.1)
+one-attrs text (a ∷ aa) bs x y (z, p, next) q =
+    let (later, same, more) = attr-left text a z bs y p q in
+    let (attrs, tail) = one-attrs z aa later x y next more in
+    (ap (λ it. a ∷ it) attrs ∙ sym same, tail)
+
+pub one-tag : (text : List ℕ) (a b : Tag) (x y : List ℕ) → TagAt text a x → TagAt text b y → (a ≡ b) × (x ≡ y)
+one-tag text a b x y p q =
+    let name = p.0 ∙ sym q.0 in
+    let (attrs, tail) = one-attrs (scan Class.Name text).1 a.attributes b.attributes p.3.0 q.3.0 p.3.1 q.3.1 in
+    let same = sym p.3.2 ∙ ap (scan Class.Space) tail ∙ q.3.2 in
+    ((λ i. record { name = record { now = name i }; attributes = attrs i; gap = record { now = (same i).0 } }),
+      ap (λ it. it.1) same)
+
+pub one-piece : (text : List ℕ) (a b : Piece) (x y : List ℕ) → PieceAt text a x → PieceAt text b y → (a ≡ b) × (x ≡ y)
+one-piece text (Piece.Open a) (Piece.Open b) x y p q =
+    let same = one-tag (drop 1 text) a b (62 ∷ x) (62 ∷ y) p.2 q.2 in
+    grind only same
+one-piece text (Piece.Open a) (Piece.Empty b) x y p q =
+    let same = one-tag (drop 1 text) a b (62 ∷ x) (47 ∷ 62 ∷ y) p.2 q.2 in
+    grind only same
+one-piece text (Piece.Open a) (Piece.Comment b) x y p q = absurd (p.1.0 (drop 4 text) q.0)
+one-piece text (Piece.Open a) (Piece.Raw b) x y p q = absurd (p.1.1 (drop 9 text) q.0)
+one-piece text (Piece.Open a) (Piece.Instruction b) x y p q = absurd (p.1.2 (drop 2 text) q.0)
+one-piece text (Piece.Open a) (Piece.Close b h) x y p q = absurd (p.1.3 (drop 2 text) q.0)
+one-piece text (Piece.Open a) (Piece.Text b) x y p q = grind elements
+one-piece text (Piece.Empty a) (Piece.Open b) x y p q =
+    let same = one-tag (drop 1 text) a b (47 ∷ 62 ∷ x) (62 ∷ y) p.2 q.2 in
+    grind only same
+one-piece text (Piece.Empty a) (Piece.Empty b) x y p q =
+    let same = one-tag (drop 1 text) a b (47 ∷ 62 ∷ x) (47 ∷ 62 ∷ y) p.2 q.2 in
+    grind only same
+one-piece text (Piece.Empty a) (Piece.Comment b) x y p q = absurd (p.1.0 (drop 4 text) q.0)
+one-piece text (Piece.Empty a) (Piece.Raw b) x y p q = absurd (p.1.1 (drop 9 text) q.0)
+one-piece text (Piece.Empty a) (Piece.Instruction b) x y p q = absurd (p.1.2 (drop 2 text) q.0)
+one-piece text (Piece.Empty a) (Piece.Close b h) x y p q = absurd (p.1.3 (drop 2 text) q.0)
+one-piece text (Piece.Empty a) (Piece.Text b) x y p q = grind elements
+one-piece text (Piece.Comment a) (Piece.Open b) x y p q = absurd (q.1.0 (drop 4 text) p.0)
+one-piece text (Piece.Comment a) (Piece.Empty b) x y p q = absurd (q.1.0 (drop 4 text) p.0)
+one-piece text (Piece.Comment a) (Piece.Comment b) x y p q =
+    let same = first-equal (drop 4 text) [ 45, 45 ] a.now (62 ∷ x) b.now (62 ∷ y) p.1 q.1 in
+    grind only same
+one-piece text (Piece.Comment a) (Piece.Raw b) x y p q = grind elements
+one-piece text (Piece.Comment a) (Piece.Instruction b) x y p q = grind elements
+one-piece text (Piece.Comment a) (Piece.Close b h) x y p q = grind elements
+one-piece text (Piece.Comment a) (Piece.Text b) x y p q = grind elements
+one-piece text (Piece.Raw a) (Piece.Open b) x y p q = absurd (q.1.1 (drop 9 text) p.0)
+one-piece text (Piece.Raw a) (Piece.Empty b) x y p q = absurd (q.1.1 (drop 9 text) p.0)
+one-piece text (Piece.Raw a) (Piece.Comment b) x y p q = grind elements
+one-piece text (Piece.Raw a) (Piece.Raw b) x y p q =
+    let same = first-equal (drop 9 text) [ 93, 93, 62 ] a.now x b.now y p.1 q.1 in
+    grind only same
+one-piece text (Piece.Raw a) (Piece.Instruction b) x y p q = grind elements
+one-piece text (Piece.Raw a) (Piece.Close b h) x y p q = grind elements
+one-piece text (Piece.Raw a) (Piece.Text b) x y p q = grind elements
+one-piece text (Piece.Instruction a) (Piece.Open b) x y p q = absurd (q.1.2 (drop 2 text) p.0)
+one-piece text (Piece.Instruction a) (Piece.Empty b) x y p q = absurd (q.1.2 (drop 2 text) p.0)
+one-piece text (Piece.Instruction a) (Piece.Comment b) x y p q = grind elements
+one-piece text (Piece.Instruction a) (Piece.Raw b) x y p q = grind elements
+one-piece text (Piece.Instruction a) (Piece.Instruction b) x y p q =
+    let same = first-equal (drop 2 text) [ 63, 62 ] a.now x b.now y p.1 q.1 in
+    grind only same
+one-piece text (Piece.Instruction a) (Piece.Close b h) x y p q = grind elements
+one-piece text (Piece.Instruction a) (Piece.Text b) x y p q = grind elements
+one-piece text (Piece.Close a g) (Piece.Open b) x y p q = absurd (q.1.3 (drop 2 text) p.0)
+one-piece text (Piece.Close a g) (Piece.Empty b) x y p q = absurd (q.1.3 (drop 2 text) p.0)
+one-piece text (Piece.Close a g) (Piece.Comment b) x y p q = grind elements
+one-piece text (Piece.Close a g) (Piece.Raw b) x y p q = grind elements
+one-piece text (Piece.Close a g) (Piece.Instruction b) x y p q = grind elements
+one-piece text (Piece.Close a g) (Piece.Close b h) x y p q = grind elements
+one-piece text (Piece.Close a g) (Piece.Text b) x y p q = grind elements
+one-piece text (Piece.Text a) (Piece.Open b) x y p q = grind elements
+one-piece text (Piece.Text a) (Piece.Empty b) x y p q = grind elements
+one-piece text (Piece.Text a) (Piece.Comment b) x y p q = grind elements
+one-piece text (Piece.Text a) (Piece.Raw b) x y p q = grind elements
+one-piece text (Piece.Text a) (Piece.Instruction b) x y p q = grind elements
+one-piece text (Piece.Text a) (Piece.Close b h) x y p q = grind elements
+one-piece text (Piece.Text a) (Piece.Text b) x y p q = grind elements

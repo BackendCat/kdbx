@@ -122,6 +122,8 @@ fn fits(started: bool, open: &[&[u8]], piece: &Piece) -> bool
 }
 
 fn piece(text: &[u8]) -> Option<(Piece<'_>, &[u8])>
+    ensures exact { (it : _) → result ≡ Some it → specs.PieceAt text.now it.0 it.1.now }
+    ensures missing { result ≡ None → (p rest : _) → specs.PieceAt text.now p rest → ⊥ }
     requires { 0 < length text.now }
     ensures all { (read : _) → result ≡ Some read → text.now ≡ specs.written read.0 ++ read.1.now }
     ensures formed { (read : _) → result ≡ Some read → specs.IsFormed read.0 }
@@ -164,6 +166,8 @@ pub fn attributes_in<'a>(instruction: &'a [u8]) -> Option<Vec<Attribute<'a>>> {
 }
 
 fn tag(text: &[u8]) -> Option<(Tag<'_>, &[u8])>
+    ensures exact { (it : _) → result ≡ Some it → specs.TagAt text.now it.0 it.1.now }
+    ensures missing { result ≡ None → (t rest : _) → specs.TagAt text.now t rest → ⊥ }
     ensures all { (read : _) → result ≡ Some read → text.now ≡ specs.written_tag read.0 ++ read.1.now }
     ensures formed { (read : _) → result ≡ Some read → specs.IsTag read.0 }
     ensures few { (read : _) → result ≡ Some read → length read.0.attributes ≤ 1000 }

@@ -228,3 +228,48 @@ AttributeAt text a rest =
     × (a.value.now ≡ value.0) × (a.gap.now ≢ []) × (a.name.now ≢ [])
     × (before.1 ≡ 61 ∷ drop 1 before.1) × (after.1 ≡ a.quote ∷ drop 1 after.1)
     × ((a.quote ≡ 34) ⊎ (a.quote ≡ 39)) × (value.1 ≡ a.quote ∷ rest)
+
+abbrev pub AttributesAt : (text : List ℕ) → List Attribute → (rest : List ℕ) → Type 0
+AttributesAt text [] rest = (text ≡ rest) × ((a : Attribute) (xs : List ℕ) → AttributeAt text a xs → ⊥)
+AttributesAt text (a ∷ attrs) rest = (after : List ℕ) × AttributeAt text a after × AttributesAt after attrs rest
+
+abbrev pub TagAt : (text : List ℕ) → Tag → (rest : List ℕ) → Type 0
+TagAt text tag rest =
+    let name = scan Class.Name text in
+    (tag.name.now ≡ name.0) × (tag.name.now ≢ []) × (length tag.attributes ≤ 1000)
+    × ((after : List ℕ) × AttributesAt name.1 tag.attributes after × (scan Class.Space after ≡ (tag.gap.now, rest)))
+
+-- Successful calls to piece. A tag follows only after all special
+-- prefixes were excluded. The remaining text is part of the result.
+abbrev pub Ordinary : (text : List ℕ) → Type 0
+Ordinary text =
+    ((xs : List ℕ) → text ≢ [ 60, 33, 45, 45 ] ++ xs)
+    × ((xs : List ℕ) → text ≢ [ 60, 33, 91, 67, 68, 65, 84, 65, 91 ] ++ xs)
+    × ((xs : List ℕ) → text ≢ [ 60, 63 ] ++ xs)
+    × ((xs : List ℕ) → text ≢ [ 60, 47 ] ++ xs)
+
+abbrev pub PieceAt : (text : List ℕ) → Piece → (rest : List ℕ) → Type 0
+PieceAt text (Piece.Text words) rest =
+    (get_elem? text 0 ≢ some 60) × (scan Class.Text text ≡ (words.now, rest))
+PieceAt text (Piece.Comment body) rest =
+    (text ≡ [ 60, 33, 45, 45 ] ++ drop 4 text) × First (drop 4 text) [ 45, 45 ] body.now (62 ∷ rest)
+PieceAt text (Piece.Raw body) rest =
+    (text ≡ [ 60, 33, 91, 67, 68, 65, 84, 65, 91 ] ++ drop 9 text) × First (drop 9 text) [ 93, 93, 62 ] body.now rest
+PieceAt text (Piece.Instruction body) rest =
+    (text ≡ [ 60, 63 ] ++ drop 2 text) × First (drop 2 text) [ 63, 62 ] body.now rest
+PieceAt text (Piece.Close name gap) rest =
+    let found = scan Class.Name (drop 2 text) in
+    (text ≡ [ 60, 47 ] ++ drop 2 text) × (name.now ≡ found.0) × (name.now ≢ [])
+    × (scan Class.Space found.1 ≡ (gap.now, 62 ∷ rest))
+PieceAt text (Piece.Open tag) rest =
+    (get_elem? text 0 ≡ some 60) × Ordinary text × TagAt (drop 1 text) tag (62 ∷ rest)
+PieceAt text (Piece.Empty tag) rest =
+    (get_elem? text 0 ≡ some 60) × Ordinary text × TagAt (drop 1 text) tag (47 ∷ 62 ∷ rest)
+
+-- A run with its input, nesting stack and budget. The evidence is
+-- produced by a successful read and excludes every error on replay.
+abbrev pub Parses : List ℕ → Bool → List (List ℕ) → ℕ → List Piece → Type 0
+Parses text started around left [] = (text ≡ []) × (started ≡ true) × (around ≡ [])
+Parses text started around left (p ∷ ps) =
+    (rest : List ℕ) × (text ≢ []) × PieceAt text p rest × Fits started around p × (weight p ≤ left)
+    × Parses rest (has_started started p) (open_after around p) (left - weight p) ps

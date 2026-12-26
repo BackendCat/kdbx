@@ -4,6 +4,9 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_drop, at_take, drop_next
 from Rattle.xml.crate.needs use
+    pieces-piece-returns-in_err-behind-clause-missing-goal, pieces-piece-returns-in_err-tag-clause-missing-goal,
+    pieces-piece-returns-in_err-behind-2-clause-missing-goal,
+    pieces-tag-returns-then-len-ge1000-clause-missing-goal, pieces-tag-returns-clause-exact-goal,
     cuts-split_at-returns-clause-missing-goal,
     cuts-split_while-returns-clause-cut-goal, cuts-split_at-returns-in-Some-clause-first-goal,
     cuts-behind-returns-clause-found-goal, cuts-split_at-returns-in-Some-goal,
@@ -13,9 +16,9 @@ from Rattle.xml.crate.needs use
     pieces-read_within-loop-rest-smaller-goal, pieces-read_within-returns-clause-nested-goal,
     pieces-tag-loop-rest-preserved-goal
 from Rattle.xml.specs use
-    scan, AllIn, AreAttributes, AreFormed, Fits, IsAttribute, IsFormed, IsName, Lacks, Nested, has_started, is_in,
+    First, TagAt, AttributesAt, scan, AllIn, AreAttributes, AreFormed, Fits, IsAttribute, IsFormed, IsName, Lacks, Nested, has_started, is_in,
     open_after, weight, weight_of_all, written, written_all, written_attribute, written_attributes
-from Rattle.xml.specs.Lemmas.Steps use scanned, attribute-is, attributes-next, each-next, get_elem?-map, lacks, pieces-next, sign-is, some-around, weights-next, written-some
+from Rattle.xml.specs.Lemmas.Steps use first-equal, one-tag, attr-left, scanned, attribute-is, attributes-next, each-next, get_elem?-map, lacks, pieces-next, sign-is, some-around, weights-next, written-some
 from Rattle.xml.types use cuts-Class as Class, pieces-Attribute as Attribute, pieces-Piece as Piece
 from native.Bool use eqb
 from native.List use
@@ -93,7 +96,7 @@ pieces-tag-loop-rest-preserved known =
     let done = known.loop-rest.attributes in
     let next = known.in-Some.field-0.0 in
     let left = known.in-Some.field-0.1 in
-    let (all, formed, few) = known.loop-rest.invariant in
+    let (all, formed, few, forward, backward) = known.loop-rest.invariant in
     let grown : known.borrow-push.new ≡ done ++ [ next ] = known.push.ensures.value in
     (all
       ∙ ap (λ it. written_attributes done ++ it) (known.attribute.ensures.all known.in-Some.field-0 known.in-Some.is)
@@ -101,7 +104,15 @@ pieces-tag-loop-rest-preserved known =
       ∙ ap (λ it. it ++ left.now) (sym (attributes-next done next) ∙ ap written_attributes (sym grown)),
       subst AreAttributes (sym grown)
         (each-next IsAttribute done next formed (known.attribute.ensures.formed known.in-Some.field-0 known.in-Some.is)),
-      grind (with_lists, grown, few))
+      grind (with_lists, grown, few),
+      λ later xs more. subst (λ it. AttributesAt known.split_while-name.result.1.now it xs)
+        (sym (ap (λ it. it ++ later) grown ∙ append_assoc done [ next ] later))
+        (forward (next ∷ later) xs (left.now, known.attribute.ensures.exact known.in-Some.field-0 known.in-Some.is, more)),
+      λ attrs xs found.
+        let (rest, eq, tail) = backward attrs xs found in
+        let (later, first, more) = attr-left known.loop-rest.rest.now next left.now rest xs
+              (known.attribute.ensures.exact known.in-Some.field-0 known.in-Some.is) tail in
+        (later, eq ∙ ap (λ it. done ++ it) first ∙ sym (ap (λ it. it ++ later) grown ∙ append_assoc done [ next ] later), more))
 
 pub pieces-read_within-loop-rest-smaller {𝓁} : pieces-read_within-loop-rest-smaller-goal {𝓁}
 pieces-read_within-loop-rest-smaller known =
@@ -309,3 +320,86 @@ pub cuts-split_at-returns-clause-missing {𝓁} : cuts-split_at-returns-clause-m
 cuts-split_at-returns-clause-missing known _ a b first =
     known.loop-i.invariant (length a) (grind (lengths, first.0)) b
       (ap (drop (length a)) first.0 ∙ drop_left a (known.args.mark.now ++ b))
+
+pub pieces-tag-returns-then-len-ge1000-clause-missing {𝓁} : pieces-tag-returns-then-len-ge1000-clause-missing-goal {𝓁}
+pieces-tag-returns-then-len-ge1000-clause-missing known _ t rest p =
+    let (xs, all, gap) = p.3 in
+    let (bs, eq, tail) = known.loop-rest.invariant.4 t.attributes xs
+          (subst (λ it. AttributesAt it t.attributes xs) (ap (λ it. it.1) known.split_while-name.ensures.cut) all) in
+    let (later, first, more) = attr-left known.loop-rest.rest.now known.in-Some.field-0.0 known.in-Some.field-0.1.now bs xs
+          (known.attribute.ensures.exact known.in-Some.field-0 known.in-Some.is) tail in
+    grind (lengths, first, eq, p.2)
+
+pub pieces-tag-returns-clause-exact {𝓁} : pieces-tag-returns-clause-exact-goal {𝓁}
+pieces-tag-returns-clause-exact known it found =
+    let attrs = known.loop-rest.attributes in
+    let rest = known.loop-rest.rest.now in
+    let all = known.loop-rest.invariant.3 [] rest (refl, known.attribute.ensures.missing known.in-None.is) in
+    (grind, grind lengths, grind, (rest, grind (all, append-nil), grind))
+
+pub pieces-piece-returns-in_err-behind-clause-missing {𝓁} : pieces-piece-returns-in_err-behind-clause-missing-goal {𝓁}
+pieces-piece-returns-in_err-behind-clause-missing known _ (Piece.Open a) rest valid =
+    grind with_elements
+pieces-piece-returns-in_err-behind-clause-missing known _ (Piece.Empty a) rest valid =
+    grind with_elements
+pieces-piece-returns-in_err-behind-clause-missing known _ (Piece.Comment a) rest valid =
+    let (body, xs) = known.in_ok-comment.field-0 in
+    let tail : known.in-Some.field-0.now ≡ drop 4 known.args.text.now = grind with_elements in
+    let actual = known.split_at-comment.ensures.first known.in_ok-comment.field-0 known.in_ok-comment.is in
+    let same = first-equal (drop 4 known.args.text.now) [ 45, 45 ] body.now xs.now a.now (62 ∷ rest)
+          (subst (λ it. First it [ 45, 45 ] body.now xs.now) tail actual) valid.1 in
+    known.behind-in-Some.ensures.none known.in_err-behind.is rest same.1
+pieces-piece-returns-in_err-behind-clause-missing known _ (Piece.Raw a) rest valid =
+    grind with_elements
+pieces-piece-returns-in_err-behind-clause-missing known _ (Piece.Instruction a) rest valid =
+    grind with_elements
+pieces-piece-returns-in_err-behind-clause-missing known _ (Piece.Close a g) rest valid =
+    grind with_elements
+pieces-piece-returns-in_err-behind-clause-missing known _ (Piece.Text a) rest valid =
+    grind with_elements
+
+pub pieces-piece-returns-in_err-tag-clause-missing {𝓁} : pieces-piece-returns-in_err-tag-clause-missing-goal {𝓁}
+pieces-piece-returns-in_err-tag-clause-missing known _ (Piece.Open a) rest valid =
+    let tail : known.index.result.now ≡ drop 1 known.args.text.now = grind with_elements in
+    let tag = subst (λ it. TagAt it a (62 ∷ rest)) (sym tail) valid.2 in
+    known.tag-tag.ensures.missing known.in_err-tag.is a (62 ∷ rest) tag
+pieces-piece-returns-in_err-tag-clause-missing known _ (Piece.Empty a) rest valid =
+    let tail : known.index.result.now ≡ drop 1 known.args.text.now = grind with_elements in
+    let tag = subst (λ it. TagAt it a (47 ∷ 62 ∷ rest)) (sym tail) valid.2 in
+    known.tag-tag.ensures.missing known.in_err-tag.is a (47 ∷ 62 ∷ rest) tag
+pieces-piece-returns-in_err-tag-clause-missing known _ (Piece.Comment a) rest valid =
+    grind with_elements
+pieces-piece-returns-in_err-tag-clause-missing known _ (Piece.Raw a) rest valid =
+    grind with_elements
+pieces-piece-returns-in_err-tag-clause-missing known _ (Piece.Instruction a) rest valid =
+    grind with_elements
+pieces-piece-returns-in_err-tag-clause-missing known _ (Piece.Close a g) rest valid =
+    grind with_elements
+pieces-piece-returns-in_err-tag-clause-missing known _ (Piece.Text a) rest valid =
+    grind with_elements
+
+pub pieces-piece-returns-in_err-behind-2-clause-missing {𝓁} : pieces-piece-returns-in_err-behind-2-clause-missing-goal {𝓁}
+pieces-piece-returns-in_err-behind-2-clause-missing known _ (Piece.Open a) rest valid =
+    let tail : known.index.result.now ≡ drop 1 known.args.text.now = grind with_elements in
+    let tag = subst (λ it. TagAt it a (62 ∷ rest)) (sym tail) valid.2 in
+    let (t, xs) = known.in_ok-tag.field-0 in
+    let same = one-tag known.index.result.now t a xs.now (62 ∷ rest)
+          (known.tag-tag.ensures.exact known.in_ok-tag.field-0 known.in_ok-tag.is) tag in
+    known.behind-6.ensures.none known.in_err-behind-2.is rest same.1
+pieces-piece-returns-in_err-behind-2-clause-missing known _ (Piece.Empty a) rest valid =
+    let tail : known.index.result.now ≡ drop 1 known.args.text.now = grind with_elements in
+    let tag = subst (λ it. TagAt it a (47 ∷ 62 ∷ rest)) (sym tail) valid.2 in
+    let (t, xs) = known.in_ok-tag.field-0 in
+    let same = one-tag known.index.result.now t a xs.now (47 ∷ 62 ∷ rest)
+          (known.tag-tag.ensures.exact known.in_ok-tag.field-0 known.in_ok-tag.is) tag in
+    known.behind-5.ensures.none known.in-None-behind-4.is rest same.1
+pieces-piece-returns-in_err-behind-2-clause-missing known _ (Piece.Comment a) rest valid =
+    grind with_elements
+pieces-piece-returns-in_err-behind-2-clause-missing known _ (Piece.Raw a) rest valid =
+    grind with_elements
+pieces-piece-returns-in_err-behind-2-clause-missing known _ (Piece.Instruction a) rest valid =
+    grind with_elements
+pieces-piece-returns-in_err-behind-2-clause-missing known _ (Piece.Close a g) rest valid =
+    grind with_elements
+pieces-piece-returns-in_err-behind-2-clause-missing known _ (Piece.Text a) rest valid =
+    grind with_elements
