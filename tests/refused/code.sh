@@ -15,6 +15,8 @@ copy() {
   mkdir "$work"
   if [ "$1" = kdbx ]; then
     cp -r src specs proofs BUILD.bazel "$work"
+  elif [ "$1" = kdbx_cli ]; then
+    cp -r programs/kdbx_cli/. "$work"
   else
     cp -r "$1/." "$work"
   fi

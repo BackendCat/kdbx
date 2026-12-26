@@ -4,6 +4,7 @@ mod arguments;
 mod listing;
 mod password;
 mod renaming;
+mod report;
 mod rights;
 mod saving;
 mod shown;
@@ -175,14 +176,7 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
     let fresh = Fresh::draw().map_err(|_| no_randomness())?;
     let file = changed.seal(&opened.header, secret, &Limits::USUAL, fresh)?;
     let saved = target.replace(&file, now()?, |written| check(written, &changed, secret))?;
-    let printed = print(&[format!("{what}: {description}"), format!("the file as it was: {}", shown_path(&saved.backup))]);
-    match saved.left_over {
-        Ok(paths) => paths.iter().for_each(|path| {
-            note(&format!("an earlier save was cut short and left {}. `--help` says what to do with it", shown_path(path)));
-        }),
-        Err(error) => note(&format!("whether an earlier save left a hidden file can't be seen: {error}")),
-    }
-    printed.map_err(|failure| Failure::from(format!("the file is changed, but {}", failure.message)))
+    report::report(format!("{what}: {description}"), Some(&saved.backup), saved.left_over)
 }
 
 /// Opens what was written, as the next program will, and compares it with what was to be written.

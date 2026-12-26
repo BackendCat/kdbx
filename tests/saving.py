@@ -569,6 +569,23 @@ def full_disk():
                 left.unlink()
 
 
+def lost_report():
+    """The caller may get only the status, even if the save succeeded."""
+    read, write = os.pipe()
+    os.close(read)
+    with os.fdopen(write, "wb") as closed, open("/dev/full", "wb") as full, open("/dev/null", "rb") as read_only:
+        for name, output, error in [
+            ("full output", full, subprocess.PIPE), ("both full", full, full),
+            ("closed pipe", closed, subprocess.PIPE), ("unwritable descriptor", read_only, subprocess.PIPE),
+        ]:
+            fresh_folder()
+            done = subprocess.run([PROGRAM, "add", "--generate", FILE, "Card"], input=b"pass", stdout=output, stderr=error,
+                                  env=ENVIRONMENT, timeout=30)
+            check(name, (done.returncode, backups() == [OLD], shown(FILE, "Card") is not None), (4, True, True))
+            if done.stderr is not None:
+                check(f"{name}: says it was saved", done.stderr.startswith(b"the file is changed, but "), True)
+
+
 def every_call():
     """Kills the program before each of its system calls, and lets each fail, with and without an exchange of names. `EINVAL`
     at one of them also stands for a file system that has no such step."""
@@ -617,10 +634,10 @@ def every_call():
                 else:
                     told = (WORK / "error").read_text()
                     check(f"{name}: what is left is named, {told!r}", [it for it in others() if it not in told], [])
-                    if status == 4:
+                    if status == 4 and not told.startswith("the file is changed, but "):
                         report_is_true(name, status, told)
-                    elif state != ("old" if status else "new"):
-                        check(f"{name}: the status {status} fits, {told!r}", (status, "the file is changed, but" in told), (2, True))
+                    else:
+                        check(f"{name}: the status {status} fits, {told!r}", (status, state) in [(0, "new"), (2, "old"), (4, "new")], True)
                 place += 1
         check(f"kills before and after the new name, exchange {has_exchange}", (counts["old"] > 20, counts["new"] > 2, counts["none"] > 0),
               (True, True, not has_exchange))
@@ -643,5 +660,6 @@ another_file_at_the_hidden_name()
 failed_looks()
 no_way_to_be_sure()
 full_disk()
+lost_report()
 every_call()
 report("saving")

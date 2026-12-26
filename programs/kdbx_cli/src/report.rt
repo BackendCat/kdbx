@@ -1,0 +1,41 @@
+//! Once a name has changed, a caller must check the file even if neither message gets through.
+
+use crate::Failure;
+use crate::saving::shown_path;
+use std::io;
+use std::path::{Path, PathBuf};
+
+const OUTPUT: u32 = 1;
+const ERROR: u32 = 2;
+
+pub fn report(mut message: String, backup: Option<&Path>, left_over: io::Result<Vec<PathBuf>>) -> Result<(), Failure> {
+    if let Some(path) = backup {
+        message.push_str(&format!("\nthe file as it was: {}", shown_path(path)));
+    }
+    message.push('\n');
+
+    // Stdout and Stderr count a write to a closed descriptor as a success. Try both even if the first fails.
+    let printed = io::write_all(OUTPUT, message.as_bytes());
+    let warned = match left_over {
+        Ok(paths) => paths.iter().try_for_each(|path| {
+            let path = shown_path(path);
+            warning(&format!("an earlier save was cut short and left {path}. `--help` says what to do with it"))
+        }),
+        Err(error) => warning(&format!("whether an earlier save left a hidden file can't be seen: {error}")),
+    };
+    printed.and(warned).map_err(|error| {
+        let prefix = if backup.is_some() { "the file is changed, but " } else { "" };
+        Failure { message: format!("{prefix}the report can't be written: {error}"), status: failure_status(backup.is_some()) }
+    })
+}
+
+fn warning(text: &str) -> io::Result<()> {
+    io::write_all(ERROR, format!("note: {text}\n").as_bytes())
+}
+
+#[total]
+fn failure_status(changed: bool) -> u8
+    ensures { (changed ≡ true → result ≡ 4) × (changed ≡ false → result ≡ 2) }
+{
+    if changed { crate::UNCLEAR } else { crate::NOT_DONE }
+}

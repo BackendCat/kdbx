@@ -1,0 +1,10 @@
+Refused: `report-failure_status` has goals that its tactic doesn't prove
+--- a/src/report.rt
++++ b/src/report.rt
+@@ -37,5 +37,5 @@
+ fn failure_status(changed: bool) -> u8
+     ensures { (changed ≡ true → result ≡ 4) × (changed ≡ false → result ≡ 2) }
+ {
+-    if changed { crate::UNCLEAR } else { crate::NOT_DONE }
++    if changed { crate::NOT_DONE } else { crate::NOT_DONE }
+ }
