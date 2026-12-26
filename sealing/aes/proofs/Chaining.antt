@@ -13,8 +13,8 @@ from Rattle.aes.crate.needs use
     chaining-encrypt_blocks-loop-rest-preserved-goal, chaining-encrypt_blocks-returns-goal,
     chaining-encrypted-returns-goal, chaining-padded-returns-goal, chaining-all_are-loop-byte-preserved-goal,
     chaining-in_place-loop-rest-init-goal, chaining-in_place-loop-rest-preserved-goal, chaining-in_place-returns-goal,
-    repeated-aes256_repeated-loop-done-init-goal,
-    repeated-aes256_repeated-loop-done-preserved-goal, repeated-aes256_repeated-returns-goal
+    repeated-reference-loop-done-init-goal,
+    repeated-reference-loop-done-preserved-goal, repeated-reference-returns-goal
 from Rattle.aes.specs.Aes128 use after_rounds
 from Rattle.aes.specs.Chaining use cbc, chained, padding
 from Rattle.aes.specs.Counter use xor
@@ -226,8 +226,8 @@ chaining-aes256_cbc_decrypt_owned-returns known plain found =
         ∙ take-append-drop end all)
     ∙ known.whole_blocks-plain.ensures.value
 
-pub repeated-aes256_repeated-loop-done-init {𝓁} : repeated-aes256_repeated-loop-done-init-goal {𝓁}
-repeated-aes256_repeated-loop-done-init known =
+pub repeated-reference-loop-done-init {𝓁} : repeated-reference-loop-done-init-goal {𝓁}
+repeated-reference-loop-done-init known =
     let key = known.args.key.now in
     let halves = known.args.halves.now in
     let blocks = known.borrow-index.new in
@@ -238,8 +238,8 @@ repeated-aes256_repeated-loop-done-init known =
       sym (drop-take 16 32 blocks) ∙ ap (drop 16) start in
     (first ∙ sym (repeated-none key (take 16 halves)), second ∙ sym (repeated-none key (drop 16 halves)))
 
-pub repeated-aes256_repeated-loop-done-preserved {𝓁} : repeated-aes256_repeated-loop-done-preserved-goal {𝓁}
-repeated-aes256_repeated-loop-done-preserved known =
+pub repeated-reference-loop-done-preserved {𝓁} : repeated-reference-loop-done-preserved-goal {𝓁}
+repeated-reference-loop-done-preserved known =
     let key = known.args.key.now in
     let done = known.loop-done.done in
     let next : (done + 1) % 18446744073709551616 ≡ done + 1 = grind in
@@ -259,8 +259,8 @@ repeated-aes256_repeated-loop-done-preserved known =
     let (first, second) = known.loop-done.invariant in
     (one 0 _ omega first, one 1 _ omega second)
 
-pub repeated-aes256_repeated-returns {𝓁} : repeated-aes256_repeated-returns-goal {𝓁}
-repeated-aes256_repeated-returns known =
+pub repeated-reference-returns {𝓁} : repeated-reference-returns-goal {𝓁}
+repeated-reference-returns known =
     let key = known.args.key.now in
     let blocks = known.loop-done.blocks in
     let halves = known.args.halves.now in

@@ -6,6 +6,11 @@ pub mod Columns
 pub mod Decryption
 pub mod Expansion
 pub mod KeyWords
+pub mod Lanes
+pub mod Pairs
+pub mod Machine
+pub mod Shuffle
+pub mod Permute
 pub mod Moves
 pub mod Slices
 pub mod Transpose

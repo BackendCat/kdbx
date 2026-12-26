@@ -1,0 +1,149 @@
+-- The inner loop consumes one AES round per turn. Its continuation resumes
+-- the outer loop after the fourteenth, when both halves have been encrypted.
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.aes.crate.proofs.Lanes use Bytes, clear, replace
+from Rattle.aes.crate.proofs.Pairs use Valid, answer, finish, key-at, pair, schedule, start
+from Rattle.aes.crate.proofs.Shuffle use Tables, add, constant, mix, substitute, table, uniform
+from Rattle.aes.specs.Lemmas.Chained use repeated-next
+from Rattle.aes.specs.Lemmas.Schedule use rounds-next, rounds-zero
+use Rattle.aes.specs.Permute as labels
+from Rattle.aes.specs.Permute use HasKeys, code
+from Rattle.aes.specs.Repeated use repeated
+from Rattle.aes.specs.State use part
+from Rattle.aes.types use permute-PERMUTATIONS
+from Rattle.fips197.specs.Aes use byte, cipher, cipher_expanded, expanded, final_round, round_key, rounds, sub_bytes, shift_rows, mix_columns
+from RattleAssembly.Body use Argument, IsValid, array, by_value, passed, shared, unique, unsigned
+from RattleAssembly.Calls use Computes, Entry, Passed, registers_at, saved
+from RattleAssembly.Proofs.Running use Contents, From, Job, begin, job, loaded, run, within
+from RattleAssembly.State use Registers, rax, rcx, rdi, rdx, rsi, size8, size64
+from native.List use get_or
+from std.List use List, [], ◌∷◌
+from std.Option use none
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ (key blocks tables : List ℕ) (keys : List (List ℕ)) (count : ℕ) where
+  abbrev pub arguments : List Argument
+  arguments = [ unique (array (unsigned size8) 32) blocks,
+      shared (array (array (unsigned size8) 64) 15) keys,
+      shared (array (unsigned size8) 448) tables, by_value (unsigned size64) count,
+      shared (array (unsigned size8) 32) key ]
+
+  abbrev pub call : List Passed
+  call = passed arguments (answer key blocks count, tt)
+
+  mod _ (has : HasKeys key keys) (fit : IsValid (array (array (unsigned size8) 64) 15) keys)
+      (valid : Valid 32 blocks) (small : Valid 448 tables) (same : tables ≡ permute-PERMUTATIONS)
+      (limit : count < 2 ^ 64) where
+    mod _ (entry : Entry) (c : Contents)
+        (bounds : entry.general rdi + 32 < 2 ^ 64 × entry.general rsi + 960 < 2 ^ 64
+            × entry.general rdx + 448 < 2 ^ 64)
+        (constants : (k : ℕ) → c 2 k ≡ byte tables k)
+        (expanded-keys : (k : ℕ) → c 1 k ≡ schedule keys k) where
+      abbrev this : Job
+      this = job code call none entry
+
+      permutation : (n h : ℕ) → n < 14 → h < 2 → Bytes h (loaded size8 (32 * n) 32 (c 2)) (table n)
+      permutation = constant (λ i. constants i ∙ ap (λ l. byte l i) same)
+          (λ i hi. rw (constants i) (small.1 i hi))
+
+      abbrev Kept : Registers → Type 0
+      Kept s = (saved s ≡ saved (registers_at entry))
+          × (s.general rdi ≡ entry.general rdi)
+          × (s.general rsi ≡ entry.general rsi)
+          × (s.general rdx ≡ entry.general rdx)
+          × ((h : ℕ) → h < 2 → Tables s h)
+
+      abbrev After : ℕ → ℕ → Registers → Type 0
+      After done n s = (h : ℕ) → h < 2 → Bytes h (s.vector 0)
+          (byte (rounds (expanded key) (repeated key done (part blocks h)) n))
+
+      abbrev Complete : ℕ → Registers → Type 0
+      Complete done s = (h : ℕ) → h < 2 → pair key blocks done (s.vector 0) h
+
+      last-round : (n : ℕ) (xs : List ℕ) → n ≡ 13
+          → final_round (rounds (expanded key) xs n) (round_key (expanded key) 14) ≡ cipher key xs
+      unfolding cipher cipher_expanded
+      last-round n xs last = rw last
+
+      by_rounds : (fuel done n : ℕ) (s : Registers)
+          → n < 14 → 14 ≤ n + fuel → done < count
+          → Kept s → s.general rax ≡ 64 * (n + 1) → s.general rcx ≡ count - done
+          → After done n s
+          → ((t : Registers) → Kept t → t.general rcx ≡ count - (done + 1)
+              → Complete (done + 1) t → From this labels.repeat t c)
+          → From this labels.substitute s c
+      by_rounds zero done n s below enough left kept offset counter state resume = absurd omega
+      by_rounds (suc fuel) done n s below enough left kept offset counter state resume =
+          let fixed = kept.4 in
+          let rows = λ (h : ℕ). shift_rows (sub_bytes (rounds (expanded key) (repeated key done (part blocks h)) n)) in
+          let changed = λ (h : ℕ) (hh : h < 2).
+            substitute hh s (fixed h hh) (state h hh)
+              (permutation 8 h omega hh) (permutation 9 h omega hh) in
+          run (within 2 256 omega (within 2 288 omega (
+            λ last. run (within 1 896 omega (resume _ kept omega λ h hh.
+              let end = add hh {xs = rows h} (changed h hh).1 (key-at has fit expanded-keys 14 h omega hh) in
+              replace end.1 (last-round n _ grind_qf ∙ sym (repeated-next key (part blocks h) done)))),
+            λ more. let ordinary : n + 1 < 14 = grind_qf in
+              within 2 416 omega (within 2 320 omega (within 2 352 omega (within 2 384 omega
+              (within 1 (64 * (n + 1)) omega
+                (by_rounds fuel done (n + 1) _ omega omega left kept omega counter
+                  (λ h hh.
+                    let mixed = mix hh s {xs = rows h} (fixed h hh) (changed h hh).1 (permutation 13 h omega hh)
+                        (permutation 10 h omega hh) (permutation 11 h omega hh) (permutation 12 h omega hh) in
+                    let next = add hh {xs = mix_columns (rows h)} mixed.1 (key-at has fit expanded-keys (n + 1) h omega hh) in
+                    replace next.1 (sym (rounds-next _ _ n))) resume))))))))
+
+      by_pairs : (fuel done : ℕ) (s : Registers)
+          → count < done + fuel → done ≤ count
+          → Kept s → s.general rcx ≡ count - done → Complete done s
+          → From this labels.repeat s c
+      by_pairs zero done s enough reached kept counter state = absurd omega
+      by_pairs (suc fuel) done s enough reached kept counter state =
+          run (
+            λ last.
+              let all : done ≡ count = grind_qf in
+              run (within 0 0 omega (kept.0, tt, (finish key blocks (c 0) count valid
+                (subst (λ i. Complete i s) all state), tt))),
+            λ more.
+              let left : done < count = grind_qf in
+              within 1 0 omega (by_rounds 14 done 0 _ omega omega left kept refl counter
+                (λ h hh.
+                  let first = add hh (state h hh) (key-at has fit expanded-keys 0 h omega hh) in
+                  replace first.1 (sym (rounds-zero _ _)))
+                (λ t stays next both. by_pairs fuel (done + 1) t omega omega stays next both)))
+
+      initial : (s : Registers)
+          → saved s ≡ saved (registers_at entry)
+          → s.general rdi ≡ entry.general rdi
+          → s.general rsi ≡ entry.general rsi
+          → s.general rdx ≡ entry.general rdx
+          → s.general rcx ≡ count
+          → ((k : ℕ) → c 0 k ≡ byte blocks k)
+          → s.vector 0 ≡ loaded size8 0 32 (c 0)
+          → ((h : ℕ) → h < 2 → Tables s h)
+          → From this labels.repeat s c
+      initial s safe target source address counter input first fixed =
+          by_pairs (suc count) 0 s omega omega (safe, target, source, address, fixed) omega
+            λ h hh. rw first (start key blocks valid input h hh)
+
+    pub computes : Computes code call none
+    computes = begin omega λ entry known.
+        let passes = known.passes in
+        within 0 0 omega (
+          within 2 0 omega (within 2 32 omega (within 2 64 omega (within 2 96 omega (
+            within 2 128 omega (within 2 160 omega (within 2 192 omega (within 2 224 omega (
+              initial entry _ omega (λ i. refl) (λ i. refl) _ refl refl refl refl
+                (omega (known.are_words rcx)) (λ i. refl) refl λ h hh.
+                  let read = λ (n : ℕ) (hn : n < 14).
+                    constant {memory = byte tables} (λ k. ap (λ t. byte t k) same) small.1 n h hn hh in
+                  record {
+                    mask = uniform 0 15 refl (read 0 omega);
+                    first = read 1 omega;
+                    second = read 2 omega;
+                    inverse = read 3 omega;
+                    divide = read 4 omega;
+                    multiply = read 5 omega;
+                    left = read 6 omega;
+                    right = read 7 omega;
+                    zeroes = clear hh (entry.vector 15);
+                  })))))))))

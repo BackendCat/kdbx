@@ -1,0 +1,43 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Permute ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌<◌
+use Rattle.aes.crate.assembly as assembly
+from Rattle.aes.crate.proofs.Machine use computes
+from Rattle.aes.crate.proofs.Pairs use answer, valid-answer
+from std.Path use refl
+from Rattle.aes.crate.needs use permute-schedule-loop-r-preserved-goal
+from Rattle.aes.specs.Lemmas.Schedule use at_place
+from Rattle.aes.specs.State use block_of, part
+from native.List use get_or, get_or-set-ne, get_or-set_same
+from std.List use []
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub permute-schedule-loop-r-preserved {𝓁} : permute-schedule-loop-r-preserved-goal {𝓁}
+permute-schedule-loop-r-preserved known i h before inside =
+    let r = known.loop-r.r in
+    let keys = known.loop-r.keys in
+    let next = known.unbitslice-keys.result in
+    let standard = known.expanded_256-expanded.result in
+    let order : (i < r) ⊎ (i ≡ r) = omega in
+    elim order [
+      | inl earlier ↦
+          ap (λ k. part k h) (get_or-set-ne keys r i next [] λ same. omega)
+          ∙ known.loop-r.invariant i h earlier inside
+      | inr same ↦
+          rw (same, get_or-set_same keys r next [] omega)
+            (sym (known.unbitslice-keys.ensures.value h omega)
+              ∙ ap (λ k. block_of k h) (sym (at_place standard r _ [] known.element-expanded.is))
+              ∙ known.expanded_256-expanded.ensures.value r omega h omega)
+    ]
+
+pub permute-transform-asm-by_hand {𝓁} : assembly.permute-transform {𝓁}
+permute-transform-asm-by_hand _ blocks keys tables count key valid requires = record {
+  result = tt;
+  left = (answer key.now blocks.old count, tt);
+  is_valid = (tt, (valid-answer key.now blocks.old count valid.1.1.1.1.0 valid.0, tt));
+  is_allowed = refl;
+  is_only = λ _ others _ same. (refl, λ i. (same i, tt));
+  computes = computes key.now blocks.old tables.now keys.now count requires.0 valid.1.0 valid.0
+      valid.1.1.0 requires.1 valid.1.1.1.0;
+}
