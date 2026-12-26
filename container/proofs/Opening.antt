@@ -2,6 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod Opening ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌^◌, ◌≤◌
 from Rattle.container.crate.needs use
+    decrypted-returns-clause-accepts-goal,
     blocks-read_blocks-returns-then-is_empty-clause-accepts-goal,
     blocks-read_blocks-returns-then-not-eq-clause-accepts-goal,
     blocks-read_blocks-returns-in_err-block-clause-accepts-goal,
@@ -11,6 +12,7 @@ from Rattle.container.crate.needs use
 from Rattle.container.specs use
     Holds, IsCiphertext, IsEnded, IsFilePart, IsSealed, Sets, block_code, cipher_key, code, codes_key,
     password_part, sized, transformed, written_fields, written_header
+from Rattle.aes.specs.Lemmas.Ranges use from-bytes
 from Rattle.container.specs.Lemmas.Blocks use first-block, read-block
 from Rattle.container.specs.Lemmas.Prefixes use split
 from Rattle.container.specs.Lemmas.Steps use drop-next, front_is, last_block, next_block, whole
@@ -233,3 +235,14 @@ blocks-read_blocks-returns-then-is_empty-clause-accepts known e text failed vali
     let empty : content.now ≡ [] = grind lengths in
     let last = step.1.0 empty in
     grind (lengths, last)
+
+pub decrypted-returns-clause-accepts {𝓁} : decrypted-returns-clause-accepts-goal {𝓁}
+decrypted-returns-clause-accepts known e plain failed encrypted =
+    elim known.match-cipher.branch [
+      | inl way ↦
+          let valid = subst (λ it. IsCiphertext it known.args.key.now plain known.args.text.now)
+                way.in-Aes256.is encrypted in
+          way.aes256_cbc_decrypt.ensures.accepts (grind only (failed, way.value-is, way.ok_or.ensures.value))
+            plain (from-bytes plain valid.4) valid.0
+      | inr way ↦ absurd (grind only (failed, way.value-is))
+    ]
