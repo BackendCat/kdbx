@@ -27,7 +27,8 @@ Compare every current field and attachment by UUID, name and bytes. Use --all fo
 Use list on the unchanged files for entry numbers. Check reference targets and clocks separately.
 Exit 5: check both copies. A value went back, has no clear replacement or moved into a bin.
 Also check for a value put back in MERGED or an entry version no source has.
-Exit 1: probable replacements, repeated sources or a copy holding every MERGED version.
+Exit 1: probable replacements, repeated sources, a copy holding every MERGED version
+or a value that was put back in every copy before this merge.
 Exit 0: all checked values are current and no warning was found. Earlier merges can hide a loss.
 Exit 3 for wrong credentials, 2 for other failures. Discard any partial output.";
 
@@ -66,6 +67,7 @@ struct Summary {
     absent: Vec<String>,
     probable: Vec<String>,
     signs: Vec<String>,
+    known: Vec<String>,
 }
 
 pub fn run(arguments: Vec<OsString>) -> Result<u8, Failure> {
@@ -119,8 +121,8 @@ fn check_files(arguments: Vec<OsString>) -> Result<u8, Failure> {
     let target = read(&mut handles[last]).map_err(|error| at_file(&result_label, error))?;
     let content = decrypt(&files[last], &readers[last].take(), &target).map_err(|error| at_file(&result_label, error))?;
     let mut merged = view(&content, &mut summary.warned).map_err(|error| at_file(&result_label, error))?;
-    summary.look_back(&merged);
     if last == 0 {
+        summary.look_back(&merged, &[]);
         if summary.signs.is_empty() {
             summary.lines.push("No return to an older value found.".to_string());
         }
@@ -163,6 +165,7 @@ fn check_files(arguments: Vec<OsString>) -> Result<u8, Failure> {
     for (i, source) in sources.iter().enumerate() {
         summary.check(i + 1, source, &merged, &sources);
     }
+    summary.look_back(&merged, &sources);
     summary.check_versions(&merged, &sources);
     drop(sources);
     drop(contents);
@@ -458,14 +461,23 @@ impl Value<'_> {
 }
 
 impl Summary {
-    fn look_back(&mut self, merged: &CopyView<'_>) {
+    // A return that every original already shows is not the work of this merge.
+    // Without a lower status one repair would give 5 at each later merge.
+    fn look_back(&mut self, merged: &CopyView<'_>, sources: &[CopyView<'_>]) {
+        let place = if sources.is_empty() { "Entry" } else { "MERGED entry" };
         let vault = &merged.items.vault;
         for row in rows(vault) {
             if merged.history(row.index).len() < 2 { continue; }
             let entry = &vault.entries[row.index];
             let mut check = |kind: &str, slot: usize, value: Value<'_>| {
-                if value.put_back(merged, row.index) {
-                    self.signs.push(format!("Entry {}, {kind} {slot}: an older value is current again. Check the history.", row.number));
+                if !value.put_back(merged, row.index) { return; }
+                let label = format!("{place} {}, {kind} {slot}", row.number);
+                let shows = |source: &CopyView<'_>| source.current.get(&merged.items.ids[row.index])
+                    .is_some_and(|it| value.at(source, it.index) == Some(value.bytes) && value.put_back(source, it.index));
+                if !sources.is_empty() && sources.iter().all(shows) {
+                    self.known.push(format!("{label}: an older value was current again in every copy before this merge. Check the history once."));
+                } else {
+                    self.signs.push(format!("{label}: an older value is current again. Check the history."));
                 }
             };
             for (i, field) in entry.fields.iter().enumerate() {
@@ -587,7 +599,7 @@ impl Summary {
         let replaced = self.probable.len();
         let status = if unresolved > 0 || self.moved || !self.signs.is_empty() {
             CHECK
-        } else if self.possible_overwrite || replaced > 0 {
+        } else if self.possible_overwrite || replaced > 0 || !self.known.is_empty() {
             REVIEW
         } else {
             0
@@ -598,6 +610,7 @@ impl Summary {
         }
         self.urgent.extend(self.absent);
         self.urgent.extend(self.signs);
+        self.urgent.extend(self.known);
         self.urgent.extend(self.lines);
         self.urgent.extend(self.probable);
         if self.moved {

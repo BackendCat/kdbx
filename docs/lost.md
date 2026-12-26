@@ -33,6 +33,10 @@ entries and their histories in a trusted editor.
 - An old value may have returned after a different one. Check whether
   you restored it on purpose. A version no source has can mean you
   edited MERGED or supplied the wrong originals.
+- If every copy already showed that return, this merge did not cause it.
+  That gives 1. After a repair on all devices it stays until the
+  history is cut. **If you never checked it, check it now**: an
+  earlier merge can have lost the newer value.
 
 **1 - Check the list against your changes.** Each probable replacement
 names the old copy and the copy with the change, with its date in UTC.
@@ -76,8 +80,8 @@ twice. Use another editor for an empty or multiline password.
 
 Reopen WORK and verify each change. A comparison with the originals
 can now give 5 because your repair made a new version. Later checks
-can still flag a deliberate return to an old value. Do not undo a
-verified repair just to clear a warning.
+still name a deliberate return to an old value, with 1 once every
+device has it. Do not undo a verified repair just to clear a warning.
 
 **Put the verified WORK on every device before anybody edits.**
 Replace the working copies without merging again. Otherwise another

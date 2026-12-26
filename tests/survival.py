@@ -225,11 +225,19 @@ def judge(program, sources, timelines, counts, changed):
     missing, history = totals["missing"], totals["in history"]
     warnings = []
     result = timeline("M")
-    signs = []
+    signs, known = [], []
     for row, label, (uid, kind, name, value) in merged:
         seen = [fields[kind, name] for _, fields in result[uid][:-1] if (kind, name) in fields]
         if value in seen and any(v != value for v in seen[seen.index(value):]):
-            signs.append(f"Entry {row}, {label}: an older value is current again. Check the history.")
+            def shows(source):
+                track = [fields.get((kind, name)) for _, fields in source.get(uid, [])]
+                past = [v for v in track[:-1] if v is not None]
+                return track and track[-1] == value and value in past and any(v != value for v in past[past.index(value):])
+
+            if all(map(shows, timelines)):
+                known.append(f"MERGED entry {row}, {label}: an older value was current again in every copy before this merge. Check the history once.")
+            else:
+                signs.append(f"MERGED entry {row}, {label}: an older value is current again. Check the history.")
 
     def normalized(version):
         date, fields = version
@@ -247,14 +255,14 @@ def judge(program, sources, timelines, counts, changed):
         elif all(
                 has(source, uid, version) for uid, versions in result.items() for version in versions):
             warnings.append(resealed(i))
-    status = 5 if missing or history or signs else 1 if warnings or probable else 0
+    status = 5 if missing or history or signs else 1 if warnings or probable or known else 0
     unclear = missing + history - len(urgent)
     summary = (f"{totals['current']} current, {len(urgent)} went back, {unclear} unclear, "
                f"{len(probable)} probably replaced.")
     if missing or history:
         summary += f" Of those needing a check, {missing} missing, {history} only in history."
     got = lost(program, "--all", "A", "B", "M", status=status)
-    want = urgent + absent + signs + warnings + expected + probable + [summary]
+    want = urgent + absent + signs + known + warnings + expected + probable + [summary]
     assert want == got, (want, got)
 
 
@@ -374,6 +382,17 @@ def signs(program):
         write("B", 1, [old, fresh, (120, old[1]), (130, old[1])])
         write("A", 1, [old])
         assert "older value is current" in lost(program, "A", "B", "M", status=5)[0]
+        # After a repair or a deliberate return is on every device, the next merges are quiet again.
+        write("A", 1, [old, fresh, (120, old[1])])
+        lines = lost(program, "A", "B", "M", status=1, covered=(2,))
+        assert lines[0] == (f"MERGED entry 1, {label}: an older value was current again in every copy before this merge."
+                            " Check the history once."), lines
+        # Another change that lost against it is still urgent.
+        write("A", 1, [old, fresh, (120, old[1]), (125, fresh[1])])
+        assert any(BOTH in s for s in lost(program, "A", "B", "M", status=5, covered=(2,)))
+        # One original without it is enough for 5.
+        write("A", 1, [fresh, (120, old[1]), (130, old[1])])
+        assert "older value is current again" in lost(program, "A", "B", "M", status=5, covered=(2,))[0]
         write("M", 1, [fresh, (120, old[1])])
         alone(0)
         # The lost value is only in history. Neither new sign applies.

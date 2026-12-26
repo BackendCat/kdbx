@@ -7,6 +7,7 @@
   Status 5 calls for attention now. Status 1 lists probable replacements or warns
   about the choice of originals. Even status 0 can miss an earlier loss.
 - With only one file, `lost FILE` looks for a value that returned after a different one.
+  After a merge this gives 5, or 1 if every original already showed it.
 - The library adds `inventory` and `compare` for UUID and value comparisons.
 
 ## 0.5.0

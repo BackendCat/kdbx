@@ -139,7 +139,8 @@ Supply one password per line for A and MERGED. A concurrent save can invalidate 
   Independent edits can coincide. An earlier merge can make a loss look like a replacement.
 - Tests check both signs of trouble. **No proof says what caused them.** A current value can precede a
   different one in its own history, even after an intentional restore. This is the only check with
-  one file. With originals, a current or historical version in MERGED may have no match in any source.
+  one file. If every original shows the same return, the merge did not cause it and it gives 1, not 5.
+  An earlier merge can have caused it. With originals, a current or historical version in MERGED may have no match in any source.
   Version checks compare UUID, modification time, fields and attachments in any order. A missing
   Title, UserName, Password, URL or Notes counts as empty only in version checks. KeePassXC can
   fill these in on save.
