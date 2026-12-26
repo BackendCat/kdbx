@@ -4,3 +4,4 @@ pub mod Search
 pub mod Equal
 pub mod Prefixes
 pub mod Settings
+pub mod Blocks

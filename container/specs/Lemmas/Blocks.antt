@@ -1,0 +1,63 @@
+-- Fixed-size authentication codes can be skipped when comparing the framing.
+-- No injectivity property of an authentication code is needed.
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.container.specs use IsSealed, block, block_code, last, sized
+from Rattle.container.specs.Lemmas.Prefixes use one-sized, split
+from Rattle.kdf.specs.Hmac use hmac
+from Rattle.sha256.specs use bytes_of_words, compress, hash_blocks, initial, padding, sha256
+from native.List use drop, length, take
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+words : (state : List ℕ) → length (bytes_of_words state) ≡ 4 * length state
+unfolding bytes_of_words
+words [] = refl
+words (word ∷ rest) = omega (words rest)
+
+eight : (state bytes : List ℕ) (count : ℕ) → length state ≡ 8 → length (hash_blocks state bytes count) ≡ 8
+unfolding hash_blocks compress
+eight state bytes zero size = size
+eight state bytes (suc n) _ = eight (compress state (take 64 bytes)) (drop 64 bytes) n refl
+
+pub digest-length : (text : List ℕ) → length (sha256 text) ≡ 32
+unfolding sha256 initial
+digest-length text =
+    let bytes = text ++ padding (length text) in
+    let count = length bytes / 64 in
+    words (hash_blocks initial bytes count) ∙ ap (λ it. 4 * it) (eight initial bytes count refl)
+
+pub code-length : (key text : List ℕ) → length (hmac key text) ≡ 32
+unfolding hmac
+code-length key text = digest-length _
+
+framed : (codes : List ℕ) (n : ℕ) (a x : List ℕ) → List ℕ
+framed codes n a x = block_code codes n a ++ sized a ++ x
+
+one-block : (codes keys : List ℕ) (n m : ℕ) (a b x y : List ℕ)
+    → length a < 2 ^ 32 → length b < 2 ^ 32
+    → framed codes n a x ≡ framed keys m b y → (a ≡ b) × (x ≡ y)
+unfolding framed
+one-block codes keys n m a b x y small other same =
+    let left = block_code codes n a in
+    let right = block_code keys m b in
+    let size : length left ≡ length right = code-length _ _ ∙ sym (code-length _ _) in
+    one-sized a b x y small other
+      (split left right (sized a ++ x) (sized b ++ y) size
+        (sym (append_assoc left (sized a) x) ∙ same ∙ append_assoc right (sized b) y)).1
+
+-- Even the keys and the initial block numbers may differ.
+pub one-sealed : (codes keys : List ℕ) (n m : ℕ) (left right a b : List ℕ)
+    → IsSealed codes n left a → IsSealed keys m right b → left ≡ right → a ≡ b
+unfolding framed
+one-sealed codes keys _ _ _ _ _ _ (last n) (last m) same = refl
+one-sealed codes keys _ _ _ _ _ _ (last n) (block m b y rest nonempty small more) same =
+    absurd (nonempty (one-block keys codes m n b [] y [] small omega
+      (sym same ∙ sym (append-nil (block_code codes n [] ++ sized [])))).0)
+one-sealed codes keys _ _ _ _ _ _ (block n a x rest nonempty small more) (last m) same =
+    absurd (nonempty (one-block codes keys n m a [] x [] small omega
+      (same ∙ sym (append-nil (block_code keys m [] ++ sized [])))).0)
+one-sealed codes keys _ _ _ _ _ _ (block n a x rest _ small more) (block m b y later _ other next) same =
+    let (first, behind) = one-block codes keys n m a b x y small other same in
+    let tail = one-sealed codes keys (n + 1) (m + 1) x y rest later more next behind in
+    λ i. first i ++ tail i
