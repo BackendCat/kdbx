@@ -1,7 +1,9 @@
 -- The CRC's definition one step at a time, and its value for the digits 1 to 9, which the catalogues of CRCs list.
 
-from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌^◌
 from Rattle.gzip.specs use crc32, crc_from, polynomial, shifted
+from native.Bits use bit_xor-div-two-pow, bit_xor-mod-two-pow, bit_xor_assoc, mul-two-pow-bit_xor, zero-bit_xor
+from native.Nat use pow-succ', mul_assoc
 from std.List use List, [], ◌∷◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
@@ -26,3 +28,29 @@ crc_from-cons crc byte rest = refl
 pub nine_digits : crc32 [ 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39 ] ≡ 0xCBF43926
 unfolding crc_from shifted
 nine_digits = refl
+
+-- The upper bits do not reach the low bit before all n steps have been taken.
+above : (n high low : ℕ)
+    → shifted (bit_xor (high * 2 ^ n) low) n ≡ bit_xor high (shifted low n)
+unfolding shifted
+above zero high low = ap (λ x. bit_xor x low) omega
+above (suc n) high low =
+    let word = bit_xor (high * 2 ^ suc n) low in
+    let scaled : high * 2 ^ suc n ≡ high * 2 * 2 ^ n =
+      ap (λ x. high * x) (pow-succ' 2 n) ∙ sym (mul_assoc high 2 (2 ^ n)) in
+    let split = ap (λ x. shifted (bit_xor x low) n) scaled ∙ above n (high * 2) low in
+    let last = shifted low n in
+    let left : shifted word n / 2 ≡ bit_xor high (last / 2) =
+      ap (λ x. x / 2) split ∙ bit_xor-div-two-pow 1 (high * 2) last ∙ ap (λ x. bit_xor x (last / 2)) omega in
+    let even : high * 2 % 2 ≡ 0 = omega in
+    let right : shifted word n % 2 ≡ last % 2 =
+      ap (λ x. x % 2) split ∙ bit_xor-mod-two-pow 1 (high * 2) last
+      ∙ ap (λ x. bit_xor x (last % 2)) even
+      ∙ zero-bit_xor (last % 2) in
+    (λ i. bit_xor (left i) (right i * polynomial)) ∙ bit_xor_assoc high (last / 2) (last % 2 * polynomial)
+
+pub by_byte : (word : ℕ) → shifted word 8 ≡ bit_xor (word / 256) (shifted (word % 256) 8)
+by_byte word =
+    let parts : bit_xor (word / 256 * 256) (word % 256) ≡ word =
+      mul-two-pow-bit_xor 8 (word / 256) (word % 256) omega ∙ omega in
+    ap (λ it. shifted it 8) (sym parts) ∙ above 8 (word / 256) (word % 256)

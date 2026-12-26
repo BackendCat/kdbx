@@ -3,12 +3,12 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌%◌, ◌-◌, ◌^◌, ◌≤◌
 from Rattle.common.specs.Claims use Inflates
 from Rattle.core.specs.Lemmas.Auto use with_elements
-from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_other, at_set_same, drop_next
 from Rattle.format.specs.Deflate use inflate
-from Rattle.gzip.crate.needs use pack-returns-goal, unpack-returns-goal, unpack-returns-then-not-eq-clause-accepts-goal
+from Rattle.gzip.crate.needs use shifts-loop-i-preserved-goal, pack-returns-goal, unpack-returns-goal, unpack-returns-then-not-eq-clause-accepts-goal
 from Rattle.core.specs.Numbers.Bits use little_endian
 from Rattle.gzip.specs use crc32, trailer
-from Rattle.gzip.specs.Lemmas.Steps use crc_from-cons, crc_from-nil, shifted-next, shifted-zero
+from Rattle.gzip.specs.Lemmas.Steps use by_byte, crc_from-cons, crc_from-nil, shifted-next, shifted-zero
 from RattleGenerated.Prelude use Ok
 from native.List use drop, drop_left, length, length-append, take, take_of_length-le
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
@@ -16,7 +16,7 @@ from std.Option use some, some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub ruleset default_tactic = (
-  with_elements, append-nil, append_assoc, crc_from-cons, crc_from-nil, shifted-next, shifted-zero
+  with_elements, by_byte, append-nil, append_assoc, crc_from-cons, crc_from-nil, shifted-next, shifted-zero
 )
 
 pub unpack-returns {𝓁} : unpack-returns-goal {𝓁}
@@ -76,3 +76,10 @@ unpack-returns-then-not-eq-clause-accepts known e content _ member small fits =
     let equal : out ≡ content = sym full ∙ ap (λ it. it.0) pair in
     let behind : drop counts.1 body ≡ trailer out = ap (λ it. it.1) pair ∙ ap trailer (sym equal) in
     grind (with_elements, behind)
+
+pub shifts-loop-i-preserved {𝓁} : shifts-loop-i-preserved-goal {𝓁}
+shifts-loop-i-preserved known i inside =
+    let table = known.loop-i.table in
+    let j = known.loop-i.i in
+    let crc = known.loop-crc.crc in
+    grind (at_set_same table j crc, at_set_other table j i crc, known.loop-i.invariant i)

@@ -4,6 +4,8 @@
 #![total]
 
 ghost { from Rattle.common.specs.Claims use deflate_bound };
+ghost { from native.List use get_elem? };
+ghost { from std.Option use some };
 
 use deflate::{Kernels, deflate};
 use inflate::inflate;
@@ -95,12 +97,26 @@ fn trailer(content: &[u8]) -> [u8; 8]
 pub fn crc32(bytes: &[u8]) -> u32
     ensures { result ≡ specs.crc32 bytes.now }
 {
+    let table = shifts();
     let mut crc = 0xFFFFFFFF_u32;
     for &byte in bytes {
-        crc ^= byte as u32;
+        let mixed = crc ^ byte as u32;
+        crc = mixed / 256 ^ table[(mixed % 256) as usize];
+    }
+    crc ^ 0xFFFFFFFF
+}
+
+/// Eight shifts of the low byte. The bits above it just shift down, RFC 1952, section 8.
+fn shifts() -> [u32; 256]
+    ensures { (i : ℕ) → i < 256 → get_elem? result i ≡ some (specs.shifted i 8) }
+{
+    let mut table = [0; 256];
+    for i in 0..256_usize {
+        let mut crc = i as u32;
         for _ in 0..8_usize {
             crc = crc / 2 ^ crc % 2 * POLYNOMIAL;
         }
+        table[i] = crc;
     }
-    crc ^ 0xFFFFFFFF
+    table
 }
