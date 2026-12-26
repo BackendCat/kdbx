@@ -518,7 +518,10 @@ def without_exchange():
         if fail == 2:
             [hidden] = others()
             check("stopped between names", (status, FILE.exists(), dump(FOLDER / hidden)), (4, False, expected))
-            report_is_true("backup sync failed", status, (WORK / "error").read_text())
+            message = (WORK / "error").read_text()
+            report_is_true("backup sync failed", status, message)
+            check("check the hidden copy before retrying",
+                  (f"{FOLDER / hidden}: this change" in message, "Keep all copies." in message), (True, True))
         else:
             check(f"new name after sync failure {fail}", (status, dump(FILE)), (4 if fail else 0, expected))
         if not fail:
@@ -734,7 +737,7 @@ def what_status_4_tells():
         return errno.EIO if call == "fsync" and synced == 2 else None
 
     status = tracing.trace([PROGRAM, *edit], TYPED, WORK, visit)
-    names_hold, _, told = (WORK / "error").read_text().partition("\nif FILE has this change:\n")
+    names_hold, _, told = (WORK / "error").read_text().partition("\nKeep all copies. Check which file holds this change before trying again.\n")
     check("the disk fails after the exchange", (status, f"{FILE}: this change" in names_hold, told), (4, True, message))
 
     put_old()

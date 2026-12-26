@@ -240,7 +240,7 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
         // Only the old file may have the old password, so nobody should delete it unwarned.
         Trouble::Unclear(names) => {
             let extra = warning.as_ref().map(|line| format!("\n{line}")).unwrap_or_default();
-            Trouble::Unclear(format!("{names}\nif FILE has this change:\n{message}{extra}"))
+            Trouble::Unclear(format!("{names}\nKeep all copies. Check which file holds this change before trying again.\n{message}{extra}"))
         }
         not_done => not_done,
     })?;
