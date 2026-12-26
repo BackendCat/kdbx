@@ -7,6 +7,7 @@ import errno
 import fcntl
 import os
 import pty
+import re
 import resource
 import select
 import shutil
@@ -242,7 +243,28 @@ def arguments():
         ["list", "--unknown", FILE], ["other", FILE], ["show", FILE, "a", "b"], ["list", "--", "--help"],
     ]:
         if wrong[-1:] != ["--help"]:
-            check(f"wrong arguments {wrong[:-1]}", program(*wrong), (NOT_DONE, "", usage))
+            status, output, error = program(*wrong)
+            check(f"wrong arguments {wrong[:-1]}", (status, output, error.count("\n"), error.endswith(". `--help` has all calls\n")), (NOT_DONE, "", 1, True))
+    for wrong, reason in [
+        ([], "the command is missing"),
+        (["lst", FILE], "there is no command `lst`"),
+        (["list", "--histroy\x1b", FILE], "there is no option `--histroy\\u{1b}`. If it is a file or a title, put `--` before it"),
+        (["list", "--history", FILE], "`list` doesn't take `--history` here"),
+        (["list", FILE, "x"], "`list` takes only FILE"),
+        (["list", "--no-password", FILE], "`--no-password` needs `--key-file`"),
+        (["show", FILE], "ENTRY is missing"),
+        (["show", "--number", "x", FILE], "`--number` needs a number"),
+        (["edit", FILE, "alpha"], "`edit` needs what to change: `--title`, `--user-name`, `--url`, `--password` or `--generate`"),
+        (["edit", "--password", "secret", FILE, "alpha"], "there are too many words. One with spaces needs quotes"),
+        (["edit", "--password", "--generate", FILE, "alpha"], "only one of `--password` and `--generate` can be given"),
+        (["add", FILE, "x", "--url"], "`--url` needs a value behind it"),
+        (["add", "--length", "9", FILE, "x"], "`add` doesn't take `--length` here"),
+        (["generate", "--length", "0"], "`--length` goes from 1 to 1024"),
+    ]:
+        fails(f"the reason: {reason}", wrong, NOT_DONE, f"{reason}. `--help` has all calls")
+
+    module = (sealing.HERE.parent / "MODULE.bazel").read_text()
+    prints("the version is that of the module", ["--version"], ["kdbx " + re.search(r'^    version = "(.*)",$', module, re.MULTILINE)[1]], typed=b"")
     fails("a file that is called as an option", ["list", "--", "--missing"], NOT_DONE, "--missing: No such file or directory (os error 2)")
 
     KEY_FILE.write_bytes(b"k" * 32)

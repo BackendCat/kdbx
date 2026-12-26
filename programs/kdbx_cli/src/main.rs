@@ -28,6 +28,9 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 use words::in_words;
 
+/// That of `MODULE.bazel`.
+const VERSION: &str = "0.3.0";
+
 /// Linux's number for the setting that says whether a crash of this process may leave a file of its memory.
 const SET_DUMPABLE: u32 = 4;
 
@@ -73,10 +76,11 @@ fn main() -> ExitCode {
         let _ = note("the system doesn't let this program switch off core files, so a crash could write passwords to the disk");
     }
     let result = match request(env::args_os().skip(1).collect()) {
-        Some(Request::Help) => print(vec![USAGE.to_string()]),
-        Some(Request::Generate { length }) => generated(length).map_err(Failure::from).and_then(|it| print(vec![text(&it)])),
-        Some(Request::Open(call)) => run(&call),
-        None => Err(Failure { message: USAGE.to_string(), status: NOT_DONE }),
+        Ok(Request::Help) => print(vec![USAGE.to_string()]),
+        Ok(Request::Version) => print(vec![format!("kdbx {VERSION}")]),
+        Ok(Request::Generate { length }) => generated(length).map_err(Failure::from).and_then(|it| print(vec![text(&it)])),
+        Ok(Request::Open(call)) => run(&call),
+        Err(reason) => Err(Failure { message: format!("{reason}. `--help` has all calls"), status: NOT_DONE }),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

@@ -25,10 +25,12 @@ What breaks for scripts:
 - **Status 4 instead of 2 if FILE was saved and the report could not be written.** Status 2 now always means that this command did not save FILE.
   With status 4 the error text also has what the change did to the history.
 - `generate`, `list`, `find`, `show` and `--help` return 2 if the output is closed or can't be written.
+- A call that kdbx doesn't take gets one line with the reason on the standard error, and no longer the whole help.
 - `edit` prints a line more: how many earlier versions went, and whether the one just replaced is among them.
 
 What is new:
 
+- `--version` prints the name and the version.
 - Every change gives an entry a later time than it had, so a merge in KeePassXC prefers it to the version that it was made from, also within one
   second or after a wrong clock. `edit` and `remove` wait up to two seconds for that time, or say until when the entry is ahead. `move_time` tells it to users of the library.
 - Two proofs: a file has only one reading, and `open` takes what `seal` wrote and reads the same document.

@@ -1,5 +1,6 @@
 //! What the program is asked to do.
 
+use super::shown::shown;
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
@@ -34,6 +35,7 @@ options: --key-file PATH  the key file that belongs to the password
          --generate       draw the password of the entry at random
          --length N       draw this many characters, 20 if it isn't said. Each is one of 64: letters, digits, `-` and `_`
          --help           print this
+         --version        print the name and the version
 
 The password of the file is the first line of the input, and may end at EOF. A new one of an entry is a line of its own.
 End it with LF or CRLF: an empty or unfinished line is refused, and spaces stay. No password is taken as an argument, since
@@ -74,6 +76,7 @@ const MOST_LENGTH: usize = 1024;
 
 pub enum Request {
     Help,
+    Version,
     Generate { length: usize },
     Open(Call),
 }
@@ -143,51 +146,69 @@ struct Options {
 }
 
 impl Options {
-    fn is_used_up(&self) -> bool {
-        let has_text = self.group.is_some() || self.title.is_some() || self.user_name.is_some() || self.url.is_some();
-        let has_flag = self.reveals || self.with_history || self.asks || self.generates;
-        !has_text && !has_flag && self.number.is_none() && self.length.is_none()
+    /// One that the command left.
+    fn left(&self) -> Option<&'static str> {
+        let given = [
+            (self.group.is_some(), "--group"),
+            (self.title.is_some(), "--title"),
+            (self.user_name.is_some(), "--user-name"),
+            (self.url.is_some(), "--url"),
+            (self.reveals, "--reveal"),
+            (self.with_history, "--history"),
+            (self.asks, "--password"),
+            (self.generates, "--generate"),
+            (self.number.is_some(), "--number"),
+            (self.length.is_some(), "--length"),
+        ];
+        given.into_iter().find(|it| it.0).map(|it| it.1)
     }
 
-    fn selector(&mut self, text: &mut Option<Vec<u8>>) -> Option<Selector> {
+    fn selector(&mut self, text: &mut Option<Vec<u8>>) -> Result<Selector, String> {
         let selector = Selector { number: self.number.take(), text: text.take() };
-        if selector.number.is_some() || selector.text.is_some() { Some(selector) } else { None }
+        if selector.number.is_some() || selector.text.is_some() { Ok(selector) } else { Err(missing("ENTRY")) }
     }
 
-    fn length(&mut self) -> Option<usize> {
+    fn length(&mut self) -> Result<usize, String> {
         let length = self.length.take().unwrap_or(USUAL_LENGTH);
-        if (1..=MOST_LENGTH).contains(&length) { Some(length) } else { None }
+        if (1..=MOST_LENGTH).contains(&length) { Ok(length) } else { Err(format!("`--length` goes from 1 to {MOST_LENGTH}")) }
     }
 
-    fn values(&mut self, otherwise: NewPassword) -> Option<Values> {
+    fn values(&mut self, otherwise: NewPassword) -> Result<Values, String> {
         let password = match (std::mem::take(&mut self.asks), std::mem::take(&mut self.generates)) {
             (false, false) => otherwise,
             (true, false) => NewPassword::FromInput,
             (false, true) => NewPassword::Generated { length: self.length()? },
-            (true, true) => return None,
+            (true, true) => return Err("only one of `--password` and `--generate` can be given".to_string()),
         };
-        Some(Values { user_name: self.user_name.take(), url: self.url.take(), password })
+        Ok(Values { user_name: self.user_name.take(), url: self.url.take(), password })
     }
 }
 
-/// `None` if the program doesn't take these arguments.
-pub fn request(arguments: Vec<OsString>) -> Option<Request> {
+fn missing(what: &str) -> String {
+    format!("{what} is missing")
+}
+
+/// What is asked for, or why the program doesn't take these arguments.
+pub fn request(arguments: Vec<OsString>) -> Result<Request, String> {
     let (mut key_file, mut has_password) = (None, true);
     let mut options = Options::default();
     let mut words = Vec::new();
     let mut rest = arguments.into_iter();
     while let Some(argument) = rest.next() {
-        let mut text = || rest.next().map(|word| word.as_bytes().to_vec());
+        let name = shown(argument.as_bytes());
+        let mut value = || rest.next().ok_or_else(|| format!("`{name}` needs a value behind it"));
+        let count = |word: OsString| word.to_str().and_then(|it| it.parse().ok()).ok_or_else(|| format!("`{name}` needs a number"));
         match argument.as_bytes() {
-            b"--help" => return Some(Request::Help),
-            b"--key-file" => key_file = Some(PathBuf::from(rest.next()?)),
+            b"--help" => return Ok(Request::Help),
+            b"--version" => return Ok(Request::Version),
+            b"--key-file" => key_file = Some(PathBuf::from(value()?)),
             b"--no-password" => has_password = false,
-            b"--number" => options.number = Some(rest.next()?.to_str()?.parse().ok()?),
-            b"--length" => options.length = Some(rest.next()?.to_str()?.parse().ok()?),
-            b"--group" => options.group = Some(text()?),
-            b"--title" => options.title = Some(text()?),
-            b"--user-name" => options.user_name = Some(text()?),
-            b"--url" => options.url = Some(text()?),
+            b"--number" => options.number = Some(count(value()?)?),
+            b"--length" => options.length = Some(count(value()?)?),
+            b"--group" => options.group = Some(bytes(value()?)),
+            b"--title" => options.title = Some(bytes(value()?)),
+            b"--user-name" => options.user_name = Some(bytes(value()?)),
+            b"--url" => options.url = Some(bytes(value()?)),
             b"--reveal" => options.reveals = true,
             b"--history" => options.with_history = true,
             b"--password" => options.asks = true,
@@ -196,50 +217,68 @@ pub fn request(arguments: Vec<OsString>) -> Option<Request> {
                 words.extend(rest);
                 break;
             }
-            [b'-', _, ..] => return None,
+            [b'-', _, ..] => return Err(format!("there is no option `{name}`. If it is a file or a title, put `--` before it")),
             _ => words.push(argument),
         }
     }
 
     let mut words = words.into_iter();
-    let command = words.next()?;
+    let command = words.next().ok_or_else(|| missing("the command"))?;
+    let name = shown(command.as_bytes());
+    let left = |options: &Options| options.left().map_or(Ok(()), |it| Err(format!("`{name}` doesn't take `{it}` here")));
     if command.as_bytes() == b"generate" {
         let length = options.length()?;
-        let is_all = words.next().is_none() && options.is_used_up() && key_file.is_none() && has_password;
-        return is_all.then_some(Request::Generate { length });
+        left(&options)?;
+        if words.next().is_some() || key_file.is_some() || !has_password {
+            return Err("`generate` takes only `--length`".to_string());
+        }
+        return Ok(Request::Generate { length });
+    }
+    if !matches!(command.as_bytes(), b"list" | b"find" | b"show" | b"add" | b"edit" | b"remove") {
+        return Err(format!("there is no command `{name}`"));
     }
 
-    let file = PathBuf::from(words.next()?);
-    let mut text = words.next().map(|word| word.as_bytes().to_vec());
-    if words.next().is_some() || (!has_password && key_file.is_none()) {
-        return None;
+    let file = PathBuf::from(words.next().ok_or_else(|| missing("FILE"))?);
+    let mut text = words.next().map(bytes);
+    if words.next().is_some() {
+        return Err("there are too many words. One with spaces needs quotes".to_string());
+    }
+    if !has_password && key_file.is_none() {
+        return Err("`--no-password` needs `--key-file`".to_string());
     }
     let task = match command.as_bytes() {
         b"list" => Task::List,
-        b"find" => Task::Find(text.take()?),
+        b"find" => Task::Find(text.take().ok_or_else(|| missing("TEXT"))?),
         b"show" => Task::Show {
             entry: options.selector(&mut text)?,
             reveals: std::mem::take(&mut options.reveals),
             with_history: std::mem::take(&mut options.with_history),
         },
-        // It has a password in any case, so `--password` would say nothing.
-        b"add" if !options.asks => {
-            Task::Add { title: text.take()?, group: options.group.take(), values: options.values(NewPassword::FromInput)? }
+        b"add" => {
+            if options.asks {
+                return Err("`add` reads a password in any case, so it doesn't take `--password`".to_string());
+            }
+            let title = text.take().ok_or_else(|| missing("TITLE"))?;
+            Task::Add { title, group: options.group.take(), values: options.values(NewPassword::FromInput)? }
         }
         b"edit" => {
             let entry = options.selector(&mut text)?;
             let (title, values) = (options.title.take(), options.values(NewPassword::AsItWas)?);
             let has_text = title.is_some() || values.user_name.is_some() || values.url.is_some();
             if !has_text && values.password == NewPassword::AsItWas {
-                return None;
+                return Err("`edit` needs what to change: `--title`, `--user-name`, `--url`, `--password` or `--generate`".to_string());
             }
             Task::Edit { entry, title, values }
         }
-        b"remove" => Task::Remove(options.selector(&mut text)?),
-        _ => return None,
+        _ => Task::Remove(options.selector(&mut text)?),
     };
-    if text.is_some() || !options.is_used_up() {
-        return None;
+    left(&options)?;
+    if text.is_some() {
+        return Err(format!("`{name}` takes only FILE"));
     }
-    Some(Request::Open(Call { task, file, key_file, has_password }))
+    Ok(Request::Open(Call { task, file, key_file, has_password }))
+}
+
+fn bytes(word: OsString) -> Vec<u8> {
+    word.as_bytes().to_vec()
 }
