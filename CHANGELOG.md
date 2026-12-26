@@ -1,22 +1,34 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-12-26
 
-- Edits and moves advance the entry's stored time even within one second or after a clock rollback.
-  If `edit` warns about a future time, wait until the other clock has passed it before editing there.
-  Keep both copies until you have checked the merge, including history and attachments.
-- `edit` names the backup, counts the earlier versions removed and says whether that includes the one just replaced.
-  Setting an absent field to empty leaves it absent. An unchanged entry costs no history and makes no backup.
-- Library callers pass a Unix time to `rename_group`. `set_fields` returns `Ok(None)` for no change or
-  `Ok(Some(Edit))` with the document, modification time, number dropped and flag for the replaced entry.
-- A failed report after a save now returns 4, even if both outputs fail. Status 2 means this command did not save FILE.
-  After 4 or an interruption, check FILE and its copies before retrying, especially before a second `add`.
-- `generate`, `list`, `find`, `show` and `--help` now return 2 if standard output is closed or read-only.
-- End each new entry password with LF or CRLF. Scripts that used EOF must add a newline. The file password can still end at EOF.
-  `--generate` needs no entry password line.
-- An unchanged edit checks again for a competing save and warns about hidden files just as a save does.
-- Narrowed the merge, full disk and interruption promises. A successful merge can lose a change, history or attachment.
-  [Keep and compare both copies](docs/guarantees.md#two-computers). List again after sync. A path cannot identify the bin.
+What was typed can be found again, and the status says what happened.
+
+What breaks for users of the library:
+
+- `rename_group` takes a time, as the others do, and writes it.
+- `set_fields` returns an `Option` of the new `Edit`: `None` if nothing changes, else the document, its time, how many earlier versions the limits
+  removed, and whether the one just replaced is among them. A field that isn't there and gets an empty value stays absent.
+- New refusals: a field, or content that gets packed, of 4 GiB or more, which no file can say; a change of an entry at the last time that the format
+  has; and a new name for a group whose times are text.
+
+What breaks for scripts:
+
+- **A new password of an entry needs its newline.** Without one it is refused, as a program that broke off looks the same. The password of the file
+  may still end without.
+- **Status 4 instead of 2 if FILE was saved and the report could not be written.** Status 2 now always means that this command did not save FILE.
+- `generate`, `list`, `find`, `show` and `--help` return 2 if the output is closed or can't be written.
+- `edit` prints a line more: how many earlier versions went, and whether the one just replaced is among them.
+
+What is new:
+
+- Every change gives an entry a later time than it had, so a merge in KeePassXC prefers it to the version that it was made from, also within one
+  second or after a wrong clock. `edit` and `remove` wait up to two seconds for that time, or say until when the entry is ahead. `move_time` tells it to users of the library.
+- Two proofs: a file has only one reading, and `open` takes what `seal` wrote and reads the same document.
+- An edit that changes nothing also looks for hidden files that a killed save left, and refuses if FILE changed meanwhile.
+- Bytes of a path that are no UTF-8 are printed as `\x{..}`. Before, two such names could look the same.
+- [What to do with copies on two computers](docs/guarantees.md#two-computers). The promises about merges, a full disk and killed saves
+  are smaller than before, since those were not true in every case.
 
 ## 0.2.1 - 2026-12-25
 
