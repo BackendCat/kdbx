@@ -282,11 +282,25 @@ fn or_taken(renamed: Renamed) -> io::Result<()> {
 
 /// Seconds since 1970 as a date and a time of UTC: 20261225-062001.
 pub fn stamp(seconds: u64) -> String {
+    let (year, month, day, hour, minute, second) = calendar(seconds, 1970);
+    if year > 9999 {
+        return format!("{year}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}");
+    }
+    format!("{year:04}{month:02}{day:02}-{hour:02}{minute:02}{second:02}")
+}
+
+/// A KDBX modification time counts from 0001-01-01, even before the Unix epoch.
+pub fn version_date(seconds: u64) -> String {
+    let (year, month, day, hour, minute, second) = calendar(seconds, 1);
+    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02} UTC")
+}
+
+fn calendar(seconds: u64, start: u64) -> (u64, u64, u64, u64, u64, u64) {
     const DAY: u64 = 24 * 60 * 60;
     let (mut days, time) = (seconds / DAY, seconds % DAY);
     let is_leap = |year: u64| (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
     // An entry can be dated hundreds of billions of years ahead. The Gregorian calendar repeats every 400 years.
-    let mut year = 1970 + (days / 146097) * 400;
+    let mut year = start + (days / 146097) * 400;
     days %= 146097;
     while days >= if is_leap(year) { 366 } else { 365 } {
         days -= if is_leap(year) { 366 } else { 365 };
@@ -300,10 +314,7 @@ pub fn stamp(seconds: u64) -> String {
         days -= length;
         month += 1;
     }
-    if year > 9999 {
-        return format!("{year}-{month:02}-{:02} {:02}:{:02}:{:02}", days + 1, time / 3600, time / 60 % 60, time % 60);
-    }
-    format!("{year:04}{month:02}{:02}-{:02}{:02}{:02}", days + 1, time / 3600, time / 60 % 60, time % 60)
+    (year, month, days + 1, time / 3600, time / 60 % 60, time % 60)
 }
 
 /// Two paths lead to the same file if these are the same.

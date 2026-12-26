@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 pub const USAGE: &str = "\
 usage: kdbx_cli list [OPTIONS] FILE
+       kdbx_cli lost [OPTIONS] FILE
        kdbx_cli lost [--all] [OPTIONS] A [OPTIONS] B ... [OPTIONS] MERGED
        kdbx_cli find [OPTIONS] FILE TEXT
        kdbx_cli show [OPTIONS] [--reveal] [--history] FILE ENTRY
@@ -15,7 +16,7 @@ usage: kdbx_cli list [OPTIONS] FILE
        kdbx_cli remove [OPTIONS] FILE ENTRY
        kdbx_cli generate [--length N]
 
-`lost` checks current passwords, protected fields and attachments for one merge.
+`lost` checks all current fields and attachments for one merge. With one file it looks for values put back.
 Give A and B as they were before it, then the separate result. Supply file passwords in order, even when equal.
 After another merge, compare with the originals from before the first one. See `lost --help` for file options and statuses.
 

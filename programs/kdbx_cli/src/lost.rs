@@ -12,7 +12,10 @@ use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 
 const USAGE: &str = "\
-usage: kdbx.sh lost [--all] [OPTIONS] A [OPTIONS] B ... [OPTIONS] MERGED
+usage: kdbx.sh lost [OPTIONS] FILE
+       kdbx.sh lost [--all] [OPTIONS] A [OPTIONS] B ... [OPTIONS] MERGED
+With one file look only for a value put back after a different value in history (5 if found, otherwise 0).
+Short or pruned history can hide a loss.
 Check one merge against the files as they were before it. Pause sync, close editors and merge into a new file.
 In KeePassXC use Save As before merging. Autosave can overwrite the original.
 After a second merge, compare with the files from before the first one.
@@ -20,20 +23,18 @@ Before each file use --key-file PATH and, if needed, --no-password.
 Copy 1 is A, copy 2 is B. Give each file its own password in order, even when equal. MERGED comes last.
 Skip key-only files. After the last password, scripts must end input. Extra input gives status 2.
 With no passwords to read, input stays untouched. Use -- before paths that start with a dash.
-Compare current passwords, protected fields and attachments by UUID, name and bytes.
-Check earlier source versions, other fields, reference targets and clocks separately.
-Use --all to include current matches and probable replacements. Use list on the unchanged files for entry numbers.
-Went back means this copy remembers the result as old. Its current value is probably right.
-Probably replaced means another copy has the result and remembers this version. A merge can do that too.
-Both changed or order unknown means check both copies. Keep the originals outside sync.
-Exit 0 if all checked values are current (possibly none) and no bin move, repeated source or possible overwrite was flagged.
-Exit 1 for probable replacements even if pruned, other history-only matches, bin moves, repeated sources
-or a copy holding every MERGED entry version.
-Exit 5 takes priority for missing values other than probable replacements.
+Compare every current field and attachment by UUID, name and bytes. Use --all for current matches too.
+Use list on the unchanged files for entry numbers. Check reference targets and clocks separately.
+Exit 5: check both copies. A value went back, has no clear replacement or moved into a bin.
+Also check for a value put back in MERGED or an entry version no source has.
+Exit 1: probable replacements, repeated sources or a copy holding every MERGED version.
+Exit 0: all checked values are current and no warning was found. Earlier merges can hide a loss.
 Exit 3 for wrong credentials, 2 for other failures. Discard any partial output.";
 
 const REVIEW: u8 = 1;
-const MISSING: u8 = 5;
+const CHECK: u8 = 5;
+const SCOPE: &str = "This covers this merge only. If A or B was merged before, even by autosave, a value can be gone already.";
+const STANDARD: [&[u8]; 5] = [b"Title", b"UserName", b"Password", b"URL", b"Notes"];
 
 struct Input {
     path: PathBuf,
@@ -64,8 +65,7 @@ struct Summary {
     urgent: Vec<String>,
     absent: Vec<String>,
     probable: Vec<String>,
-    replaced: usize,
-    skipped: usize,
+    signs: Vec<String>,
 }
 
 pub fn run(arguments: Vec<OsString>) -> Result<u8, Failure> {
@@ -73,7 +73,15 @@ pub fn run(arguments: Vec<OsString>) -> Result<u8, Failure> {
         print(USAGE.to_string())?;
         return Ok(0);
     }
-    let (all, files) = inputs(arguments).ok_or("expected `lost [--all] A B MERGED`. See `lost --help` for file options".to_string())?;
+    check_files(arguments).map_err(|mut error| {
+        error.message.push_str("\n");
+        error.message.push_str(SCOPE);
+        error
+    })
+}
+
+fn check_files(arguments: Vec<OsString>) -> Result<u8, Failure> {
+    let (all, files) = inputs(arguments).ok_or("expected `lost FILE` or `lost [--all] A B MERGED`. See `lost --help` for file options".to_string())?;
     let last = files.len() - 1;
     // Compare identities on the same handles we will read, before prompting.
     let mut handles = Vec::new();
@@ -107,9 +115,18 @@ pub fn run(arguments: Vec<OsString>) -> Result<u8, Failure> {
             summary.lines.push(format!("Copies {} and {} are the same file. Check that you supplied both originals.", first + 1, i + 1));
         }
     }
-    let target = read(&mut handles[last]).map_err(|error| at_file("MERGED", error))?;
-    let content = decrypt(&files[last], &readers[last].take(), &target).map_err(|error| at_file("MERGED", error))?;
-    let mut merged = view(&content, &mut summary.warned).map_err(|error| at_file("MERGED", error))?;
+    let result_label = label(last, last);
+    let target = read(&mut handles[last]).map_err(|error| at_file(&result_label, error))?;
+    let content = decrypt(&files[last], &readers[last].take(), &target).map_err(|error| at_file(&result_label, error))?;
+    let mut merged = view(&content, &mut summary.warned).map_err(|error| at_file(&result_label, error))?;
+    summary.look_back(&merged);
+    if last == 0 {
+        if summary.signs.is_empty() {
+            summary.lines.push("No return to an older value found.".to_string());
+        }
+        summary.lines.push("This checks only for a return to an older value. Short or pruned history can hide a loss.".to_string());
+        return summary.finish(true);
+    }
     let mut contents = Vec::new();
     let mut identical = Vec::new();
     for i in 0..last {
@@ -146,11 +163,12 @@ pub fn run(arguments: Vec<OsString>) -> Result<u8, Failure> {
     for (i, source) in sources.iter().enumerate() {
         summary.check(i + 1, source, &merged, &sources);
     }
+    summary.check_versions(&merged, &sources);
     drop(sources);
     drop(contents);
     drop(merged);
     drop(content);
-    summary.finish()
+    summary.finish(false)
 }
 
 fn read(file: &mut File) -> Result<Vec<u8>, Failure> {
@@ -180,11 +198,12 @@ fn inputs(arguments: Vec<OsString>) -> Option<(bool, Vec<Input>)> {
         files.push(Input { path: PathBuf::from(word), key: key.take(), asks });
         asks = true;
     }
-    if files.len() < 3 || key.is_some() || !asks { None } else { Some((all, files)) }
+    if files.is_empty() || files.len() == 2 || key.is_some() || !asks { None } else { Some((all, files)) }
 }
 
 fn label(index: usize, last: usize) -> String {
     match index {
+        0 if last == 0 => "FILE".to_string(),
         0 => "Copy 1 (A)".to_string(),
         1 => "Copy 2 (B)".to_string(),
         i if i == last => "MERGED".to_string(),
@@ -274,20 +293,28 @@ impl CopyView<'_> {
         let entry = &vault.entries[index];
         let mut fields: Vec<_> = entry.fields.iter().map(|f| (f.name.as_slice(), f.value.as_slice())).collect();
         let mut files: Vec<_> = entry.attachments.iter().map(|f| (f.name.as_slice(), vault.binaries[f.binary])).collect();
+        // KeePassXC writes absent standard fields as empty on save.
+        for name in STANDARD {
+            if !fields.iter().any(|&(key, _)| key == name) {
+                fields.push((name, b""));
+            }
+        }
         fields.sort_unstable();
         files.sort_unstable();
         Version { time: self.stamps[index], fields, files }
+    }
+
+    fn versions(&self, index: usize) -> impl Iterator<Item = Version<'_>> {
+        std::iter::once(index).chain(self.history(index)).map(|i| self.version(i))
     }
 
     // A source can have extra versions that were pruned in the merge.
     fn contains_result(&self, merged: &Self) -> bool {
         merged.current.iter().all(|(id, row)| {
             let Some(source) = self.current.get(id) else { return false };
-            let mut known: Vec<_> = std::iter::once(source.index).chain(self.history(source.index))
-                .map(|i| self.version(i)).collect();
+            let mut known: Vec<_> = self.versions(source.index).collect();
             known.sort_unstable();
-            std::iter::once(row.index).chain(merged.history(row.index))
-                .all(|i| known.binary_search(&merged.version(i)).is_ok())
+            merged.versions(row.index).all(|v| known.binary_search(&v).is_ok())
         })
     }
 
@@ -331,7 +358,19 @@ struct Value<'a> {
     attachment: bool,
 }
 
-enum Change { Replaced(usize), WentBack, Unclear }
+enum Change { Replaced { copy: usize, entry: usize, time: u64 }, WentBack, Unclear }
+
+fn field_kind(field: &kdbx::EntryField) -> &'static str {
+    match field.name.as_slice() {
+        b"Title" => "title at field",
+        b"UserName" => "user name at field",
+        b"Password" => "password at field",
+        b"URL" => "address at field",
+        b"Notes" => "notes at field",
+        _ if field.is_protected => "protected field",
+        _ => "custom field",
+    }
+}
 
 impl Value<'_> {
     // A repeated name cannot identify a single value.
@@ -349,6 +388,30 @@ impl Value<'_> {
             if matches.next().is_some() { return None; }
             Some(&field.value)
         }
+    }
+
+    // Read backwards past any edits that kept the current value.
+    fn put_back(&self, copy: &CopyView<'_>, index: usize) -> bool {
+        let mut different = false;
+        for i in copy.history(index).rev() {
+            if let Some(bytes) = self.at(copy, i) {
+                if bytes != self.bytes {
+                    different = true;
+                } else if different {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn start_of_run(&self, copy: &CopyView<'_>, index: usize, bytes: &[u8]) -> usize {
+        let mut first = index;
+        for i in copy.history(index).rev() {
+            if self.at(copy, i) != Some(bytes) { break; }
+            first = i;
+        }
+        first
     }
 
     // Equal seconds on different devices can also contradict a match.
@@ -374,11 +437,7 @@ impl Value<'_> {
         let back = source.history(index).any(|i| self.at(source, i) == Some(current));
         // Find the start of the last uninterrupted run. A notes edit keeps
         // that version. Changing away and back starts a different one.
-        let mut first = index;
-        for i in source.history(index).rev() {
-            if self.at(source, i) != Some(self.bytes) { break; }
-            first = i;
-        }
+        let first = self.start_of_run(source, index, self.bytes);
         for (number, other) in copies.iter().enumerate() {
             let Some(row) = other.current.get(&source.items.ids[index]) else { continue };
             if self.at(other, row.index) != Some(current) { continue; }
@@ -386,7 +445,11 @@ impl Value<'_> {
                 if self.at(other, j) != Some(self.bytes) { continue; }
                 if back { return Change::Unclear; }
                 if source.stamps[first] == other.stamps[j] && self.compatible(source, index, other, row.index) {
-                    return Change::Replaced(number + 1);
+                    // Date the start of the winning run, not a later unrelated edit.
+                    let start = self.start_of_run(other, row.index, current);
+                    if let Some(time) = other.stamps[start] {
+                        return Change::Replaced { copy: number + 1, entry: row.number, time };
+                    }
                 }
             }
         }
@@ -395,6 +458,41 @@ impl Value<'_> {
 }
 
 impl Summary {
+    fn look_back(&mut self, merged: &CopyView<'_>) {
+        let vault = &merged.items.vault;
+        for row in rows(vault) {
+            if merged.history(row.index).len() < 2 { continue; }
+            let entry = &vault.entries[row.index];
+            let mut check = |kind: &str, slot: usize, value: Value<'_>| {
+                if value.put_back(merged, row.index) {
+                    self.signs.push(format!("Entry {}, {kind} {slot}: an older value is current again. Check the history.", row.number));
+                }
+            };
+            for (i, field) in entry.fields.iter().enumerate() {
+                check(field_kind(field), i + 1, Value { name: &field.name, bytes: &field.value, attachment: false });
+            }
+            for (i, file) in entry.attachments.iter().enumerate() {
+                check("attachment", i + 1, Value { name: &file.name, bytes: vault.binaries[file.binary], attachment: true });
+            }
+        }
+    }
+
+    fn check_versions(&mut self, merged: &CopyView<'_>, sources: &[CopyView<'_>]) {
+        for row in rows(&merged.items.vault) {
+            let id = &merged.items.ids[row.index];
+            let mut known = Vec::new();
+            for source in sources {
+                if let Some(other) = source.current.get(id) {
+                    known.extend(source.versions(other.index));
+                }
+            }
+            known.sort_unstable();
+            if merged.versions(row.index).any(|v| known.binary_search(&v).is_err()) {
+                self.signs.push(format!("MERGED entry {} has a version no source has. Check the originals and any later edits.", row.number));
+            }
+        }
+    }
+
     fn check(&mut self, number: usize, source: &CopyView<'_>, merged: &CopyView<'_>, copies: &[CopyView<'_>]) {
         let mut shared = false;
         let mut row = 0;
@@ -444,11 +542,13 @@ impl Summary {
                 let result = found.and_then(|target| value.at(merged, target.index));
                 let change = value.change(source, index, result, copies);
                 let why = match change {
-                    Change::Replaced(winner) => {
-                        self.replaced += 1;
+                    Change::Replaced { copy, entry, time } => {
+                        let date = crate::saving::version_date(time);
+                        let mut line = format!("{label}, {kind} {slot}{empty}: probably replaced (copy {copy}, entry {entry}, {date})");
                         if self.all {
-                            self.probable.push(format!("{label}, {kind} {slot}{empty}: probably replaced (copy {winner} had this version and now has the result), {state}{context}"));
+                            line.push_str(&format!(", {state}{context}"));
                         }
+                        self.probable.push(line);
                         return;
                     }
                     Change::WentBack => "went back (this copy is probably right)",
@@ -467,12 +567,7 @@ impl Summary {
             let entry = &source.items.vault.entries[index];
             for (i, verdict) in report.fields.iter().enumerate() {
                 let field = &entry.fields[i];
-                if let Some(verdict) = verdict {
-                    let kind = if field.name == b"Password" { "password at field" } else { "protected field" };
-                    item(kind, i + 1, Value { name: &field.name, bytes: &field.value, attachment: false }, *verdict);
-                } else if !matches!(field.name.as_slice(), b"Title" | b"UserName" | b"URL" | b"Notes") {
-                    self.skipped += 1;
-                }
+                item(field_kind(field), i + 1, Value { name: &field.name, bytes: &field.value, attachment: false }, *verdict);
             }
             for (i, verdict) in report.attachments.iter().enumerate() {
                 let file = &entry.attachments[i];
@@ -481,44 +576,53 @@ impl Summary {
             }
         }
         if self.checked == counted {
-            self.lines.push(format!("Copy {number} has no current passwords, protected fields or attachments to check."));
+            self.lines.push(format!("Copy {number} has no current fields or attachments to check."));
         } else if !shared {
             self.lines.push(format!("Copy {number} shares no entry IDs with the result. Check the files or changed UUIDs."));
         }
     }
 
-    fn finish(mut self) -> Result<u8, Failure> {
-        let review = self.history > 0 || self.moved || self.possible_overwrite;
-        let status = if self.missing > 0 { MISSING } else if review || self.replaced > 0 { REVIEW } else { 0 };
+    fn finish(mut self, single: bool) -> Result<u8, Failure> {
+        let unresolved = self.missing + self.history;
+        let replaced = self.probable.len();
+        let status = if unresolved > 0 || self.moved || !self.signs.is_empty() {
+            CHECK
+        } else if self.possible_overwrite || replaced > 0 {
+            REVIEW
+        } else {
+            0
+        };
         let back = self.urgent.len();
+        if status == REVIEW && replaced > 0 {
+            self.urgent.push("Nothing to do if you made these changes.".to_string());
+        }
         self.urgent.extend(self.absent);
+        self.urgent.extend(self.signs);
         self.urgent.extend(self.lines);
         self.urgent.extend(self.probable);
         if self.moved {
             self.urgent.push("Check the recycle bin before emptying it.".to_string());
         }
-        if review || self.missing > 0 {
-            self.urgent.push("Keep the copies. Use list on each file. Recover into a separate copy of MERGED if needed.".to_string());
-        }
-        if self.skipped > 0 {
-            let noun = if self.skipped == 1 { "field" } else { "fields" };
-            self.urgent.push(format!("Skipped {} unprotected custom {noun} in the source entries.", self.skipped));
-        }
-        if self.checked == 0 {
-            self.urgent.push("No current passwords, protected fields or attachments to check.".to_string());
-        } else {
-            let unresolved = self.missing + self.history;
-            let current = self.checked - self.replaced - unresolved;
-            let unclear = unresolved - back;
-            let mut totals = format!("{current} current, {back} went back, {unclear} unclear, {} probably replaced.", self.replaced);
-            if unresolved > 0 {
-                totals.push_str(&format!(" Of those needing a check, {} missing, {} only in history.", self.missing, self.history));
+        if !single {
+            if self.possible_overwrite {
+                self.urgent.push("This check may be empty. Verify that you have both originals.".to_string());
             }
-            if self.replaced > 0 {
-                totals.push_str(" After a second merge, compare with the files from before the first one.");
+            if status == CHECK {
+                self.urgent.push("Keep the copies. Use list on each file. Recover into a separate copy of MERGED if needed.".to_string());
             }
-            self.urgent.push(totals);
+            if self.checked == 0 {
+                self.urgent.push("No current fields or attachments to check.".to_string());
+            } else {
+                let current = self.checked - replaced - unresolved;
+                let unclear = unresolved - back;
+                let mut totals = format!("{current} current, {back} went back, {unclear} unclear, {replaced} probably replaced.");
+                if unresolved > 0 {
+                    totals.push_str(&format!(" Of those needing a check, {} missing, {} only in history.", self.missing, self.history));
+                }
+                self.urgent.push(totals);
+            }
         }
+        self.urgent.push(SCOPE.to_string());
         self.urgent.into_iter().try_for_each(print).map_err(|error| Failure {
             status: error.status, message: format!("Check incomplete. Keep the copies. Discard partial output. {}", error.message),
         })?;

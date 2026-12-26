@@ -332,14 +332,14 @@ def future_history():
             why = "both changed or order unknown (check both)" if slots == 1 else "went back (this copy is probably right)"
             line = f"Copy 2, entry 2, password at field 2: {why}, {state}"
             check("find the displaced password", (status, line in output, error),
-                  (5 if slots == 1 else 1, True, ""))
+                  (5, True, ""))
             original = MERGED.read_bytes()
             output = edit(MERGED, "last")
             check("only the current date warns", "Wait until after 20400101-000001 UTC." in output, True)
             check("recovered", (passwords(MERGED)[0], versions(MERGED)[0].mtime.timestamp()), ("last", future + 1))
             status, output, error = run(PROGRAM, "lost", "--all", A, B, MERGED, typed=b"pass\n" * 3)
             check("now the desired password is current", (status, "Copy 2, entry 2, password at field 2: current" in output, error),
-                  (1, True, ""))
+                  (5, True, ""))  # WORK now has a version neither source had.
 
             # KeePassXC can instead put the entry back on the clock. Replace both working copies.
             MERGED.write_bytes(original)

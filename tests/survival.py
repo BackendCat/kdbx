@@ -92,17 +92,19 @@ def lost(program, *args, covered=(), password=b"pass\n" * 3, status=0, output=su
     assert b"hidden-" not in text + result.stderr
     assert result.returncode == status, (args, result.returncode, text, result.stderr)
     if status in (2, 3):
-        assert not text and result.stderr
+        assert not text and result.stderr.decode().splitlines()[-1] == WARNING
         if error:
             assert b"Check incomplete" in result.stderr and error in result.stderr, result.stderr
         return []
     assert not result.stderr, result.stderr
     lines = text.decode().splitlines()
-    if ACTION in lines:
-        assert status and lines[-3 if lines[-2].startswith("Skipped ") else -2] == ACTION
-        lines.remove(ACTION)
-    elif status:
-        assert "probably replaced." in lines[-1] and WARNING in lines[-1]
+    assert lines.pop() == WARNING
+    if status == 1 and any(": probably replaced" in line for line in lines):
+        assert lines.pop(0) == "Nothing to do if you made these changes."
+    if status == 5 and "Short or pruned" not in lines[-1]:
+        assert lines.pop(-2) == ACTION
+    if any("same file." in line or "same bytes as MERGED" in line or "has every entry version" in line for line in lines):
+        assert lines.pop(-2) == "This check may be empty. Verify that you have both originals."
     for i in covered:
         assert resealed(i) in lines, lines
         lines.remove(resealed(i))
@@ -118,23 +120,24 @@ def read(path):
         for index, pair in enumerate(node.findall("String"), 1):
             name = pair.findtext("Key")
             value = pair.find("Value")
-            kind = "password at field" if name == "Password" else "protected field"
-            check = name == "Password" or value.get("Protected") == "True"
-            yield f"{kind} {index}", check, (uid, "string", name, (value.text or "").encode())
+            kind = {"Password": "password at field", "Notes": "notes at field", "Title": "title at field",
+                    "URL": "address at field", "UserName": "user name at field"}.get(name)
+            if not kind:
+                kind = "protected field" if value.get("Protected") == "True" else "custom field"
+            yield f"{kind} {index}", (uid, "string", name, (value.text or "").encode())
         for index, pair in enumerate(node.findall("Binary"), 1):
             ref = int(pair.find("Value").get("Ref"))
-            yield f"attachment {index}", True, (uid, "binary", pair.findtext("Key"), binaries[ref])
+            yield f"attachment {index}", (uid, "binary", pair.findtext("Key"), binaries[ref])
 
     current, older, rows, inputs = set(), set(), {}, []
     for row, entry in enumerate(db.entries, 1):
         node = entry._element
         rows[node.findtext("UUID")] = row
-        for label, check, key in values(node):
+        for label, key in values(node):
             current.add(key)
-            if check:
-                inputs.append((row, label, key))
+            inputs.append((row, label, key))
         for old in node.findall("History/Entry"):
-            older.update(key for _, _, key in values(old))
+            older.update(key for _, key in values(old))
     return current, older, rows, inputs
 
 
@@ -156,7 +159,7 @@ def timeline(path):
     return result
 
 
-WARNING = " After a second merge, compare with the files from before the first one."
+WARNING = "This covers this merge only. If A or B was merged before, even by autosave, a value can be gone already."
 BACK = "went back (this copy is probably right)"
 BOTH = "both changed or order unknown (check both)"
 
@@ -186,12 +189,13 @@ def reason(key, live, own, other):
         # Identify each change with the first version of its run.
         starts = [item for i, item in enumerate(left) if i == 0 or left[i - 1][1] != item[1]]
         if starts[-1] in right[:-1]:
-            return "replaced"
+            last = [date for i, (date, value) in enumerate(right) if not i or value != right[i - 1][1]][-1]
+            return last
     return BOTH
 
 
 def judge(program, sources, timelines, counts, changed):
-    live, older, rows, _ = read("M")
+    live, older, rows, merged = read("M")
     expected, urgent, absent, probable = [], [], [], []
     totals = Counter()
     for copy, source in enumerate(sources, 1):
@@ -204,37 +208,53 @@ def judge(program, sources, timelines, counts, changed):
             why = ""
             if state != "current":
                 why = reason(key, live, timelines[copy - 1], timelines[2 - copy])
-                if why == "replaced":
+                if why not in (BACK, BOTH):
                     # Ground truth from the unpruned event log, independent of both readers.
                     assert (copy, key[1:3]) not in changed, (copy, label, changed)
                     state = "replaced"
-                    why = f"probably replaced (copy {3 - copy} had this version and now has the result)"
+                    winner = list(timelines[2 - copy]).index(key[0]) + 1
+                    why = f"probably replaced (copy {3 - copy}, entry {winner}, {why:%Y-%m-%d %H:%M:%S} UTC)"
                 shown = f"{why}, {shown}"
             lines = {"missing": absent, "replaced": probable}.get(state, expected)
             if why == BACK:
                 lines = urgent
-            lines.append(f"Copy {copy}, entry {row}, {label}: {shown} ({place})")
+            empty = "" if key[3] else " (empty)"
+            lines.append(f"Copy {copy}, entry {row}, {label}{empty}: {shown} ({place})")
             totals[state] += 1
             counts[label.split()[0], "went back" if why == BACK else state] += 1
     missing, history = totals["missing"], totals["in history"]
     warnings = []
     result = timeline("M")
+    signs = []
+    for row, label, (uid, kind, name, value) in merged:
+        seen = [fields[kind, name] for _, fields in result[uid][:-1] if (kind, name) in fields]
+        if value in seen and any(v != value for v in seen[seen.index(value):]):
+            signs.append(f"Entry {row}, {label}: an older value is current again. Check the history.")
+
+    def normalized(version):
+        date, fields = version
+        return date, {**{("string", k): b"" for k in ("Title", "Password", "Notes", "URL", "UserName")}, **fields}
+
+    def has(source, uid, version):
+        return normalized(version) in map(normalized, source.get(uid, []))
+
+    for uid, versions in result.items():
+        if any(not any(has(source, uid, v) for source in timelines) for v in versions):
+            signs.append(f"MERGED entry {rows[uid]} has a version no source has. Check the originals and any later edits.")
     for i, source in enumerate(timelines, 1):
         if Path(("A", "B")[i - 1]).read_bytes() == Path("M").read_bytes():
             warnings.append(f"Copy {i} has the same bytes as MERGED. Check for a backup from before the merge.")
         elif all(
-                version in source.get(uid, []) for uid, versions in result.items() for version in versions):
+                has(source, uid, version) for uid, versions in result.items() for version in versions):
             warnings.append(resealed(i))
-    status = 5 if missing else 1 if history or warnings or probable else 0
+    status = 5 if missing or history or signs else 1 if warnings or probable else 0
     unclear = missing + history - len(urgent)
     summary = (f"{totals['current']} current, {len(urgent)} went back, {unclear} unclear, "
                f"{len(probable)} probably replaced.")
     if missing or history:
         summary += f" Of those needing a check, {missing} missing, {history} only in history."
-    if probable:
-        summary += WARNING
     got = lost(program, "--all", "A", "B", "M", status=status)
-    want = urgent + absent + warnings + expected + probable + [summary]
+    want = urgent + absent + signs + warnings + expected + probable + [summary]
     assert want == got, (want, got)
 
 
@@ -267,7 +287,8 @@ def prior_merge(program, source, latest, counts):
     counts["merges"] += 1
     for copy, path in enumerate((source, "M"), 1):
         for row, label, key in read(path)[3]:
-            prefix = f"Copy {copy}, entry {row}, {label}: "
+            empty = "" if key[3] else " (empty)"
+            prefix = f"Copy {copy}, entry {row}, {label}{empty}: "
             line, = [line for line in lines if line.startswith(prefix)]
             counts["values"] += 1
             if key in live:
@@ -291,17 +312,86 @@ def autosave(program):
         PyKeePass("A", password="pass").save("M")
         assert Path("A").read_bytes() != Path("M").read_bytes()
         assert timeline("A") == timeline("M")
-        assert lost(program, "A", "B", "M", status=1)[0] == resealed(1)
-        lines = lost(program, "before", "B", "M", status=5 if slots == 1 else 1)
+        assert resealed(1) in lost(program, "A", "B", "M", status=5 if slots == 10 else 1)
+        lines = lost(program, "before", "B", "M", status=5)
         assert ("missing" if slots == 1 else "only in MERGED history") in lines[0]
-    # A separate change in the result breaks containment. Preserve status
-    # zero for ordinary sources even when all the checked secrets match.
+    # A separate change breaks containment, but the version is new.
     Path("A").write_bytes(database([(1, [old])]))
     Path("B").write_bytes(database([(1, [old])], plain=True))
     for changed in (replace(old, time=101), replace(old, notes="hidden-note")):
         Path("M").write_bytes(database([(1, [changed])]))
-        assert lost(program, "A", "B", "M") == [CLEAN]
+        assert "version no source has" in lost(program, "A", "B", "M", status=5)[0]
     print("autosave and Save As checked")
+
+
+def signs(program):
+    def write(path, uid, versions):
+        def entry(version, history=""):
+            date, fields = version
+            return (f"<Entry><UUID>{identity(uid)}</UUID>{times(date)}"
+                    + "".join(string(k, v) for k, v in fields.items()) + history + "</Entry>")
+
+        earlier = "".join(entry(v) for v in versions[:-1])
+        body = entry(versions[-1], f"<History>{earlier}</History>")
+        doc = document(f"<Group><UUID>{identity(10)}</UUID><Name>Root</Name>{body}</Group>")
+        Path(path).write_bytes(seal(content(doc)))
+
+    def alone(status):
+        lines = lost(program, "M", password=b"pass\n", status=status)
+        assert lines.pop() == "This checks only for a return to an older value. Short or pruned history can hide a loss."
+        return lines
+
+    base = (100, {"Title": "hidden-title"})
+    # One result version per original. KeePassXC fills out the standard fields on save.
+    full = (100, dict(base[1], Notes="", Password="", URL="", UserName=""))
+    newer = (110, dict(full[1], Notes="hidden-notes"))
+    write("A", 1, [base])
+    write("B", 1, [newer])
+    write("M", 1, [full, newer])
+    assert alone(0) == ["No return to an older value found."]
+    assert lost(program, "A", "B", "M") == [CLEAN.replace("8 current", "6 current")]
+    # A missing custom field differs from an empty one. Only history is unexplained.
+    write("M", 1, [(100, dict(full[1], custom="")), newer])
+    assert "version no source has" in lost(program, "A", "B", "M", status=5)[0]
+    alone(0)
+    write("M", 1, [full, newer, (120, newer[1])])
+    assert "version no source has" in lost(program, "A", "B", "M", status=5)[0]
+    alone(0)
+
+    for name, kind in (("Title", "title"), ("UserName", "user name"), ("URL", "address"),
+                       ("Notes", "notes"), ("Password", "password"), ("hidden-key", "custom")):
+        old = (100, {name: "hidden-old"})
+        fresh = (110, {name: "hidden-new"})
+        kept = (120, dict(fresh[1], unrelated="hidden-change"))
+        write("A", 1, [old, fresh, kept])
+        write("B", 1, [old])
+        write("M", 1, [old, fresh, kept])
+        lines = lost(program, "A", "B", "M", status=1, covered=(1,))
+        label = kind + (" at" if kind != "custom" else "") + " field 1"
+        assert lines[0] == f"Copy 2, entry 1, {label}: probably replaced (copy 1, entry 1, 1997-05-23 16:01:50 UTC)"
+        write("M", 1, [old, fresh, (120, old[1]), (130, old[1])])
+        assert alone(5) == [f"Entry 1, {label}: an older value is current again. Check the history."]
+        write("B", 1, [old, fresh, (120, old[1]), (130, old[1])])
+        write("A", 1, [old])
+        assert "older value is current" in lost(program, "A", "B", "M", status=5)[0]
+        write("M", 1, [fresh, (120, old[1])])
+        alone(0)
+        # The lost value is only in history. Neither new sign applies.
+        write("A", 1, [old, fresh])
+        write("B", 1, [(120, old[1])])
+        assert "went back" in lost(program, "A", "B", "M", status=5)[0]
+        write("A", 1, [fresh])
+        assert "check both" in lost(program, "A", "B", "M", status=5)[0]
+
+    old = Version()
+    changed = replace(old, time=110, code="hidden-code2", data=b"hidden-bytes")
+    Path("M").write_bytes(database([(1, [old, changed, replace(old, time=120)])]))
+    lines = alone(5)
+    assert len(lines) == 2 and "protected field" in lines[0] and "attachment" in lines[1]
+    lost(program, "M", password=b"wrong\n", status=3, error=b"FILE")
+    lost(program, "M", password=b"pass\nextra", status=2, error=b"extra input")
+    lost(program, status=2)
+    print("one file, dated replacements, all field kinds and unexplained versions checked")
 
 
 def known_limit(program):
@@ -310,11 +400,11 @@ def known_limit(program):
     for path, version in (("B", Version(1400000000, "hidden-first")), ("A", Version(110, "hidden-last"))):
         Path(path).write_bytes(database([(1, [Version(), version])]))
     merge("A", "B", "M")
-    assert BOTH in lost(program, "A", "B", "M", status=1)[0]
+    assert BOTH in lost(program, "A", "B", "M", status=5)[0]
     counts = Counter()
     prior_merge(program, "A", {("string", "Password"): b"hidden-last"}, counts)
     assert counts["wrong"] == 1
-    assert lost(program, "A", "M", "N", status=1)[-1].endswith(WARNING)
+    assert "1 probably replaced." in lost(program, "A", "M", "N", status=1)[-1]
 
 
 def ordered_merges(program, rounds, seed):
@@ -346,6 +436,8 @@ def ordered_merges(program, rounds, seed):
                 current = replace(current, **{field: value})
             else:
                 current = replace(current, notes=f"hidden-note-{step}")
+                changed.add((side + 1, ("string", "Notes")))
+                latest["string", "Notes"] = current.notes.encode()
             versions.append(current)
         for path, versions in zip(("A", "B"), histories):
             Path(path).write_bytes(database([(1, versions[-limit - 1:])], limit))
@@ -372,7 +464,8 @@ def device(rng, side, limit):
     known = []
     for uid, history in entries:
         v = history[-1]
-        known.extend([(identity(uid), "string", "Password", v.password.encode()),
+        known.extend([(identity(uid), "string", "Title", f"hidden-title-{uid}".encode()),
+                      (identity(uid), "string", "Password", v.password.encode()),
                       (identity(uid), "string", v.field, v.code.encode()),
                       (identity(uid), "binary", v.name, v.data)])
     return database(entries, limit, spare=[b"unused"] if rng.randrange(2) else []), known
@@ -416,7 +509,7 @@ def terminal(program):
                     assert not termios.tcgetattr(slave)[3] & termios.ECHO
                     os.write(master, b"pass\n")
                 text, error = process.communicate(timeout=30)
-                assert not error.strip() and process.returncode == 0 and text.decode().splitlines() == [CLEAN]
+                assert not error.strip() and process.returncode == 0 and text.decode().splitlines() == [CLEAN, WARNING]
             finally:
                 if process.poll() is None:
                     os.close(master)
@@ -428,7 +521,7 @@ def terminal(program):
         os.close(slave)
 
 
-CLEAN = "6 current, 0 went back, 0 unclear, 0 probably replaced."
+CLEAN = "8 current, 0 went back, 0 unclear, 0 probably replaced."
 
 
 def examples(program):
@@ -438,35 +531,41 @@ def examples(program):
     one = [(1, [base])]
     a.write_bytes(database(one, plain=True))
     b.write_bytes(database(one, spare=[b"unrelated"]))
-    merged.write_bytes(database([(1, [base, changed, base])]))
+    b.write_bytes(database([(2, [base])]))
+    merged.write_bytes(database([(1, [base]), (2, [base])]))
     terminal(program)
     assert lost(program, a, b, merged) == [CLEAN]
     lines = lost(program, "--all", a, b, a, merged, password=b"pass\n" * 4, status=1)
-    assert len(lines) == 11 and lines[0] == repeated_source(3)
+    assert len(lines) == 14 and lines[0] == repeated_source(3)
     os.link(b, "other-name")
-    assert lost(program, b, "other-name", merged, status=1) == [repeated_source(2), CLEAN]
+    b.write_bytes(database(one, spare=[b"unrelated"]))
+    merged.write_bytes(database(one))
+    assert lost(program, b, "other-name", merged, status=1, covered=(1, 2)) == [repeated_source(2), CLEAN]
 
     merged.write_bytes(database([(2, [base]), (1, [base, changed])]))
-    lines = lost(program, a, b, merged, status=1)
+    lines = lost(program, a, b, merged, status=5)
+    assert sum("no source has" in s for s in lines) == 2
+    lines = [s for s in lines if "no source has" not in s]
     assert len(lines) == 7 and all("only in MERGED history (merged entry 2)" in s for s in lines[:-1])
     merged.write_bytes(database([(1, [changed]), (2, [base])]))
     lines = lost(program, a, b, merged, status=5)
+    lines = [s for s in lines if "no source has" not in s]
     assert len(lines) == 7 and all("missing from MERGED and its history (merged entry 1)" in s for s in lines[:-1])
 
     merged.write_bytes(database([(1, [replace(base, name="other", field="other")])]))
     lines = lost(program, a, b, merged, status=5)
-    assert len(lines) == 5 and all("password" not in s for s in lines)
+    assert len(lines) == 6 and all("password" not in s for s in lines)
     merged.write_bytes(database([(2, [base])]))
     lines = lost(program, a, b, merged, status=5)
     assert sum("shares no entry IDs" in s for s in lines) == 2
-    assert sum("(entry UUID absent)" in s for s in lines) == 6
+    assert sum("(entry UUID absent)" in s for s in lines) == 8
     merged.write_bytes(database([], deleted=[1]))
     lines = lost(program, a, b, merged, status=5, covered=(1, 2))
-    assert len(lines) == 7 and all("missing from MERGED and its history (deletion recorded)" in s for s in lines[:-1])
+    assert len(lines) == 9 and all("missing from MERGED and its history (deletion recorded)" in s for s in lines[:-1])
     merged.write_bytes(database(one, deleted=[1]))
     assert len(lost(program, a, b, merged, status=1, covered=(1, 2))) == 1
     merged.write_bytes(database(one, bin_group=True))
-    lines = lost(program, a, b, merged, status=1, covered=(1, 2))
+    lines = lost(program, a, b, merged, status=5, covered=(1, 2))
     assert len(lines) == 4 and all("moved to the recycle bin" in s for s in lines[:2])
     assert lines[-2] == "Check the recycle bin before emptying it."
     a.write_bytes(database(one, bin_group=True))
@@ -478,7 +577,7 @@ def examples(program):
     a.write_bytes(database(one))
     merged.write_bytes(database([(1, [Version(password="e\u0301", data=b"")])]))
     lines = lost(program, a, a, merged, status=5)
-    assert len(lines) == 6 and repeated_source(2) in lines and "password" in lines[0] and "protected field" in lines[1]
+    assert len(lines) == 7 and repeated_source(2) in lines and "password" in lines[0] and "protected field" in lines[1]
     empty = database([(1, [Version(password="", code="", data=b"")])])
     a.write_bytes(empty)
     merged.write_bytes(database([(1, [Version(password="", code="", data=b"")])]))
@@ -491,14 +590,13 @@ def examples(program):
     b.write_bytes(empty)
     assert "same bytes" in lost(program, merged, a, b, status=1, covered=(1,))[0]
     a.write_bytes(database([]))
-    assert lost(program, a, a, merged, status=1)[-1].startswith("No current")
+    assert lost(program, a, a, merged, status=5)[-1].startswith("No current")
     assert lost(program, a, b, merged, status=1, covered=(2,))[0].startswith("Copy 1 has no current")
     plain = document(f"<Group><UUID>{identity(10)}</UUID><Name>Root</Name>"
                      f"<Entry><UUID>{identity(1)}</UUID>{string('custom', 'hidden-plain')}</Entry></Group>")
     a.write_bytes(seal(content(plain)))
-    assert lost(program, a, b, merged, status=1, covered=(2,))[0].startswith("Copy 1 has no current")
-
-    assert "Skipped 1 unprotected custom field" in lost(program, a, b, merged, status=1, covered=(2,))[-2]
+    lines = lost(program, a, b, merged, status=5, covered=(2,))
+    assert "custom field 1" in lines[0] and "missing" in lines[0]
     a.write_bytes(database(one + one))
     lost(program, b, a, merged, status=2, error=b"entries 1 and 2")
     for bad in (database([(0, [base])]), b"broken"):
@@ -530,7 +628,7 @@ def examples(program):
         spare.write(b"untouched")
         spare.seek(0)
         result = subprocess.run([program, "lost", *keys], stdin=spare, capture_output=True, timeout=45)
-        assert result.returncode == 1 and result.stdout.decode().splitlines() == [repeated_source(2), resealed(1), resealed(2), ACTION, CLEAN]
+        assert result.returncode == 1 and result.stdout.decode().splitlines() == [repeated_source(2), resealed(1), resealed(2), "This check may be empty. Verify that you have both originals.", CLEAN, WARNING]
         assert spare.read() == b"untouched"
     args[2] = key2
     lost(program, *args, password=b"hidden-a\nhidden-m\n", status=3)
@@ -558,15 +656,16 @@ def changes(program):
     save("A", [old, fresh])
     save("B", [old])
     save("M", [fresh])  # All three old values were pruned.
-    assert lost(program, "A", "B", "M", status=1, covered=(1,)) == [
-        "3 current, 0 went back, 0 unclear, 3 probably replaced." + WARNING]
+    lines = lost(program, "A", "B", "M", status=1, covered=(1,))
+    assert lines[-1] == "5 current, 0 went back, 0 unclear, 3 probably replaced."
+    assert len(lines) == 4 and all("copy 1, entry 1, 1997-05-23 16:01:50 UTC" in s for s in lines[:3])
     lines = lost(program, "--all", "A", "B", "M", status=1)
     assert sum(": probably replaced" in s and "missing" in s for s in lines) == 3
     save("M", [old])
     lines = lost(program, "--all", "B", "A", "M", status=5)
     assert all(s.startswith("Copy 2, entry 1") and BACK in s and "missing" in s for s in lines[:3])
     save("M", [fresh, old])
-    lines = lost(program, "A", "B", "M", status=1, covered=(1,))
+    lines = lost(program, "A", "B", "M", status=5, covered=(1,))
     assert len(lines) == 4 and all(BACK in s and "only in MERGED history" in s for s in lines[:3])
     # Both signs, a missing witness, and clocks that do not increase.
     for versions in ([fresh, replace(old, time=111)], [old], [replace(old, time=150), old],
@@ -577,13 +676,14 @@ def changes(program):
             save("A", [fresh])
         else:
             save("A", [old, fresh])
-        lines = lost(program, "A", "B", "M", status=1, covered=() if versions == [old] else (1,))
+        lines = lost(program, "A", "B", "M", status=5, covered=() if versions == [old] else (1,))
         assert len(lines) == 4 and all(BOTH in s for s in lines[:3])
     # The last source can supply the evidence for earlier copies.
     save("A", [old])
     save("B", [old, fresh])
-    assert lost(program, "A", "A", "B", "M", password=b"pass\n" * 4, status=1, covered=(3,)) == [
-        repeated_source(2), "3 current, 0 went back, 0 unclear, 6 probably replaced." + WARNING]
+    lines = lost(program, "A", "A", "B", "M", password=b"pass\n" * 4, status=1, covered=(3,))
+    assert lines[0] == repeated_source(2) and lines[-1] == "6 current, 0 went back, 0 unclear, 6 probably replaced."
+    assert len(lines) == 8 and all("copy 3, entry 1," in s for s in lines[1:-1])
 
     for limit in (1, 10):
         # Real order is B's two changes, then A's two changes. A reuses
@@ -620,9 +720,9 @@ def metadata(program):
         save("B", changed)
         save("M", changed)
         if date == times(100):
-            assert "1 probably replaced" in lost(program, "A", "B", "M", status=1, covered=(2,))[0]
+            assert "1 probably replaced" in lost(program, "A", "B", "M", status=1, covered=(2,))[-1]
         else:
-            assert "only in MERGED history" in lost(program, "A", "B", "M", status=1, covered=(2,))[0]
+            assert "only in MERGED history" in lost(program, "A", "B", "M", status=5, covered=(2,))[0]
     save("B", old, "<RecycleBinEnabled>yes</RecycleBinEnabled>")
     lost(program, "A", "B", "M", status=2, error=b"RecycleBinEnabled")
     save("B", old, deleted="<DeletedObjects><DeletedObject><UUID/></DeletedObject></DeletedObjects>")
@@ -638,7 +738,7 @@ def metadata(program):
     moved = group(21, group(22, old))
     save("B", moved, bin_id(21))
     save("M", group(20, "") + moved, bin_id(20))
-    assert "Copy 1, entry 1 moved to the recycle bin" in lost(program, "A", "B", "M", status=1, covered=(1, 2))[0]
+    assert "Copy 1, entry 1 moved to the recycle bin" in lost(program, "A", "B", "M", status=5, covered=(1, 2))[0]
     print("history UUID, clock, bin and deletion checks passed")
 
 
@@ -655,10 +755,10 @@ def restore(program):
     assert b"hidden-recovered" not in result.stdout + result.stderr
     entry = PyKeePass(str(work), password="pass").entries[0]
     assert entry.password == "hidden-recovered" and entry.history[-1].password == Version().password
-    lines = lost(program, a, b, work, status=1)
-    assert len(lines) == 2 and "Copy 2" in lines[0] and "only in MERGED history" in lines[0]
+    lines = lost(program, a, b, work, status=5)
+    assert "version no source has" in lines[0] and "Copy 2" in lines[1] and "only in MERGED history" in lines[1]
     a.write_bytes(database([(1, [Version(), Version(101, "hidden-recovered")])]))
-    assert "1 probably replaced" in lost(program, a, b, work, status=1)[0]
+    assert "1 probably replaced" in lost(program, a, b, work, status=5)[-1]
     print("password edit reopened and checked")
 
 
@@ -749,6 +849,7 @@ def main():
         assert b"2.8.0" in version.stdout + version.stderr
         examples(program)
         changes(program)
+        signs(program)
         metadata(program)
         autosave(program)
         known_limit(program)

@@ -6,12 +6,19 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-tools/unproved.sh examples/new_password
-tools/unproved.sh tests/driver
-if [[ -n ${KDBX_PROGRAM:-} ]]; then
-  install -m 755 "$KDBX_PROGRAM" .scratch/unproved/kdbx_cli
+# A proved build can supply all three executables in one directory.
+if [[ -n ${KDBX_BUILT:-} ]]; then
+  for program in kdbx_cli driver new_password; do
+    [[ $KDBX_BUILT == /* && -x $KDBX_BUILT/$program ]] || exit 2
+  done
 else
-  tools/unproved.sh programs/kdbx_cli
+  tools/unproved.sh examples/new_password
+  tools/unproved.sh tests/driver
+  if [[ -n ${KDBX_PROGRAM:-} ]]; then
+    install -m 755 "$KDBX_PROGRAM" .scratch/unproved/kdbx_cli
+  else
+    tools/unproved.sh programs/kdbx_cli
+  fi
 fi
 for script in expected writing edits program saving whole revisions; do
   "${PYTHON:-python3}" -B "tests/$script.py"
