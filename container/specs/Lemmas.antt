@@ -3,3 +3,4 @@ pub mod Steps
 pub mod Search
 pub mod Equal
 pub mod Prefixes
+pub mod Settings

@@ -1,0 +1,132 @@
+-- A name selects exactly one list, even when it occurs more than once.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.argon2.types use Cost, Kind
+from Rattle.container.specs use
+    AreBounded, Derives, IsCheap, IsCipher, IsCost, IsEnded, IsPossible, IsPossibleCost, IsWithin,
+    Selects, Sets, UUID, argon2_id, end, other, packing, same, this, typed, values_of, written_dictionary
+from Rattle.container.specs.Lemmas.Equal use same-is, same-itself
+from Rattle.container.specs.Lemmas.Prefixes use field-fits, one-dictionary, one-number
+from Rattle.container.types use
+    dictionary-Item as Item, fields-Field as Field, settings-AES_KDF as AES_KDF, settings-Cipher as Cipher,
+    settings-Derivation as Derivation, settings-Limits as Limits, settings-Settings as Settings
+from Rattle.core.specs.Numbers.Bits use little_endian
+from native.List use length
+from native.Nat use mul-le-mul_right
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], head-eq_of_cons-eq, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev selected : List ℕ → List Item → List (ℕ × List ℕ)
+selected _ [] = []
+selected name (item ∷ rest) =
+    let later = selected name rest in cond (same item.name.now name) (typed item ∷ later) later
+
+selection : (name : List ℕ) (items : List Item) (values : List (ℕ × List ℕ))
+    → Selects name items values → selected name items ≡ values
+selection name _ _ end = refl
+selection name _ _ (this item rest values equal more) =
+    let yes_here = ap (same item.name.now) (sym equal) ∙ same-itself item.name.now in
+    ap (λ it. cond it (typed item ∷ selected name rest) (selected name rest)) yes_here
+    ∙ ap (λ it. typed item ∷ it) (selection name rest values more)
+selection name _ _ (other item rest values apart more) =
+    let no_match : same item.name.now name ≡ false = grind only (same-is item.name.now name, apart) in
+    ap (λ it. cond it (typed item ∷ selected name rest) (selected name rest)) no_match
+    ∙ selection name rest values more
+
+pub one-selection : (name : List ℕ) (items : List Item) {a b : List (ℕ × List ℕ)}
+    → Selects name items a → Selects name items b → a ≡ b
+one-selection name items {a} {b} p q = sym (selection name items a p) ∙ selection name items b q
+
+value : (name : List ℕ) (items : List Item) {a b : List ℕ} {i j : ℕ}
+    → Selects name items [ (i, a) ] → Selects name items [ (j, b) ] → a ≡ b
+value name items p q = ap (λ it. it.1) (head-eq_of_cons-eq (one-selection name items p q))
+
+passes-fit : (limits : Limits) (memory passes lanes : ℕ) (cost : Cost)
+    → AreBounded limits → IsCheap limits memory cost → IsPossibleCost cost
+    → IsCost memory passes lanes cost → passes < 2 ^ 64
+passes-fit limits memory passes lanes cost bounded cheap possible is =
+    let positive : 1 ≤ memory = omega only (is.0, possible.1, possible.3) in
+    omega only (mul-le-mul_right cost.passes positive, cheap.1, bounded.2, is.1)
+
+different : (kind : Kind) (id : List ℕ) → AES_KDF ≡ id → argon2_id kind id → ⊥
+different Kind.I id same_id impossible = impossible
+different Kind.D id same_id argon = grind only (same_id, argon)
+different Kind.Id id same_id argon = grind only (same_id, argon)
+
+one-kind : (a b : Kind) (id : List ℕ) → argon2_id a id → argon2_id b id → a ≡ b
+one-kind Kind.I _ _ impossible _ = absurd impossible
+one-kind Kind.D Kind.I _ _ impossible = absurd impossible
+one-kind Kind.Id Kind.I _ _ impossible = absurd impossible
+one-kind Kind.D Kind.D _ _ _ = refl
+one-kind Kind.Id Kind.Id _ _ _ = refl
+one-kind Kind.D Kind.Id id p q = absurd (grind only (p, q))
+one-kind Kind.Id Kind.D id p q = absurd (grind only (p, q))
+
+pub one-derivation : (limits : Limits) (items : List Item) (a b : Derivation)
+    → AreBounded limits
+    → Derives items a → IsWithin limits a → IsPossible a
+    → Derives items b → IsWithin limits b → IsPossible b → a ≡ b
+one-derivation limits items (Derivation.Aes seed rounds) (Derivation.Aes key count) bounded p fits _ q small _ =
+    let salt = value [ 83 ] items p.1 q.1 in
+    let number = one-number 8 rounds count (omega only (fits, bounded.0)) (omega only (small, bounded.0))
+          (value [ 82 ] items p.2 q.2) in
+    λ i. Derivation.Aes (record { now = salt i }) (number i)
+one-derivation limits items (Derivation.Aes _ _) (Derivation.Argon2 kind _ _ _) _ p _ _ q _ _ =
+    absurd (different kind q.0.0 (value UUID items p.0 q.0.1) q.0.2)
+one-derivation limits items (Derivation.Argon2 kind _ _ _) (Derivation.Aes _ _) _ p _ _ q _ _ =
+    absurd (different kind p.0.0 (value UUID items q.0 p.0.1) p.0.2)
+one-derivation limits items (Derivation.Argon2 k s m c) (Derivation.Argon2 l t n d) bounded p fits possible q small feasible =
+    let id = value UUID items p.0.1 q.0.1 in
+    let kind = one-kind k l q.0.0 (subst (argon2_id k) id p.0.2) q.0.2 in
+    let salt = value [ 83 ] items p.4 q.4 in
+    let memory = one-number 8 m n (omega only (fits.0, bounded.1)) (omega only (small.0, bounded.1))
+          (value [ 77 ] items p.5 q.5) in
+    let (passes, lanes, count, width, cost) = p.6 in
+    let (times, ways, rounds, parallel, price) = q.6 in
+    let equal = one-number 8 passes times (passes-fit limits m passes lanes c bounded fits possible.1 cost)
+          (passes-fit limits n times ways d bounded small feasible.1 price) (value [ 73 ] items count rounds) in
+    let size = one-number 4 lanes ways (omega only (cost.2, possible.1.2)) (omega only (price.2, feasible.1.2))
+          (value [ 80 ] items width parallel) in
+    let costs : c ≡ d = λ i. record {
+      memory = (cost.0 ∙ ap (λ it. it / 1024) memory ∙ sym price.0) i;
+      passes = (cost.1 ∙ equal ∙ sym price.1) i;
+      lanes = (cost.2 ∙ size ∙ sym price.2) i;
+    } in
+    λ i. Derivation.Argon2 (kind i) (record { now = salt i }) (memory i) (costs i)
+
+one-cipher : (id iv : List ℕ) (a b : Cipher) → IsCipher id iv a → IsCipher id iv b → a ≡ b
+one-cipher id iv (Cipher.Aes256 x) (Cipher.Aes256 y) p q =
+    λ i. Cipher.Aes256 (record { now = (sym p.1 ∙ q.1) i })
+one-cipher id iv (Cipher.ChaCha20 x) (Cipher.ChaCha20 y) p q =
+    λ i. Cipher.ChaCha20 (record { now = (sym p.1 ∙ q.1) i })
+one-cipher id iv (Cipher.Aes256 _) (Cipher.ChaCha20 _) p q = absurd (grind only (p.0, q.0))
+one-cipher id iv (Cipher.ChaCha20 _) (Cipher.Aes256 _) p q = absurd (grind only (p.0, q.0))
+
+one-packing : (a b : Bool) → packing a ≡ packing b → a ≡ b
+one-packing true true _ = refl
+one-packing false false _ = refl
+one-packing true false clash = absurd (grind only clash)
+one-packing false true clash = absurd (grind only clash)
+
+pub one-settings : (limits : Limits) (fields : List Field) (a b : Settings)
+    → AreBounded limits → IsEnded fields
+    → Sets fields a → IsWithin limits a.derivation → IsPossible a.derivation
+    → Sets fields b → IsWithin limits b.derivation → IsPossible b.derivation → a ≡ b
+one-settings limits fields a b bounded ends p fits possible q small feasible =
+    let (id, iv, named, vector, cipher) = p.0 in
+    let (name, nonce, algorithm, start, second) = q.0 in
+    let ids = head-eq_of_cons-eq (sym named ∙ algorithm) in
+    let ivs = head-eq_of_cons-eq (sym vector ∙ start) in
+    let same_cipher = one-cipher name nonce a.cipher b.cipher
+          (subst (λ it. IsCipher name it a.cipher) ivs (subst (λ it. IsCipher it iv a.cipher) ids cipher)) second in
+    let packed = one-packing a.is_packed b.is_packed (head-eq_of_cons-eq (sym p.1 ∙ q.1)) in
+    let seed = head-eq_of_cons-eq (sym p.2 ∙ q.2) in
+    let (m, (items, first, left)) = p.3 in
+    let (n, (others, last, right)) = q.3 in
+    let size = field-fits 11 fields (written_dictionary m items) ends first in
+    let dictionaries = one-dictionary m n items others size (head-eq_of_cons-eq (sym first ∙ last)) in
+    let derivation = one-derivation limits others a.derivation b.derivation bounded
+          (subst (λ it. Derives it a.derivation) dictionaries.1 left) fits possible right small feasible in
+    λ i. record {
+      cipher = same_cipher i; is_packed = packed i; seed = record { now = seed i }; derivation = derivation i;
+    }
