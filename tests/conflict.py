@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import termios
+import time
 
 from pykeepass import PyKeePass
 from survival import database, Version
@@ -43,7 +44,13 @@ def terminal(script, answers):
                         assert byte, output
                         output += byte
                         line = b"" if byte == b"\n" else line + byte
-                        if line.endswith(b": ") and termios.tcgetattr(slave)[3] & termios.ECHO:
+                        # KeePassXC can print the prompt before it switches off echo.
+                        if line.startswith(b"Enter password to unlock ") and line.endswith(b": "):
+                            deadline = time.monotonic() + 10
+                            while termios.tcgetattr(slave)[3] & termios.ECHO:
+                                assert time.monotonic() < deadline, output
+                                time.sleep(0.01)
+                        elif line.endswith(b": ") and termios.tcgetattr(slave)[3] & termios.ECHO:
                             line = b""
                     os.write(master, answer + b"\n")
                 output += process.communicate(timeout=15)[0]
