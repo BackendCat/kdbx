@@ -1,5 +1,10 @@
 # Changelog
 
+## Not released yet
+
+- Reading a key file no longer depends on its characters by a table or a branch, and the codes of a file are compared over all their 32 bytes.
+  Before, a program on the same processor that watched the cache could learn something about the key in the file.
+
 ## 0.6.1
 
 - Files saved by 0.6.0 and 0.6.1 work in both versions. Keep a copy outside sync.
