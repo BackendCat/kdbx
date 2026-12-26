@@ -134,10 +134,12 @@ Passwords come from standard input. To set an entry password, give it on its own
 
 In scripts, `lost`, `add`, `edit` and `remove` wait for EOF after the last password and refuse extra input. With no password to read, they leave input alone. Take only the first line of `pass show` so a note cannot become the new password. Use Bash and keep both `&&` checks. With `pipefail` a failed `pass show` stops the edit even if it printed a password first. `sed` reads the rest so it does not close the pipe early.
 
+Keep `--` before the file and entry names. Otherwise an entry named `--help` prints help and returns success without changing the password.
+
 ```bash
 file_password=$(set -o pipefail && pass show NAME | sed -n '1p') &&
   new_password=$(the-program) &&
-  printf '%s\n%s\n' "$file_password" "$new_password" | ./kdbx.sh edit --password FILE ENTRY
+  printf '%s\n%s\n' "$file_password" "$new_password" | ./kdbx.sh edit --password -- FILE ENTRY
 ```
 
 **Before updating**, [keep a checked copy outside sync](docs/guarantees.md#before-the-next-sync). Once kdbx 0.3 or later has saved a file, do not let a pre-0.3 version write it. Both 0.2 releases can silently drop the previous password when history is limited. Keep the `.bak`. Version 0.2.0 also drops the access list and can give the group new rights. Check the file and its copies if you used it.

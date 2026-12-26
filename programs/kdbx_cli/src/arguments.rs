@@ -283,7 +283,7 @@ pub fn request(arguments: Vec<OsString>) -> Result<Request, String> {
         },
         b"add" => {
             if options.asks {
-                return Err("`add` reads a password in any case, so it doesn't take `--password`".to_string());
+                return Err("omit `--password` with `add`. It reads the entry password unless you use `--generate`".to_string());
             }
             let title = text.take().ok_or_else(|| missing("TITLE"))?;
             Task::Add { title, group: options.group.take(), values: options.values(NewPassword::FromInput)? }

@@ -14,6 +14,7 @@ import stat
 import struct
 import subprocess
 import time
+from pathlib import Path
 
 import tracing
 from checking import BUILT, ENVIRONMENT, WORK, check, dump, report, run, skip, wait_until_it_has_read
@@ -29,8 +30,8 @@ OLD = seal(content(complete(Stream(b"i" * 64)), [b"attached"]))
 ADD = ["add", "--user-name", "me", "--url", "https://x.example", FILE, "New one"]
 EXCHANGE = 2  # `RENAME_EXCHANGE`
 TYPED = b"pass\nsecret of it\n"
-MORE = ("the input has more lines than kdbx reads. Nothing was changed. If the password of the file comes from a program that "
-        "prints more than one line, take the first: `| head -n 1`\n")
+MORE = ("the input has more lines than kdbx reads. Nothing was changed. If a program prints notes after a password, "
+        "take the first line with `sed -n '1p'` and check that the program succeeded. See `--help` for a Bash example.\n")
 
 BACKUP_NAME = re.escape(FILE.name) + r"\.20\d{6}-\d{6}(-\d+)?\.bak"
 HIDDEN_NAME = re.escape(f".{FILE.name}.saving-") + "[0-9a-f]{32}"
@@ -169,6 +170,24 @@ def password_lines():
         check(f"{command[0]} generates without an input line", program(*command, typed=b"pass")[0], 0)
 
 
+def input_advice():
+    fresh_folder()
+    refused("add with both switches", ["add", "--password", "--generate", FILE, "x"],
+            "omit `--password` with `add`. It reads the entry password unless you use `--generate`")
+    refused("extra input", ADD, MORE, typed=TYPED + b"note\n")
+    # Without the option terminator this title requests help and returns success without an edit.
+    check("add an option as a title", program("add", "--", FILE, "--help")[0], 0)
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text()
+    call = readme.split("| ./kdbx.sh ", 1)[1].splitlines()[0].split()
+    check("the script takes a file and an entry", call[-2:], ["FILE", "ENTRY"])
+    # Read the entire note so the producer can finish even with pipefail.
+    advice = ("file_password=$(set -o pipefail && cat | sed -n '1p') && "
+              'printf "%s\\n%s\\n" "$file_password" third | "$0" "$@"')
+    lines = b"pass\n" + b"login: me\n" * 200_000
+    check("the first line alone", run("bash", "-c", advice, PROGRAM, *call[:-2], FILE, "--help", typed=lines)[0], 0)
+    check("the new password is the right one", "  Password: third" in shown("--", FILE, "--help"), True)
+
+
 def more_input():
     """What is behind the lines that a command reads shows that it took another line for the password than was meant."""
     commands = [ADD, ["add", "--generate", FILE, "x"], ["edit", "--password", FILE, "Bank"], ["edit", "--generate", FILE, "Bank"],
@@ -185,9 +204,6 @@ def more_input():
             typed = f"{file_password}\n{new_password}\n".encode()
             refused(f"{command[0]}, two lines for {whose}", command, MORE, typed=typed)
             check(f"{command[0]}, two lines for {whose}: nothing of the input is printed", program(*command, typed=typed)[1:], ("", MORE))
-    advice = 'file_password=$(printf "pass\\nlogin: me\\n" | head -n 1) && printf "%s\\n%s\\n" "$file_password" third | "$0" "$@"'
-    check("the first line alone", run("sh", "-c", advice, PROGRAM, "edit", "--password", FILE, "Bank")[0], 0)
-    check("the new password is the right one", "  Password: third" in shown(FILE, "Bank"), True)
     for look in (["list", FILE], ["find", FILE, "Bank"], ["show", "--reveal", FILE, "Bank"]):
         check(f"{look[0]} takes more input as before", program(*look, typed=b"pass\nlogin: me\n"), program(*look))
 
@@ -915,6 +931,7 @@ def every_call():
 
 commands()
 password_lines()
+input_advice()
 more_input()
 generating()
 who_else()
