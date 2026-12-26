@@ -544,9 +544,10 @@ impl<'a> Viewed<'a> {
         let place = end_of_entries(&elements, &found(&elements, Within::Group(group))?)?;
         let at = entries_before(&elements, place, Some(own));
         drop(elements);
-        let moved = timed.with_moved(&pieces, own.start, own.end.saturating_add(1), place, entry, group)?;
+        let start = own.start;
+        let end = own.end.saturating_add(1);
         drop(pieces);
-        drop(timed);
+        let moved = timed.with_moved(start, end, place, entry, group)?;
         std::alloc::release_kept();
         let expected = with_filed(before, entry, group, at).ok_or(Error::NotThere)?;
         moved.check_time(at, &MODIFIED, now)?;

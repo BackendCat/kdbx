@@ -219,17 +219,16 @@ impl<'a> Document<'a> {
 
     /// The entry from `start` up to `end` stands in front of the piece at `place`, which is in the group.
     pub(crate) fn with_moved(
-        &self,
-        pieces: &Tape<'_>,
+        self,
         start: usize,
         end: usize,
         place: usize,
         entry: usize,
         group: usize,
     ) -> Result<Document<'a>, Error>
-        requires { IsDocument self.now.text pieces.now }
-        ensures { (it : _) → result ≡ Ok it → Performs (Action.moved entry group) self.now it }
+        ensures { (it : _) → result ≡ Ok it → Performs (Action.moved entry group) self it }
     {
+        let pieces = self.pieces()?;
         if start >= end || end > pieces.len() || place > pieces.len() || (start < place && place < end) {
             return Err(Error::Unwritable);
         }
@@ -239,11 +238,21 @@ impl<'a> Document<'a> {
         {
             return Err(Error::Unwritable);
         }
-        let own = pieces.span(start, end);
+        let own = pieces.span(start, end).len();
         if place <= start {
-            return self.replaced_pair(pieces, place, end, own, pieces.span(place, start));
+            let offset = pieces.cut(place).0.len();
+            let passed = pieces.span(place, start).len();
+            drop(pieces);
+            let mut moved = self;
+            turn(&mut moved.text, offset, passed, own)?;
+            return Ok(moved);
         }
-        self.replaced_pair(pieces, start, place, pieces.span(end, place), own)
+        let offset = pieces.cut(start).0.len();
+        let passed = pieces.span(end, place).len();
+        drop(pieces);
+        let mut moved = self;
+        turn(&mut moved.text, offset, own, passed)?;
+        Ok(moved)
     }
 }
 
@@ -348,4 +357,21 @@ fn is_whole(pieces: &Cursor<'_, '_>) -> bool
         }
     }
     false
+}
+
+/// Exchange consecutive spans without making another copy of the document.
+fn turn(text: &mut [u8], offset: usize, first: usize, second: usize) -> Result<(), Error>
+    ensures {
+        (a b c d : List ℕ) → result ≡ Ok tt → text.old ≡ a ++ (b ++ (c ++ d))
+            → offset ≡ length a → first ≡ length b → second ≡ length c
+            → text.new ≡ a ++ ((c ++ b) ++ d)
+    }
+{
+    let middle = offset.checked_add(first).ok_or(Error::Unwritable)?;
+    let end = middle.checked_add(second).ok_or(Error::Unwritable)?;
+    if end > text.len() {
+        return Err(Error::Unwritable);
+    }
+    text[offset..end].rotate_left(first);
+    Ok(())
 }

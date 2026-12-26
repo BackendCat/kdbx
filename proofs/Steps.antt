@@ -6,12 +6,12 @@ from Rattle.container.specs.Lemmas.Equal use same-is
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.kdbx.crate.needs use
+    steps-turn-returns-goal,
     steps-impl-Document-a-with_added-returns-goal, steps-impl-Document-a-with_dropped-returns-goal,
     steps-impl-Document-a-with_filled-returns-goal, steps-impl-Document-a-with_kept-returns-goal,
     steps-impl-Document-a-with_opened-returns-goal, steps-impl-Document-a-with_placed-returns-goal,
     steps-impl-Document-a-with_valued-returns-goal, steps-with_text-returns-goal,
-    steps-impl-Document-a-with_moved-returns-goal,
-    steps-impl-Document-a-with_moved-returns-then-place-start-goal
+    steps-impl-Document-a-with_moved-returns-goal, steps-impl-Document-a-with_moved-returns-then-place-start-goal
 from Rattle.kdbx.crate.proofs.Writing use written_join, written_words
 from Rattle.kdbx.specs.Elements use element, end, words
 from Rattle.kdbx.specs.Steps use IsTextSet, is_element, marked, now_of, place_behind, placed_from, texts_in, texts_there
@@ -20,7 +20,7 @@ from Rattle.kdbx.types use
     standing-Within as Within
 from Rattle.xml.specs use Means, written, written_all
 from Rattle.xml.types use pieces-Piece as Piece
-from native.List use drop, drop-drop, drop-take, get_elem?, length, take, take-append-drop
+from native.List use drop, drop-drop, drop-take, get_elem?, length, length-append, take, take-append-drop
 from std.Bool use false, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
@@ -369,9 +369,40 @@ written_two front one other back is_text =
     written_between front (one ++ other) back (is_text ∙ sym (written_join one other))
     ∙ ap (λ it. written_all (front ++ it)) (append_assoc one other back)
 
+cut_front : (a b : List ℕ) → take (length a) (a ++ b) ≡ a
+cut_front [] b = refl
+cut_front (x ∷ xs) b = ap (λ rest. x ∷ rest) (cut_front xs b)
+
+cut_back : (a b : List ℕ) → drop (length a) (a ++ b) ≡ b
+cut_back [] b = refl
+cut_back (x ∷ xs) b = cut_back xs b
+
+pub steps-turn-returns {𝓁} : steps-turn-returns-goal {𝓁}
+steps-turn-returns known a b c d found parts offset first second =
+    let old = known.args.text.old in
+    let end = known.in_ok-end.field-0 in
+    let at : end ≡ length (a ++ (b ++ c)) = grind (length-append) in
+    let joined : old ≡ (a ++ (b ++ c)) ++ d = parts ∙ ap (λ it. a ++ it) (sym (append_assoc b c d)) ∙ sym (append_assoc a (b ++ c) d) in
+    let front : take known.args.offset old ≡ a = grind only (offset, parts, cut_front a (b ++ (c ++ d))) in
+    let back : drop end old ≡ d = grind only (at, joined, cut_back (a ++ (b ++ c)) d) in
+    let middle : between old known.args.offset end ≡ b ++ c =
+      grind only (at, joined, offset, cut_front (a ++ (b ++ c)) d, cut_back a (b ++ c)) in
+    let slice : known.index.result.old ≡ b ++ c = grind (with_elements, middle) in
+    let turned : known.index.result.new ≡ c ++ b = grind only (known.rotate_left.ensures.value, first, slice, cut_front b c, cut_back b c) in
+    let changed = known.index.ensures.value.1 in
+    let prefix = take_less old known.args.offset end (omega (at, offset, length-append a (b ++ c))) ∙ front in
+    known.end-text ∙ changed ∙ (λ i. (prefix i ++ turned i) ++ back i) ∙ append_assoc a (c ++ b) d
+
+four_parts : (a b c d : List Piece)
+    → written_all (a ++ (b ++ (c ++ d))) ≡ written_all a ++ (written_all b ++ (written_all c ++ written_all d))
+four_parts a b c d =
+    written_join a (b ++ (c ++ d)) ∙ ap (λ it. written_all a ++ it)
+        (written_join b (c ++ d) ∙ ap (λ it. written_all b ++ it) (written_join c d))
+
 pub steps-impl-Document-a-with_moved-returns {𝓁} : steps-impl-Document-a-with_moved-returns-goal {𝓁}
 steps-impl-Document-a-with_moved-returns known it found =
-    let pieces = known.args.pieces.now in
+    let pieces = known.in_ok-pieces.field-0 in
+    let formed = known.pieces-pieces.ensures.value pieces known.in_ok-pieces.is in
     let start = known.args.start in
     let end = known.args.end in
     let place = known.args.place in
@@ -392,18 +423,21 @@ steps-impl-Document-a-with_moved-returns known it found =
           (sym (is_front ∙ take_cut pieces start place omega
             ∙ ap (λ it. take start pieces ++ it) (between_cut pieces start end place omega behind)))
       ∙ known.stands_in-else-not-stands_in.ensures.value known.if-not-stands_in-else-not-stands_in.is in
-    let (_, _, text) = known.replaced_pair-2.ensures.text it found in
-    let (fields, mark) = known.replaced_pair-2.ensures.same it found in
     let whole : pieces ≡ take start pieces ++ (own ++ (passed ++ drop place pieces)) =
       around_stretch pieces start end omega ∙ ap (λ it. take start pieces ++ (own ++ it)) (drop_cut pieces end place behind) in
-    let is_text : known.span-2.result.now ++ known.span-own.result.now ≡ written_all passed ++ written_all own = grind (with_elements, with_lists) in
-    (fields, mark, (pieces, take start pieces ++ (passed ++ (own ++ drop place pieces)), known.requires,
-      text ∙ written_two (take start pieces) passed own (drop place pieces) is_text,
+    let old = formed.0 ∙ ap written_all whole ∙ four_parts (take start pieces) own passed (drop place pieces) in
+    let turned = known.turn-2.ensures.value (written_all (take start pieces)) (written_all own) (written_all passed) (written_all (drop place pieces))
+        known.in_ok-turn-2.is (grind (with_elements, old)) (grind with_elements) (grind with_elements) (grind with_elements) in
+    let text : it.text ≡ written_all (take start pieces) ++ ((written_all passed ++ written_all own) ++ written_all (drop place pieces)) =
+        grind (with_elements, turned, found) in
+    (grind only found, grind only found, (pieces, take start pieces ++ (passed ++ (own ++ drop place pieces)), formed,
+      text ∙ written_two (take start pieces) passed own (drop place pieces) refl,
       (take start pieces, own, passed, drop place pieces, whole, refl, inl (is_entry, is_start, is_place))))
 
 pub steps-impl-Document-a-with_moved-returns-then-place-start {𝓁} : steps-impl-Document-a-with_moved-returns-then-place-start-goal {𝓁}
 steps-impl-Document-a-with_moved-returns-then-place-start known it found =
-    let pieces = known.args.pieces.now in
+    let pieces = known.in_ok-pieces.field-0 in
+    let formed = known.pieces-pieces.ensures.value pieces known.in_ok-pieces.is in
     let start = known.args.start in
     let end = known.args.end in
     let place = known.args.place in
@@ -424,11 +458,13 @@ steps-impl-Document-a-with_moved-returns-then-place-start known it found =
       let is_front : known.index-else-not-stands_in.result ≡ take place pieces = grind with_elements in
       ap place_behind (sym is_front)
       ∙ known.stands_in-else-not-stands_in.ensures.value known.if-not-stands_in-else-not-stands_in.is in
-    let (_, _, text) = known.replaced_pair.ensures.text it found in
-    let (fields, mark) = known.replaced_pair.ensures.same it found in
     let whole : pieces ≡ take place pieces ++ (passed ++ (own ++ drop end pieces)) =
       around_stretch pieces place start low ∙ ap (λ it. take place pieces ++ (passed ++ it)) (drop_cut pieces start end omega) in
-    let is_text : known.span-own.result.now ++ known.span.result.now ≡ written_all own ++ written_all passed = grind (with_elements, with_lists) in
-    (fields, mark, (pieces, take place pieces ++ (own ++ (passed ++ drop end pieces)), known.requires,
-      text ∙ written_two (take place pieces) own passed (drop end pieces) is_text,
+    let old = formed.0 ∙ ap written_all whole ∙ four_parts (take place pieces) passed own (drop end pieces) in
+    let turned = known.turn.ensures.value (written_all (take place pieces)) (written_all passed) (written_all own) (written_all (drop end pieces))
+        known.in_ok-turn.is (grind (with_elements, old)) (grind with_elements) (grind with_elements) (grind with_elements) in
+    let text : it.text ≡ written_all (take place pieces) ++ ((written_all own ++ written_all passed) ++ written_all (drop end pieces)) =
+        grind (with_elements, turned, found) in
+    (grind only found, grind only found, (pieces, take place pieces ++ (own ++ (passed ++ drop end pieces)), formed,
+      text ∙ written_two (take place pieces) own passed (drop end pieces) refl,
       (take place pieces, passed, own, drop end pieces, whole, refl, inr (is_entry, is_start, is_place))))

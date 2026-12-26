@@ -17,7 +17,6 @@ from Rattle.kdbx.crate.needs use
     edits-impl-Document-a-adding_entry-with_added-edited-requires-goal,
     edits-impl-Document-a-bin-returns-clause-some-goal,
     edits-impl-Document-a-bin-returns-then-same-clause-none-goal,
-    edits-impl-Viewed-a-move_at-with_moved-moved-requires-goal,
     edits-impl-Viewed-a-move_at-returns-goal,
     edits-impl-Viewed-a-move_to_bin-returns-goal,
     edits-impl-Document-a-recycle_at-returns-goal,
@@ -264,10 +263,6 @@ edits-impl-Document-a-with_new_group-returns-clause-change known it found =
         (known.with_group.ensures.value after (grind only (known.ok_or-expected.ensures.value, known.in_ok-expected.is))) in
     (subst (Performs (Action.added (Within.Group known.args.parent) new) known.args.self) (sym is_it) performed,
       (before, after, known.view-before.ensures.value before known.in_ok-before.is, subst (λ it. IsViewOf it after) (sym is_it) is_view, grown))
-
-pub edits-impl-Viewed-a-move_at-with_moved-moved-requires {𝓁} : edits-impl-Viewed-a-move_at-with_moved-moved-requires-goal {𝓁}
-edits-impl-Viewed-a-move_at-with_moved-moved-requires known =
-    known.pieces-pieces.ensures.value known.in_ok-pieces.field-0 known.in_ok-pieces.is
 
 -- ---- The recycle bin
 
