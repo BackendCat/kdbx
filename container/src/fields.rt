@@ -64,7 +64,8 @@ pub fn only<'a>(fields: &[Field<'a>], id: u8, place: Place) -> Result<&'a [u8], 
     found.ok_or(Error::Damaged(place))
 }
 
-/// The fields one after another, as `read_fields` takes them.
+/// Write the fields one after another. Each length is written modulo 2^32.
+/// For `read_fields` to recover them, each length must fit and exactly the last field must have id 0.
 pub fn write_fields(fields: &[Field<'_>], text: &mut Vec<u8>)
     ensures { text.new ≡ text.old ++ specs.written_fields fields.now }
 {

@@ -1,8 +1,9 @@
 # What kdbx promises
 
-The rows are about version 0.2.1. *Proof*: AnTT checked the contract of the function that is named, for every input. A contract speaks of what comes
-out **if** something comes out: that a good file is not refused is only tested. The terminal program is not proved, apart from calling
-proved functions, so what it does with files, screen and input rests on tests. **Nothing**: we mean it, and no check of ours holds it.
+The rows describe 0.2.1 with the two new proofs marked below. AnTT checks the named contracts for every input.
+Most say what follows from success. For `open` and `read_content` there are also proofs that rule out errors on the bytes of a successful save.
+The terminal program calls proved functions. What it does with files, screen and input rests on tests.
+**Nothing** means that we have no check for that claim.
 Tests are in `tests/`, named as `file: function`.
 
 ## Promises
@@ -58,8 +59,13 @@ Tests are in `tests/`, named as `file: function`.
 | No input makes it panic or run for ever | proof, except where there is too little memory | `#![total]` in `src/lib.rt` and `container/src/lib.rt`; `compare.py: odd_contents` |
 | No key is derived whose cost is above the limits | proof | `open_container` (`IsWithin`); `compare.py: wrong_files` |
 | No document of more than 16,777,216 pieces is read, where an attribute counts as four. That bounds the memory: [below](#how-much-memory) | proof for the number, measured for the memory | `read_content` (`few`); `compare.py: most_pieces` |
-| What `seal` writes, `open` opens again | proof that it meets the definition of a file; tests that `open` takes it | `seal`; `writing.py: every_kind` |
+| For the same file, secret and limits, all readings under `Holds` give the same header and uncompressed bytes | new proof | [one-reading](../container/specs/Lemmas/Reading.antt) |
+| With the same secret and limits, `open` takes what `seal` writes. Then `read_content` succeeds and the content represents the same document under `IsSameAs` | new proof, tests | [opens-what-is-sealed](../specs/Lemmas/Saved.antt), [the calls](../src/round_trip.rt), `writing.py: every_kind` |
 | The library opens no file and no connection, and prints nothing | proof for all but `open_container` and `seal`, which may do anything as Rattle's gzip states no effects | `specs/Allows.antt`, `container/specs/Allows.antt` |
+
+A field length must fit in four bytes. For compressed saves the uncompressed size must also fit in four bytes.
+The reader uses that size from the gzip trailer to allocate the output buffer. Even with raised limits, a compressed
+save of 4 GiB or more now returns an error. The usual content limit stays at 512 MiB.
 
 ## Together
 
@@ -115,7 +121,7 @@ by a signal and without a message, and FILE is as it was. For files by others se
   KeePassXC, so 40 seconds for what it calls one second, and three times that for a change. Choose Argon2 there.
   An entry with thousands of versions or fields is slow to change.
 - **That your own program saves safely with the library.** It gives bytes. Write them to a new file, open that again with `is_same_as`, and only then rename.
-- **That a saved file can be read in only one way.** No proof says so. KeePassXC and pykeepass read it as we do.
+- **That other programs use the same rules.** The proof covers readings under this library's definition of a file.
 - **That the document is valid XML,** beyond what the readers in the tests take. `xml/specs/Lib.antt` says what it lets pass.
 - **The same earlier versions as KeePassXC 2.7** where a file limits them by bytes: it counts custom data in another way than 2.8.
 - **References, one-time codes, expiry, tags, and bringing out attachments.** Use KeePassXC.
