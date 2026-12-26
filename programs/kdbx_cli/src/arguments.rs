@@ -16,7 +16,7 @@ usage: kdbx_cli list [OPTIONS] [--numbers] FILE
        kdbx_cli remove [OPTIONS] FILE ENTRY
        kdbx_cli generate [--length N]
 
-`lost` checks current fields and attachments and missing earlier values for one merge.
+`lost` checks fields and attachments individually and together, including history, for one merge.
 With one file it looks for values put back, live IDs marked deleted and newly empty
 passwords, one-time code secrets or attachments.
 Give A and B as they were before it, then the separate result. Supply file passwords in order, even when equal.
@@ -29,7 +29,10 @@ small letters are the same, character by character.
 ENTRY is a title or a path, as `list` prints it. A path of exactly one entry goes before a title. `--number N`, the number that
 `list` and `find` print, can stand in its place, or beside it, and then both have to fit. Numbers are good until the next change
 of the file, also by a sync. What follows `--` is no option.
-Protected fields and `Password` are hidden. An entry with a protected title has only its number, and so has one with two
+Protected group, field and attachment names are hidden from output and search. Use `show --reveal FILE --number N`
+in a private terminal to see them along with passwords. With a hidden group in a path, use the full listed path
+or the number for titles containing a slash. Protected values and `Password` are hidden by default.
+An entry with a protected title has only its number, and so has one with two
 titles. `(protected)` and `(more than one title)` stand for these, so a title that ends in one of them needs its number too.
 `show` says on the standard error if a value only refers to another entry, by {REF:...}. It does not say if an entry has expired.
 A path cannot tell you whether an entry is in the recycle bin. A merge can leave two groups with that name.
@@ -38,7 +41,7 @@ options: --key-file PATH  the key file that belongs to the password
          --no-password    the file has no password, only a key file
          --numbers        list only numbers. If paths exceed 64 MiB, use this and then show FILE --number N
          --number N       the entry with this number, and with this title or path if that is given too
-         --reveal         print hidden values too, such as the password
+         --reveal         print hidden names and values too, including passwords
          --history        print the earlier versions of the entry too, and their earlier versions
          --group PATH     add the entry to this group, and not to the outermost one
          --password       change the password of the entry
@@ -70,7 +73,7 @@ or a second `add` makes a second entry. If FILE is gone, give a copy of the righ
 changes nothing, name such files and leave them there: delete them when you have what you need.
 
 A merge in KeePassXC can lose a password, an earlier version or an attachment without a word, also with right clocks. So keep
-both originals outside sync. Check older input versions separately. An edit advances the entry's
+both originals outside sync. Use `lost A B MERGED` to check current and earlier versions. An edit advances the entry's
 own modification time. A move also advances its last move time. If the entry itself is ahead of the clock, a change in
 another program can lose until then. History does not set the time.
 If `edit` or `remove` warns about history, a copy with that version current can bring back the old password.

@@ -87,7 +87,7 @@ def resealed(i):
             "or the merge added nothing new. Check for a backup from before the merge.")
 
 
-def lost(program, *args, covered=(), password=b"pass\n" * 3, status=0, output=subprocess.PIPE, error=None, single=False):
+def lost(program, *args, covered=(), password=b"pass\n" * 3, status=0, output=subprocess.PIPE, error=None, single=False, combinations=None):
     if covered:
         assert status in (1, 5)
     before = {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in Path.cwd().iterdir() if p.is_file()}
@@ -107,6 +107,11 @@ def lost(program, *args, covered=(), password=b"pass\n" * 3, status=0, output=su
     assert not result.stderr, result.stderr
     lines = text.decode().splitlines()
     assert lines.pop() == warning
+    missing = [line for line in lines if "combination missing" in line]
+    if combinations is not None:
+        assert missing == combinations, (missing, combinations)
+    # The remaining assertions compare the separate per-value report.
+    lines = [line for line in lines if "combination missing" not in line]
     earlier = sum(", earlier version " in line for line in lines)
     if earlier:
         assert lines.pop() == f"Missing values from earlier versions, counted once per copy and entry: {earlier}. Keep the originals."
@@ -294,6 +299,20 @@ def judge(program, sources, timelines, counts, changed):
         elif all(
                 has(source, uid, version) for uid, versions in result.items() for version in versions):
             warnings.append(resealed(i))
+    current_states, earlier_states = [], []
+    for copy, source in enumerate(timelines, 1):
+        for row, (uid, versions) in enumerate(source.items(), 1):
+            present = [normalized(v)[1] for v in result.get(uid, [])]
+            for n, page in enumerate([versions[-1], *versions[:-1]]):
+                state = normalized(page)[1]
+                if state not in present:
+                    present.append(state)
+                    label = f"Copy {copy}, entry {row}"
+                    if n:
+                        earlier_states.append(f"{label}, earlier version {n}: combination missing from MERGED and its history.")
+                    else:
+                        current_states.append(f"{label}: current combination missing from MERGED and its history.")
+    combinations = current_states + earlier_states
     accounted = live | older | {key for source in sources for _, _, key in source}
     for copy, path in enumerate(("A", "B"), 1):
         seen = accounted.copy()
@@ -304,18 +323,18 @@ def judge(program, sources, timelines, counts, changed):
                 known.append(f"Copy {copy}, entry {row}, earlier version {n}, {label}: missing from MERGED and its history")
                 seen.add(key)
     unclear = missing + history - replaced - len(urgent)
-    status = 5 if missing or urgent or signs else 1 if unclear or warnings or known else 0
+    status = 5 if missing or urgent or signs or current_states else 1 if unclear or warnings or known or earlier_states else 0
     counts["status", status] += 1
     summary = f"{totals['current']} current, {len(urgent)} older again, {replaced} replaced, {unclear} unclear."
     if urgent or unclear:
         summary += f" Of those needing a check, {missing} missing, {history - replaced} only in history."
-    got = lost(program, "--all", "A", "B", "M", status=status)
+    got = lost(program, "--all", "A", "B", "M", status=status, combinations=combinations)
     want = urgent + absent + signs + known + warnings + expected + [summary]
     assert want == got, (want, got)
     # Without --all the same lines, less what is current and routine.
     named = [line for i, line in enumerate(expected) if i not in routine]
     want = urgent + absent + signs + known + warnings + named + quiet(len(routine) - totals["current"]) + [summary]
-    got = lost(program, "A", "B", "M", status=status)
+    got = lost(program, "A", "B", "M", status=status, combinations=combinations)
     assert want == got, (want, got)
 
 

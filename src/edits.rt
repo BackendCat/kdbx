@@ -27,7 +27,7 @@ use super::settings::truth;
 use super::sizes::size_of;
 use super::standing::{Placed, Standing, Within, is_open, placed, stands_in, text_in_place};
 use super::times;
-use super::vault::{EntryField, Vault};
+use super::vault::{EntryField, ProtectedNames, Vault};
 use super::writing;
 use container::{Error, Feature, Place as Damage};
 use encoding::{from_base64, to_base64};
@@ -88,8 +88,14 @@ impl<'a> Document<'a> {
     pub fn viewed(self) -> Result<Viewed<'a>, Error>
         ensures { (it : _) → result ≡ Ok it → it ≡ self }
     {
-        let view = self.view()?;
-        Ok(Viewed { document: self, view })
+        Ok(self.viewed_with_names()?.0)
+    }
+
+    pub fn viewed_with_names(self) -> Result<(Viewed<'a>, ProtectedNames), Error>
+        ensures { (it : _) → result ≡ Ok it → it.0 ≡ self }
+    {
+        let (view, names) = self.view_with_names()?;
+        Ok((Viewed { document: self, view }, names))
     }
 
     /// Moves an entry into the recycle bin. The document gets one called `name` with the id `bin_id`, if it wants one and has

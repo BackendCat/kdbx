@@ -3,7 +3,7 @@
 use crate::Failure;
 use crate::report::print;
 use crate::shown::{contains, print_value, shown, shown_len};
-use kdbx::{Entry, EntryField, Vault};
+use kdbx::{Entry, EntryField, ProtectedNames, Vault};
 
 /// What stands in a path for a protected title, and for two of them.
 const HIDDEN: &[u8] = b"(protected)";
@@ -13,12 +13,12 @@ const MANY: &[u8] = b"(more than one title)";
 /// could print gigabytes.
 pub const MOST_PATHS: usize = 64 * 1024 * 1024;
 
-pub fn has_short_paths(vault: &Vault) -> bool {
+pub fn has_short_paths(vault: &Vault, marks: &ProtectedNames) -> bool {
     let mut lengths: Vec<usize> = Vec::with_capacity(vault.groups.len());
     let mut all = 0;
-    for group in &vault.groups {
+    for (index, group) in vault.groups.iter().enumerate() {
         // A group comes behind the one that it is in. The outermost one is in no path.
-        let length = group.parent.map_or(0, |parent| lengths[parent] + group.name.as_deref().map_or(0, shown_len) + 1);
+        let length = group.parent.map_or(0, |parent| lengths[parent] + shown_len(group_name(vault, marks, index, NameUse::Display)) + 1);
         lengths.push(length);
         all += length;
         if all > MOST_PATHS { return false; }
@@ -44,43 +44,51 @@ pub fn rows(vault: &Vault) -> Vec<Row> {
 }
 
 /// A line for each row: its number and its path.
-pub fn each_line(vault: &Vault, rows: &[Row], write: impl FnMut(String) -> Result<(), Failure>) -> Result<(), Failure> {
+pub fn each_line(vault: &Vault, marks: &ProtectedNames, rows: &[Row], write: impl FnMut(String) -> Result<(), Failure>) -> Result<(), Failure> {
     let width = rows.last().map(|row| row.number.to_string().len()).unwrap_or_default();
-    let line = |row: &Row| format!("{:width$}  {}", row.number, printed_path(vault, &vault.entries[row.index]));
+    let line = |row: &Row| format!("{:width$}  {}", row.number, printed_path(vault, marks, &vault.entries[row.index]));
     rows.iter().map(line).try_for_each(write)
 }
 
-pub fn has_text(vault: &Vault, entry: &Entry, text: &[u8]) -> bool {
-    let in_fields = entry.fields.iter().any(|field| {
+pub fn has_text(vault: &Vault, marks: &ProtectedNames, index: usize, text: &[u8]) -> bool {
+    let entry = &vault.entries[index];
+    let in_fields = entry.fields.iter().enumerate().any(|(slot, field)| {
         let is_own_name = !matches!(field.name.as_slice(), b"Title" | b"UserName" | b"Password" | b"URL" | b"Notes");
-        (is_own_name && contains(&field.name, text)) || (!is_hidden(field) && contains(&field.value, text))
+        (is_own_name && !marks.fields.contains(&(index, slot)) && contains(&field.name, text)) || (!is_hidden(field) && contains(&field.value, text))
     });
-    let mut names = group_names(vault, entry.group);
+    let mut names = group_names(vault, marks, entry.group, NameUse::Search);
     if let Title::Of(title) = title(&entry.fields) {
         names.push(title);
     }
-    in_fields || contains(&names.join(&b'/'), text) || entry.attachments.iter().any(|attachment| contains(&attachment.name, text))
+    in_fields || contains(&names.join(&b'/'), text) || entry.attachments.iter().enumerate().any(|(slot, file)| {
+        !marks.attachments.contains(&(index, slot)) && contains(&file.name, text)
+    })
 }
 
 /// The entries that the user can mean by this text. If it is the path of exactly one entry, that is meant, and none that has
 /// it as its title in another group. An entry whose title is not printed has only its number, and so has one whose title looks
 /// like that.
-pub fn named(vault: &Vault, rows: &[Row], text: &[u8]) -> Vec<Row> {
+pub fn named(vault: &Vault, marks: &ProtectedNames, rows: &[Row], text: &[u8]) -> Option<Vec<Row>> {
     if is_label(text) {
-        return Vec::new();
+        return Some(Vec::new());
     }
-    let is_path = |row: &&Row| printed_path(vault, &vault.entries[row.index]).as_bytes() == text;
+    let is_path = |row: &&Row| printed_path(vault, marks, &vault.entries[row.index]).as_bytes() == text;
     let by_path: Vec<Row> = rows.iter().filter(is_path).copied().collect();
     if by_path.len() == 1 {
-        return by_path;
+        return Some(by_path);
     }
-    rows.iter().filter(|row| is_printed_as(vault, &vault.entries[row.index], text)).copied().collect()
+    // A saved path from before group names were masked could otherwise
+    // redirect an edit to an unrelated entry with that literal title.
+    if by_path.is_empty() && text.contains(&b'/') && marks.groups.iter().any(|i| vault.groups[*i].parent.is_some()) {
+        return None;
+    }
+    Some(rows.iter().filter(|row| is_printed_as(vault, marks, &vault.entries[row.index], text)).copied().collect())
 }
 
 /// Whether this text is the title or the path of the entry, as they are printed.
-pub fn is_printed_as(vault: &Vault, entry: &Entry, text: &[u8]) -> bool {
+pub fn is_printed_as(vault: &Vault, marks: &ProtectedNames, entry: &Entry, text: &[u8]) -> bool {
     let is_title = matches!(title(&entry.fields), Title::Of(title) if shown(title).as_bytes() == text);
-    is_title || printed_path(vault, entry).as_bytes() == text
+    is_title || printed_path(vault, marks, entry).as_bytes() == text
 }
 
 /// Whether a text ends as the path of an entry does whose title is not printed.
@@ -89,9 +97,9 @@ pub fn is_label(text: &[u8]) -> bool {
 }
 
 /// The groups whose path is printed as this text. The outermost group has no path, so it is not among them.
-pub fn groups_at(vault: &Vault, text: &[u8]) -> Vec<usize> {
+pub fn groups_at(vault: &Vault, marks: &ProtectedNames, text: &[u8]) -> Vec<usize> {
     let is_meant = |index: &usize| {
-        vault.groups[*index].parent.is_some() && shown(&group_names(vault, *index).join(&b'/')).as_bytes() == text
+        vault.groups[*index].parent.is_some() && shown(&group_names(vault, marks, *index, NameUse::Display).join(&b'/')).as_bytes() == text
     };
     (0..vault.groups.len()).filter(is_meant).collect()
 }
@@ -117,14 +125,15 @@ fn title(fields: &[EntryField]) -> Title<'_> {
     }
 }
 
-pub fn printed_path(vault: &Vault, entry: &Entry) -> String {
-    path(vault, entry.group, &entry.fields)
+pub fn printed_path(vault: &Vault, marks: &ProtectedNames, entry: &Entry) -> String {
+    path(vault, marks, entry.group, &entry.fields, false)
 }
 
 /// The path of an entry with these fields in this group, as it is printed: the names of the groups and the title, with `/`
 /// between them. The outermost group is left out, as it has them all.
-pub fn path(vault: &Vault, group: usize, fields: &[EntryField]) -> String {
-    let mut names = group_names(vault, group);
+pub fn path(vault: &Vault, marks: &ProtectedNames, group: usize, fields: &[EntryField], reveal: bool) -> String {
+    let mode = if reveal { NameUse::Reveal } else { NameUse::Display };
+    let mut names = group_names(vault, marks, group, mode);
     names.push(path_title(fields));
     shown(&names.join(&b'/'))
 }
@@ -137,22 +146,34 @@ fn path_title(fields: &[EntryField]) -> &[u8] {
     }
 }
 
-fn group_names<'a>(vault: &'a Vault, index: usize) -> Vec<&'a [u8]> {
+#[derive(Clone, Copy)]
+enum NameUse { Display, Search, Reveal }
+
+fn group_name<'a>(vault: &'a Vault, marks: &ProtectedNames, index: usize, mode: NameUse) -> &'a [u8] {
+    if marks.groups.contains(&index) {
+        match mode {
+            NameUse::Display => return HIDDEN,
+            NameUse::Search => return b"",
+            NameUse::Reveal => {}
+        }
+    }
+    vault.groups[index].name.as_deref().unwrap_or_default()
+}
+
+fn group_names<'a>(vault: &'a Vault, marks: &ProtectedNames, mut index: usize, mode: NameUse) -> Vec<&'a [u8]> {
     let mut names = Vec::new();
-    let mut group = &vault.groups[index];
-    while let Some(parent) = group.parent {
-        names.push(group.name.as_deref().unwrap_or_default());
-        group = &vault.groups[parent];
+    while let Some(parent) = vault.groups[index].parent {
+        names.push(group_name(vault, marks, index, mode));
+        index = parent;
     }
     names.reverse();
     names
 }
 
 /// The path of an entry and all that is in it.
-pub fn details(vault: &Vault, index: usize, label: String, reveals: bool, with_history: bool) -> Result<(), Failure> {
-    let entry = &vault.entries[index];
+pub fn details(vault: &Vault, marks: &ProtectedNames, index: usize, label: String, reveals: bool, with_history: bool) -> Result<(), Failure> {
     print(label)?;
-    contents(vault, entry, reveals)?;
+    contents(vault, marks, index, reveals)?;
 
     let versions = versions(vault, index);
     if versions.is_empty() {
@@ -167,23 +188,23 @@ pub fn details(vault: &Vault, index: usize, label: String, reveals: bool, with_h
             Some(newer) => format!("earlier version {number}, of version {newer}"),
             None => format!("earlier version {number}"),
         })?;
-        contents(vault, version.entry, reveals)?;
+        contents(vault, marks, index + number, reveals)?;
     }
     Ok(())
 }
 
 /// A line for each printed value that is not what it looks like: it refers to a value of another entry, which is not looked up.
 /// This says nothing of what a hidden value is beside that.
-pub fn references(vault: &Vault, index: usize, with_history: bool) -> Vec<String> {
-    let line = |place: String, field: &EntryField| {
-        format!("{place}{} is no value of its own: it refers to another entry by {{REF:...}}, which is not looked up here", shown(&field.name))
-    };
-    let own = &vault.entries[index].fields;
-    let mut lines: Vec<String> = own.iter().filter(|it| refers(&it.value)).map(|it| line(String::new(), it)).collect();
-    if with_history {
-        for (number, version) in (1..).zip(&versions(vault, index)) {
-            let those = version.entry.fields.iter().filter(|it| refers(&it.value));
-            lines.extend(those.map(|it| line(format!("earlier version {number}: "), it)));
+pub fn references(vault: &Vault, marks: &ProtectedNames, index: usize, with_history: bool) -> Vec<String> {
+    let mut lines = Vec::new();
+    let count = if with_history { versions(vault, index).len() } else { 0 };
+    for number in 0..=count {
+        let place = if number == 0 { String::new() } else { format!("earlier version {number}: ") };
+        for (slot, field) in vault.entries[index + number].fields.iter().enumerate() {
+            if refers(&field.value) {
+                let name = field_name(marks, index + number, slot, field, false);
+                lines.push(format!("{place}{name} is no value of its own: it refers to another entry by {{REF:...}}, which is not looked up here"));
+            }
         }
     }
     lines
@@ -198,25 +219,33 @@ fn refers(value: &[u8]) -> bool {
     })
 }
 
-struct Version<'a> {
-    entry: &'a Entry,
+struct Version {
     /// The number of the version that this is an earlier version of. `None` stands for the entry itself.
     of: Option<usize>,
 }
 
 /// All earlier versions of an entry, also those of its versions. They follow it in the vault, before any other entry.
-fn versions<'a>(vault: &'a Vault, index: usize) -> Vec<Version<'a>> {
+fn versions(vault: &Vault, index: usize) -> Vec<Version> {
     let mut versions = Vec::new();
     for entry in &vault.entries[index + 1..] {
         let Some(newer) = entry.version_of else { break };
-        versions.push(Version { entry, of: if newer == index { None } else { Some(newer - index) } });
+        versions.push(Version { of: if newer == index { None } else { Some(newer - index) } });
     }
     versions
 }
 
-fn contents(vault: &Vault, entry: &Entry, reveals: bool) -> Result<(), Failure> {
-    for field in &entry.fields {
-        let name = shown(&field.name);
+fn field_name(marks: &ProtectedNames, index: usize, slot: usize, field: &EntryField, reveal: bool) -> String {
+    if !reveal && marks.fields.contains(&(index, slot)) {
+        format!("(protected field {})", slot + 1)
+    } else {
+        shown(&field.name)
+    }
+}
+
+fn contents(vault: &Vault, marks: &ProtectedNames, index: usize, reveals: bool) -> Result<(), Failure> {
+    let entry = &vault.entries[index];
+    for (slot, field) in entry.fields.iter().enumerate() {
+        let name = field_name(marks, index, slot, field, reveals);
         if is_hidden(field) && !reveals {
             let state = if field.value.is_empty() { "(empty)" } else { "(hidden, `--reveal` prints it)" };
             print(format!("  {name}: {state}"))?;
@@ -228,9 +257,14 @@ fn contents(vault: &Vault, entry: &Entry, reveals: bool) -> Result<(), Failure> 
         };
         print_value(&name, value)?;
     }
-    for attachment in &entry.attachments {
+    for (slot, attachment) in entry.attachments.iter().enumerate() {
         let count = vault.binaries[attachment.binary].len();
-        print(format!("  attachment: {}, {count} bytes", shown(&attachment.name)))?;
+        let name = if !reveals && marks.attachments.contains(&(index, slot)) {
+            format!("(protected attachment {})", slot + 1)
+        } else {
+            shown(&attachment.name)
+        };
+        print(format!("  attachment: {name}, {count} bytes"))?;
     }
     Ok(())
 }

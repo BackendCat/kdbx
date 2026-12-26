@@ -24,14 +24,14 @@ Start in an empty folder. The archive includes `example.kdbx`. Everything in it 
 <!-- script -->
 ```sh
 (
-if test -e kdbx-0.8.0-linux-x86_64; then
-  echo "kdbx-0.8.0-linux-x86_64 already exists. Start in an empty folder." >&2
+if test -e kdbx-0.8.1-linux-x86_64; then
+  echo "kdbx-0.8.1-linux-x86_64 already exists. Start in an empty folder." >&2
   exit 1
 fi
-curl -fLO --fail-early "https://github.com/BackendCat/kdbx/releases/download/v0.8.0/kdbx-0.8.0-linux-x86_64.tar.gz{,.sha256}" &&
-sha256sum --quiet -c kdbx-0.8.0-linux-x86_64.tar.gz.sha256 &&
-tar -xf kdbx-0.8.0-linux-x86_64.tar.gz &&
-cd kdbx-0.8.0-linux-x86_64 &&
+curl -fLO --fail-early "https://github.com/BackendCat/kdbx/releases/download/v0.8.1/kdbx-0.8.1-linux-x86_64.tar.gz{,.sha256}" &&
+sha256sum --quiet -c kdbx-0.8.1-linux-x86_64.tar.gz.sha256 &&
+tar -xf kdbx-0.8.1-linux-x86_64.tar.gz &&
+cd kdbx-0.8.1-linux-x86_64 &&
 printf 'demo-only\n' | ./kdbx_cli list example.kdbx &&
 printf 'demo-only\n' | ./kdbx_cli show example.kdbx Work/Mail
 )
@@ -55,7 +55,7 @@ Anyone who gets a copy knows how to open it. In KeePassXC create a database with
 choose KDBX 4 in the encryption settings and close it. If you saved it as `Passwords.kdbx` in your home folder,
 run these commands from the folder where you unpacked the release. Use a terminal so the script hides what you type.
 
-    cd kdbx-0.8.0-linux-x86_64
+    cd kdbx-0.8.1-linux-x86_64
     ./kdbx.sh add "$HOME/Passwords.kdbx" Backup
     ./kdbx.sh list "$HOME/Passwords.kdbx"
 
@@ -73,7 +73,7 @@ Start in the folder where you unpacked the release. Put a test copy named
 Enter the file password at each prompt.
 
 ```sh
-cd kdbx-0.8.0-linux-x86_64
+cd kdbx-0.8.1-linux-x86_64
 ./kdbx.sh list "../Phone copy.kdbx"
 ./kdbx.sh show "../Phone copy.kdbx" --number 1
 ```
@@ -111,15 +111,20 @@ Running `lost` on just the merged file can give 0 even when a password is gone.
 |---|---|
 | `list FILE`, `find FILE TEXT` | Number and path of each entry, or of those that show this text. |
 | `list --numbers FILE` | One entry number per line, even when paths are too long to list. |
-| [`lost A B MERGED`](docs/lost.md) | Checks the fields and attachments of both originals after one merge. |
+| [`lost A B MERGED`](docs/lost.md) | Checks that the fields and attachments of each version survived together after one merge. |
 | `lost FILE` | Checks for values put back, live entries or groups marked deleted and newly empty passwords, one-time code secrets or attachments. |
-| `show FILE ENTRY` | One entry. `--reveal` prints hidden values too, `--history` the earlier versions. |
+| `show FILE ENTRY` | One entry. `--reveal` prints hidden names and values too, `--history` the earlier versions. |
 | `add FILE TITLE` | A new entry, in `--group PATH`, with `--user-name TEXT` and `--url TEXT`. |
 | `edit FILE ENTRY` | Changes `--title`, `--user-name`, `--url` or the `--password`. |
 | `remove FILE ENTRY` | Moves the entry to the recycle bin. |
 | `generate` | Prints a random password. `add` and `edit` take `--generate` to draw one, and all three `--length N`. |
 
 ENTRY is a title or path as `list` prints it, `--number N`, or both, which must fit. List again after any change or sync, as a number can be another entry then. `--help` has the rest.
+
+`list` and `find` hide protected group, field and attachment names. `find` skips those names when searching.
+To see them for entry 2, use `./kdbx.sh show --reveal FILE --number 2` in a private terminal. This also prints passwords.
+Add `--history` for earlier versions. List again after upgrading. With protected group names in paths,
+a title containing `/` needs the full listed path or the entry number.
 
 If the [paths exceed 64 MiB](docs/guarantees.md#long-paths), run `./kdbx.sh list --numbers FILE`.
 Use `./kdbx.sh show FILE --number 2` to check entry 2 before editing it.
@@ -209,7 +214,7 @@ fn with_password(file: &[u8], secret: &Secret, title: &[u8], new: &[u8], now: u6
 
 ## Install
 
-The [example](#the-program) checks the download against the supplied checksum. This alone cannot tell who built it. To check [the build](.github/workflows/release.yml) before unpacking, use [gh](https://cli.github.com) 2.68 or later with `gh auth login` and `gh attestation verify kdbx-0.8.0-linux-x86_64.tar.gz --repo BackendCat/kdbx --signer-workflow BackendCat/kdbx/.github/workflows/release.yml --source-ref refs/tags/v0.8.0`.
+The [example](#the-program) checks the download against the supplied checksum. This alone cannot tell who built it. To check [the build](.github/workflows/release.yml) before unpacking, use [gh](https://cli.github.com) 2.68 or later with `gh auth login` and `gh attestation verify kdbx-0.8.1-linux-x86_64.tar.gz --repo BackendCat/kdbx --signer-workflow BackendCat/kdbx/.github/workflows/release.yml --source-ref refs/tags/v0.8.1`.
 
 Or build and prove it:
 
@@ -224,7 +229,7 @@ bazel_dep(name = "kdbx")
 git_override(
     module_name = "kdbx",
     remote = "https://github.com/BackendCat/kdbx.git",
-    tag = "v0.8.0",
+    tag = "v0.8.1",
 )
 
 bazel_dep(name = "passhash")

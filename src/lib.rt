@@ -38,8 +38,8 @@ pub use content::{Content, MOST_PIECES, read_content};
 pub use document::Document;
 pub use edits::{Edit, Viewed};
 pub use expected::HistoryLimits;
-pub use survival::{Disposition, Inventory, Report, Survival, compare, disposition, inventory};
-pub use vault::{Attachment, Entry, EntryField, Group, Vault, read_vault};
+pub use survival::{Disposition, Inventory, Report, Survival, compare, disposition, inventory, inventory_with_names};
+pub use vault::{Attachment, Entry, EntryField, Group, ProtectedNames, Vault, read_vault, read_with_names};
 
 // A proof over arbitrary calls. This helper runs no additional checks on a user's save.
 #[cfg(test)]

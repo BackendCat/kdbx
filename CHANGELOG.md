@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.1
+
+- Protected group, field and attachment names could appear on screen without `--reveal`.
+  The commands now hide them and skip them in searches. Use `show --reveal FILE --number N` in private.
+- `lost A B MERGED` could return 0 when a password and recovery code survived only in separate versions.
+  It now checks [whole combinations](docs/lost.md#read-the-result) too. A missing current combination gives 5.
+  A missing earlier one gives 1 unless another warning gives 5. File formats are unchanged.
+- Library callers displaying names can use `read_with_names`, `Document::view_with_names`,
+  `Document::viewed_with_names` and `inventory_with_names`. Each returns the usual result
+  together with `ProtectedNames`, indexed by position in that view.
+
 ## 0.8.0
 
 - Files work in both 0.7.0 and 0.8.0. Keep a checked copy outside sync.

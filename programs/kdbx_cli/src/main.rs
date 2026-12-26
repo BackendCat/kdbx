@@ -14,7 +14,7 @@ mod words;
 
 use arguments::{Call, NewPassword, Request, Selector, Task, USAGE, Values, request};
 use kdbx::{
-    Document, EntryField, Error, Fresh, Limits, Secret, Vault, new_id, open, read_content, read_vault,
+    Document, EntryField, Error, Fresh, Limits, Secret, Vault, new_id, open, read_content, read_with_names, ProtectedNames,
 };
 use listing::{Row, details, groups_at, has_short_paths, has_text, is_label, is_printed_as, each_line, named, path, printed_path, references, rows};
 use password::{end_of_input, generated, new_password, password};
@@ -30,7 +30,7 @@ use std::time::{Duration, SystemTime};
 use words::in_words;
 
 /// That of `MODULE.bazel`.
-const VERSION: &str = "0.8.0";
+const VERSION: &str = "0.8.1";
 
 /// Linux's number for the setting that says whether a crash of this process may leave a file of its memory.
 const SET_DUMPABLE: u32 = 4;
@@ -125,36 +125,36 @@ fn look(task: &Task, file: Vec<u8>, secret: &Secret) -> Result<(), Failure> {
     drop(file);
     let content = read_content(&text)?;
     std::alloc::release_kept();
-    let vault = read_vault(&content)?;
+    let (vault, marks) = read_with_names(&content)?;
     drop(content);
     let mut rows = rows(&vault);
     match task {
         Task::Numbers => rows.iter().try_for_each(|row| print(row.number.to_string())),
         Task::Find(text) => {
-            needs_short_paths(&vault)?;
-            rows.retain(|row| has_text(&vault, &vault.entries[row.index], text));
+            needs_short_paths(&vault, &marks)?;
+            rows.retain(|row| has_text(&vault, &marks, row.index, text));
             if rows.is_empty() {
                 return Err(nothing_found());
             }
-            each_line(&vault, &rows, print)
+            each_line(&vault, &marks, &rows, print)
         }
         Task::Show { entry, reveals, with_history } => {
-            let (row, label) = the_row(&vault, rows, entry)?;
-            details(&vault, row.index, label, *reveals, *with_history)?;
-            for line in references(&vault, row.index, *with_history) {
+            let (row, label) = the_row(&vault, &marks, rows, entry, *reveals)?;
+            details(&vault, &marks, row.index, label, *reveals, *with_history)?;
+            for line in references(&vault, &marks, row.index, *with_history) {
                 let _ = note(&line);
             }
             Ok(())
         }
         _ => {
-            needs_short_paths(&vault)?;
-            each_line(&vault, &rows, print)
+            needs_short_paths(&vault, &marks)?;
+            each_line(&vault, &marks, &rows, print)
         }
     }
 }
 
-fn needs_short_paths(vault: &Vault) -> Result<(), Failure> {
-    if has_short_paths(vault) {
+fn needs_short_paths(vault: &Vault, marks: &ProtectedNames) -> Result<(), Failure> {
+    if has_short_paths(vault, marks) {
         return Ok(());
     }
     Err(Failure::from("group and entry paths exceed 64 MiB. Use `list --numbers FILE`, then `show FILE --number N`".to_string()))
@@ -171,16 +171,16 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
     let document = document.on_prefix(&prefix)?;
     drop(opened.content);
     std::alloc::release_kept();
-    let viewed = document.viewed()?;
+    let (viewed, marks) = document.viewed_with_names()?;
     let document = viewed.document();
     let vault = viewed.vault();
     let rows = rows(vault);
 
     let (changed, message, time, history) = match task {
         Task::Add { group, title, values } => {
-            needs_short_paths(vault)?;
+            needs_short_paths(vault, &marks)?;
             let group = match group {
-                Some(path) => the_group(vault, path)?,
+                Some(path) => the_group(vault, &marks, path)?,
                 None => 0,
             };
             drop(rows);
@@ -191,7 +191,7 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
                     fields.push(EntryField { name: name.to_vec(), value: Vec::new(), is_protected: document.protects(name)? });
                 }
             }
-            let path = path(vault, group, &fields);
+            let path = path(vault, &marks, group, &fields, false);
             if path.len() > listing::MOST_PATHS / 2 {
                 return Err("the new path is too long to report twice. Shorten the group path or title".to_string().into());
             }
@@ -201,7 +201,7 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
             (changed, format!("the entry was added: {path}"), clock, None)
         }
         Task::Edit { entry, title, values } => {
-            let (row, path) = the_row(vault, rows, entry)?;
+            let (row, path) = the_row(vault, &marks, rows, entry, false)?;
             let path = save_label(row, path);
             let has = &vault.entries[row.index].fields;
             let fields = new_fields(document, has, title.as_ref(), values)?;
@@ -217,7 +217,7 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
             (edit.document, format!("the entry was changed: {path}\n{versions}"), edit.modified, history)
         }
         Task::Remove(entry) => {
-            let (row, path) = the_row(vault, rows, entry)?;
+            let (row, path) = the_row(vault, &marks, rows, entry, false)?;
             let path = save_label(row, path);
             let clock = now()?;
             let history = document.future_history(vault, row.index, clock);
@@ -314,24 +314,24 @@ fn read(path: &PathBuf) -> Result<Vec<u8>, Failure> {
     std::fs::read(path).map_err(|error| Failure::from(format!("{}: {error}", shown_path(path))))
 }
 
-fn the_group(vault: &Vault, path: &[u8]) -> Result<usize, Failure> {
-    match groups_at(vault, path).as_slice() {
+fn the_group(vault: &Vault, marks: &ProtectedNames, path: &[u8]) -> Result<usize, Failure> {
+    match groups_at(vault, marks, path).as_slice() {
         [index] => Ok(*index),
         [] => Err(Failure { message: "there is no such group".to_string(), status: NOT_FOUND }),
         _ => Err(Failure { message: "more than one group has this path".to_string(), status: NOT_FOUND }),
     }
 }
 
-fn the_row(vault: &Vault, mut rows: Vec<Row>, selector: &Selector) -> Result<(Row, String), Failure> {
+fn the_row(vault: &Vault, marks: &ProtectedNames, mut rows: Vec<Row>, selector: &Selector, reveal: bool) -> Result<(Row, String), Failure> {
     // A number alone requires neither path matching nor a list of alternatives.
     // Never ignore a second selector, even when the paths are too long.
     if let (Some(number), None) = (selector.number, &selector.text) {
-        if !has_short_paths(vault) {
+        if !has_short_paths(vault, marks) {
             let row = rows.into_iter().find(|row| row.number == number).ok_or_else(nothing_found)?;
             return Ok((row, format!("entry {number} (paths over 64 MiB omitted)")));
         }
     } else {
-        needs_short_paths(vault)?;
+        needs_short_paths(vault, marks)?;
     }
     let failure = |message: String| Failure { message, status: NOT_FOUND };
     if let Some(number) = selector.number {
@@ -340,11 +340,13 @@ fn the_row(vault: &Vault, mut rows: Vec<Row>, selector: &Selector) -> Result<(Ro
     if let Some(text) = &selector.text {
         if let (Some(number), [row]) = (selector.number, rows.as_slice()) {
             let entry = &vault.entries[row.index];
-            if !is_printed_as(vault, entry, text) {
-                return Err(failure(format!("the entry with the number {number} is another one: {}", printed_path(vault, entry))));
+            if !is_printed_as(vault, marks, entry, text) {
+                return Err(failure(format!("the entry with the number {number} is another one: {}", printed_path(vault, marks, entry))));
             }
         } else {
-            rows = named(vault, &rows, text);
+            rows = named(vault, marks, &rows, text).ok_or_else(|| failure(
+                "no such path. Some group names are hidden. Check `list` and use `--number N`".to_string()
+            ))?;
             if is_label(text) {
                 return Err(failure("this stands for a title that is not printed. Take the entry with `--number N`".to_string()));
             }
@@ -352,10 +354,14 @@ fn the_row(vault: &Vault, mut rows: Vec<Row>, selector: &Selector) -> Result<(Ro
     }
     match rows.as_slice() {
         [] => Err(nothing_found()),
-        [row] => Ok((*row, printed_path(vault, &vault.entries[row.index]))),
+        [row] => {
+            // Only the successful selection may use --reveal, never the diagnostics above or below.
+            let entry = &vault.entries[row.index];
+            Ok((*row, path(vault, marks, entry.group, &entry.fields, reveal)))
+        }
         _ => {
             let mut message = "more than one entry is meant. Take one with `--number N`:".to_string();
-            each_line(vault, &rows, |line| {
+            each_line(vault, marks, &rows, |line| {
                 message.push('\n');
                 message.push_str(&line);
                 Ok(())

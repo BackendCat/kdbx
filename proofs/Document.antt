@@ -5,7 +5,7 @@ from Prim.Native.Nat use ◌<◌
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_drop, drop_next
 from Rattle.kdbx.crate.needs use
-    document-are_alike-loop-i-preserved-goal, document-are_alike-returns-goal, document-impl-Document-a-seal-returns-goal, document-impl-Document-a-view-returns-goal
+    document-are_alike-loop-i-preserved-goal, document-are_alike-returns-goal, document-impl-Document-a-seal-returns-goal, document-impl-Document-a-view_with_names-returns-goal
 from Rattle.kdbx.specs use AreOpened, Each, IsBinary, IsContent, Reads, flat, binary_values
 from Rattle.kdbx.specs.Document use IsDocument, IsRestreamed, IsViewOf, rekeyed
 from RattleGenerated.Prelude use Some
@@ -22,8 +22,8 @@ document-are_alike-returns known _ =
         let there : i < length before = at_bound before i is_a in
         known.loop-i.invariant.3 i a b (grind only (there, known.loop-i-test.is, known.len-3.ensures.value)) is_a is_b)
 
-pub document-impl-Document-a-view-returns {𝓁} : document-impl-Document-a-view-returns-goal {𝓁}
-document-impl-Document-a-view-returns known vault found =
+pub document-impl-Document-a-view_with_names-returns {𝓁} : document-impl-Document-a-view_with_names-returns-goal {𝓁}
+document-impl-Document-a-view_with_names-returns known vault found =
     let document = known.args.self.now in
     let pieces = known.in_ok-pieces.field-0 in
     let opened = known.in_ok-opened.field-0 in
@@ -36,7 +36,7 @@ document-impl-Document-a-view-returns known vault found =
     let is_fields : known.deref.result.now ≡ document.fields = grind with_elements in
     let is_values : known.deref-3.result.now ≡ opened = grind with_elements in
     let is_opened : known.deref-4.result.now ≡ opened = grind with_elements in
-    let same : record { groups = groups; entries = entries; binaries = binaries } ≡ vault = grind only found in
+    let same : record { groups = groups; entries = entries; binaries = binaries } ≡ vault.0 = grind only found in
     let is_there : groups ≢ [] = grind with_elements in
     subst (λ it. IsViewOf document it) same
       (pieces, (nodes, (opened,

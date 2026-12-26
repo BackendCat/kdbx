@@ -20,7 +20,7 @@ else
     tools/unproved.sh programs/kdbx_cli
   fi
 fi
-for script in expected writing edits program saving whole revisions; do
+for script in expected writing edits program names saving whole revisions; do
   "${PYTHON:-python3}" -B "tests/$script.py"
 done
 "${PYTHON:-python3}" -B tests/compare.py "$@"

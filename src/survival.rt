@@ -16,7 +16,7 @@ use super::outline::{outline, text_in};
 use super::places::{BIN, ID, MODIFIED, NO_ID, same};
 use encoding::from_base64;
 use super::standing::{Placed, Standing, Within, placed};
-use super::{Attachment, Content, Entry, EntryField, Error, Place, Vault, read_vault};
+use super::{Attachment, Content, Entry, EntryField, Error, Place, ProtectedNames, Vault, read_with_names};
 
 const DAMAGED: Error = Error::Damaged(Place::Document);
 
@@ -33,10 +33,20 @@ pub fn inventory<'a>(content: &Content<'a>) -> Result<Inventory<'a>, Error>
             → Numbered (placed_from types.places-ID outside content.now.pieces) (length it.vault.entries) it.ids
     }
 {
-    let vault = read_vault(content)?;
+    Ok(inventory_with_names(content)?.0)
+}
+
+pub fn inventory_with_names<'a>(content: &Content<'a>) -> Result<(Inventory<'a>, ProtectedNames), Error>
+    ensures view { (it : _) → result ≡ Ok it → specs.IsVault content.now it.0.vault }
+    ensures ids {
+        (it : _) → result ≡ Ok it
+            → Numbered (placed_from types.places-ID outside content.now.pieces) (length it.0.vault.entries) it.0.ids
+    }
+{
+    let (vault, names) = read_with_names(content)?;
     let locations = placed(Standing::new(), &content.pieces.cursor(), &ID).ok_or(DAMAGED)?;
     let ids = identities(&locations, vault.entries.len())?;
-    Ok(Inventory { vault, ids })
+    Ok((Inventory { vault, ids }, names))
 }
 
 // A UUID can follow the history of its entry. Index by the entry number

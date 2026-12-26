@@ -48,6 +48,9 @@ tests/run.sh
 - `tests/revisions.py` merges copies with `keepassxc-cli` and looks at what is left, and checks how the program waits for a time just ahead.
 - Run `python3 tests/survival.py "$PWD/bazel-bin/programs/kdbx_cli/kdbx_cli" --rounds 25` separately with KeePassXC 2.8.0.
   It checks `lost` against the originals and the result of each merge.
+- Run `python3 tests/histories.py "$PWD/bazel-bin/programs/kdbx_cli/kdbx_cli" "$(command -v keepassxc-cli)"`
+  to check 20 histories against a direct search. Add `--rounds 20000 --jobs 4` for a longer run.
+  Replay a reported seed with `--start N --rounds 1`.
 - `tests/year.py` replays a year of changes and conflict copies. `tests/run.sh` leaves it out, as it takes some minutes.
 - `tests/compare.py` compares with pykeepass, and with files that KeePassXC saves if `keepassxc-cli` is there. `tests/run.sh FOLDER` adds
   the test files of the [keepass](https://github.com/sseemayer/keepass-rs) crate, `tests/resources` in its repository.

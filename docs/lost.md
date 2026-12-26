@@ -63,6 +63,10 @@ For entry 2 in copy 1, run `./kdbx.sh show result/A --number 2`. Use the number
 reported for each unchanged file. Inspect the entries and their histories
 in a trusted editor.
 
+- **Current combination missing** means no single version in MERGED has
+  all the fields and attachments of the original entry together. A
+  password may survive in one version and its recovery code in another.
+  Take both from the same original version if you need that pair.
 - **Missing** means MERGED has the value neither in the entry nor in its
   history. Only your copies still have it.
 - If an **entry or group also has a deletion record**, keep a separate
@@ -92,7 +96,7 @@ Group numbers count from 1 in file order, including the root.
   earlier merge can have lost the newer value.
 
 **1 - Look when you have a minute. Keep the copies until then.**
-Every current value of your copies is still in MERGED or its history.
+Every current combination in your copies is still in MERGED or its history.
 
 - **The later edit won** or **the files cannot tell which edit is newer**:
   two devices may have changed the same value. One is current, the other
@@ -101,8 +105,8 @@ Every current value of your copies is still in MERGED or its history.
 - A date that **cannot be right** is later than now, or than the time
   the file was saved. A clock was wrong, so the older edit may have won.
 - An entry **moved to the recycle bin**: look there before emptying it.
-- An **earlier version** is missing. It can be the only copy of an old
-  password. Keep the original.
+- A value or combination from an **earlier version** is missing.
+  The original may hold the only copy of a password and the code that went with it.
 
 To find earlier version 1 of entry 2 in copy 1, run
 `./kdbx.sh show --history result/A --number 2`. Use a trusted editor to
@@ -121,11 +125,24 @@ or a clock that is some minutes wrong, can look like a later edit.
 of merged entry 1. Other protected fields are named too. The rest is
 counted, and `--all` shows each with the date in UTC.
 This includes notes, user names, addresses, titles and custom fields.
-Each value from source history also occurs somewhere in the result.
+Every combination in the originals, including history, survives.
 
-**Values are checked one by one, not as a pair.** A password and its
-recovery code can end up in different versions of the entry. If you
-changed both, look at them together. The check does not follow references
+**What counts as one combination?** Take all the fields and attachments
+of one entry at one time. Match each name with its value or file bytes.
+The same entry UUID in MERGED must have exactly those pairs together,
+either now or in one earlier version. Repeated pairs count. Order, group,
+modification time and protection can differ. A missing Title, UserName,
+Password, URL or Notes counts as an empty field because KeePassXC can
+add it on save. A missing custom field differs from an empty one.
+The separate check for individual values still requires each field,
+even a standard field with an empty value.
+
+For each copy and entry, `lost` reports a missing combination once,
+preferring the current version, then the first occurrence in file order.
+The totals count individual values. A separate check for versions in
+MERGED that no original has also compares modification times.
+
+The check does not follow references
 or test whether a login works. It does not compare Auto-Type settings
 or CustomData. Check those separately if you rely on them.
 

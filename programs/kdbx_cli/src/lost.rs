@@ -2,7 +2,7 @@
 
 use crate::listing::{Row, rows};
 use crate::{Failure, password, print};
-use kdbx::{Disposition, Inventory, Limits, Secret, Survival, compare, disposition, inventory, open, read_content};
+use kdbx::{Disposition, Inventory, Limits, Secret, Survival, compare, disposition, inventory_with_names, ProtectedNames, open, read_content};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fs::File;
@@ -25,18 +25,20 @@ Copy 1 is A, copy 2 is B. Give each file its own password in order, even when eq
 Skip key-only files. After the last password, scripts must end input. Extra input gives status 2.
 With no passwords to read, input stays untouched. Use -- before paths that start with a dash.
 Compare every current field and attachment by UUID, name and bytes. Use --all for current matches too.
+Check each combination of fields and attachments together, including earlier versions under that UUID.
+Combinations ignore order, group, time and protection. An absent standard field counts as empty
+for combinations and versions only. Individual field checks still require the field.
 Find earlier versions with show --history FILE --number N. Keep both originals.
 Use list --numbers on the unchanged files for entry numbers. Check reference targets and clocks separately.
-Exit 5: at least one original lacks a sign found in MERGED, a current value is gone from MERGED
+Exit 5: at least one original lacks a sign found in MERGED, a current value or combination is gone from MERGED
 and its history, a value went back, an older edit won by date, or MERGED has a version no source has.
 Exit 1: both copies changed a value that MERGED keeps in history, an entry moved into a bin,
-missing values from source history, repeated sources, a copy holding
+missing values or combinations from source history, repeated sources, a copy holding
 every MERGED version or a sign above that every original already shows. Exit 5 takes priority.
-Exit 0: each value is current or in MERGED history after an apparent replacement.
+Exit 0: all combinations survive. Each value is current or in MERGED history after an apparent replacement.
 An earlier merge can look like a later edit. If a password named here is the one you use now, take it back from
 history. Use --all to check other replacements.
-Values are checked one by one, not as a pair: a password and its recovery code can end up in different versions.
-A whole earlier version can be gone. Earlier merges can hide a loss.
+Earlier merges can hide a loss.
 Exit 3 for wrong credentials, 2 for other failures. Discard any partial output.";
 
 const REVIEW: u8 = 1;
@@ -56,6 +58,7 @@ struct Input {
 struct Bytes(Vec<u8>);
 
 struct CopyView<'a> {
+    names: ProtectedNames,
     items: Inventory<'a>,
     places: Disposition,
     current: BTreeMap<Vec<u8>, Row>,
@@ -275,7 +278,7 @@ fn view<'a>(bytes: &'a Bytes, latest: u64, warned: &mut bool) -> Result<CopyView
             .map_err(|_| "cannot write the progress message".to_string())?;
         *warned = true;
     }
-    let items = inventory(&content).map_err(|_| "cannot read every entry and UUID".to_string())?;
+    let (items, names) = inventory_with_names(&content).map_err(|_| "cannot read every entry and UUID".to_string())?;
     let mut bins = Vec::new();
     if let Some(group) = places.bin {
         bins.push(group);
@@ -289,7 +292,7 @@ fn view<'a>(bytes: &'a Bytes, latest: u64, warned: &mut bool) -> Result<CopyView
         stamps[index] = if seen[index] { None } else { seconds };
         seen[index] = true;
     }
-    let mut view = CopyView { items, places, current: BTreeMap::new(), stamps, latest, bins };
+    let mut view = CopyView { names, items, places, current: BTreeMap::new(), stamps, latest, bins };
     for row in rows(&view.items.vault) {
         if let Some(other) = view.current.insert(view.items.ids[row.index].clone(), row) {
             return Err(format!("entries {} and {} share a UUID", other.number, row.number).into());
@@ -310,6 +313,11 @@ fn view<'a>(bytes: &'a Bytes, latest: u64, warned: &mut bool) -> Result<CopyView
 #[derive(Eq, Ord, PartialEq, PartialOrd)]
 struct Version<'a> {
     time: Option<u64>,
+    combination: Combination<'a>,
+}
+
+#[derive(Eq, Ord, PartialEq, PartialOrd)]
+struct Combination<'a> {
     fields: Vec<(&'a [u8], &'a [u8])>,
     files: Vec<(&'a [u8], &'a [u8])>,
 }
@@ -328,7 +336,7 @@ impl CopyView<'_> {
         }
         fields.sort_unstable();
         files.sort_unstable();
-        Version { time: self.stamps[index], fields, files }
+        Version { time: self.stamps[index], combination: Combination { fields, files } }
     }
 
     fn versions(&self, index: usize) -> impl Iterator<Item = Version<'_>> {
@@ -383,11 +391,18 @@ impl CopyView<'_> {
         }
     }
 
+    fn field_kind(&self, index: usize, slot: usize) -> &'static str {
+        if self.names.fields.contains(&(index, slot)) {
+            return "protected field";
+        }
+        field_kind(&self.items.vault.entries[index].fields[slot])
+    }
+
     fn slots(&self, index: usize) -> impl Iterator<Item = (&'static str, usize, Value<'_>)> {
         let vault = &self.items.vault;
         let entry = &vault.entries[index];
-        let fields = entry.fields.iter().enumerate().map(|(i, f)| {
-            (field_kind(f), i + 1, Value { name: &f.name, bytes: &f.value, attachment: false })
+        let fields = entry.fields.iter().enumerate().map(move |(i, f)| {
+            (self.field_kind(index, i), i + 1, Value { name: &f.name, bytes: &f.value, attachment: false })
         });
         fields.chain(entry.attachments.iter().enumerate().map(|(i, f)| {
             ("attachment", i + 1, Value { name: &f.name, bytes: vault.binaries[f.binary], attachment: true })
@@ -611,6 +626,7 @@ impl Summary {
                 _ => continue,
             };
             if result.newly_empty(row.index, previous, &value) {
+                let label = if result.names.fields.contains(&(previous, slot - 1)) { "protected field" } else { label };
                 self.warning(shared(&value), format!("{entry} {n}, {label} is now empty or absent. Check earlier version {version}, field {slot}."));
             }
         }
@@ -623,9 +639,8 @@ impl Summary {
         let vault = &merged.items.vault;
         for row in rows(vault) {
             if merged.history(row.index).len() < 2 { continue; }
-            let entry = &vault.entries[row.index];
-            let mut check = |kind: &str, slot: usize, value: Value<'_>| {
-                if !value.put_back(merged, row.index) { return; }
+            for (kind, slot, value) in merged.slots(row.index) {
+                if !value.put_back(merged, row.index) { continue; }
                 let label = format!("{place} {}, {kind} {slot}", row.number);
                 let shows = |source: &CopyView<'_>| source.current.get(&merged.items.ids[row.index])
                     .is_some_and(|it| value.at(source, it.index) == Some(value.bytes) && value.put_back(source, it.index));
@@ -634,12 +649,6 @@ impl Summary {
                 } else {
                     self.signs.push(format!("{label}: an older value is current again. Check the history."));
                 }
-            };
-            for (i, field) in entry.fields.iter().enumerate() {
-                check(field_kind(field), i + 1, Value { name: &field.name, bytes: &field.value, attachment: false });
-            }
-            for (i, file) in entry.attachments.iter().enumerate() {
-                check("attachment", i + 1, Value { name: &file.name, bytes: vault.binaries[file.binary], attachment: true });
             }
         }
     }
@@ -671,6 +680,21 @@ impl Summary {
             let label = format!("Copy {number}, entry {row}");
             let id = &source.items.ids[index];
             let found = merged.current.get(id);
+            // A different version may witness each individual value. Require
+            // one witness for the whole combination too, regardless of time.
+            let mut seen = BTreeSet::new();
+            if let Some(target) = found {
+                seen.extend(merged.versions(target.index).map(|v| v.combination));
+            }
+            for (n, version) in source.versions(index).enumerate() {
+                if seen.insert(version.combination) {
+                    if n == 0 {
+                        self.signs.push(format!("{label}: current combination missing from MERGED and its history."));
+                    } else {
+                        self.known.push(format!("{label}, earlier version {n}: combination missing from MERGED and its history."));
+                    }
+                }
+            }
             // Current values already get a report, including those in another source.
             // Index only this UUID. Keep one location per missing value in this copy.
             if !source.history(index).is_empty() {
@@ -765,15 +789,9 @@ impl Summary {
                     self.lines.push(line);
                 }
             };
-            let entry = &source.items.vault.entries[index];
-            for (i, verdict) in report.fields.iter().enumerate() {
-                let field = &entry.fields[i];
-                item(field_kind(field), i + 1, Value { name: &field.name, bytes: &field.value, attachment: false }, *verdict);
-            }
-            for (i, verdict) in report.attachments.iter().enumerate() {
-                let file = &entry.attachments[i];
-                let bytes = source.items.vault.binaries[file.binary];
-                item("attachment", i + 1, Value { name: &file.name, bytes, attachment: true }, *verdict);
+            let verdicts = report.fields.iter().chain(report.attachments.iter());
+            for ((kind, slot, value), verdict) in source.slots(index).zip(verdicts) {
+                item(kind, slot, value, *verdict);
             }
         }
         if self.checked == counted {

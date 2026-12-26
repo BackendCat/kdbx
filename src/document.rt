@@ -8,7 +8,7 @@ ghost { from std.List use map };
 
 use super::content::{Content, read_content};
 use super::events::{decoded_len, is_protected, only_text, protected, same_events};
-use super::vault::{STREAM_KEY, Vault, binaries, protected_values, read_document, streamed};
+use super::vault::{ProtectedNames, STREAM_KEY, Vault, binaries, protected_values, read_document, streamed};
 use container::{Error, Field, Fresh, Header, Limits, Place, Secret, read_fields, seal_owned, write_fields};
 use encoding::to_base64;
 use xml::{Piece, Tape};
@@ -75,16 +75,23 @@ impl<'a> Document<'a> {
     pub fn view(&self) -> Result<Vault<'a>, Error>
         ensures { (vault : _) → result ≡ Ok vault → IsViewOf self.now vault }
     {
+        Ok(self.view_with_names()?.0)
+    }
+
+    pub fn view_with_names(&self) -> Result<(Vault<'a>, ProtectedNames), Error>
+        ensures { (it : _) → result ≡ Ok it → IsViewOf self.now it.0 }
+    {
+        let mut names = ProtectedNames::new();
         std::alloc::release_kept();
         let binaries = binaries(&self.fields)?;
         let pieces = xml::tape(&self.text).ok_or(DAMAGED)?;
         let opened = protected(&pieces)?;
         std::alloc::release_kept();
-        let (groups, entries) = read_document(&pieces, &opened, &opened, binaries.len())?;
+        let (groups, entries) = read_document(&pieces, &opened, &opened, binaries.len(), &mut names)?;
         if groups.is_empty() {
             return Err(DAMAGED);
         }
-        Ok(Vault { groups, entries, binaries })
+        Ok((Vault { groups, entries, binaries }, names))
     }
 
     /// Whether both have the same text and the same fields, but for the key of the stream. Reading a file that `seal` has

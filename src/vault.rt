@@ -12,6 +12,7 @@ use super::places::{KEY, Kind, Place, REFERENCE, VALUE, kind, same};
 use kdbx_chacha20::chacha20;
 use container::{Error, Feature, Field, Place as Damage, only};
 use sha512::sha512;
+use std::collections::BTreeSet;
 use xml::{Tape, number};
 
 #[derive(Drop, PartialEq, Eq)]
@@ -55,6 +56,23 @@ pub struct Attachment {
     pub binary: usize,
 }
 
+/// Positions whose names carry Protected on Name or Key. Indices start
+/// at zero in this view, counting history entries and repeated names.
+#[derive(Drop)]
+pub struct ProtectedNames {
+    pub groups: BTreeSet<usize>,
+    /// (entry index, field index)
+    pub fields: BTreeSet<(usize, usize)>,
+    /// (entry index, attachment index)
+    pub attachments: BTreeSet<(usize, usize)>,
+}
+
+impl ProtectedNames {
+    pub(crate) fn new() -> Self {
+        Self { groups: BTreeSet::new(), fields: BTreeSet::new(), attachments: BTreeSet::new() }
+    }
+}
+
 const STREAM: u8 = 1;
 pub const STREAM_KEY: u8 = 2;
 const BINARY: u8 = 3;
@@ -66,14 +84,22 @@ const DAMAGED: Error = Error::Damaged(Damage::Document);
 pub fn read_vault<'a>(content: &Content<'a>) -> Result<Vault<'a>, Error>
     ensures { (vault : _) → result ≡ Ok vault → specs.IsVault content.now vault }
 {
+    Ok(read_with_names(content)?.0)
+}
+
+/// As read_vault, with the protection marks needed to display names.
+pub fn read_with_names<'a>(content: &Content<'a>) -> Result<(Vault<'a>, ProtectedNames), Error>
+    ensures { (it : _) → result ≡ Ok it → specs.IsVault content.now it.0 }
+{
+    let mut names = ProtectedNames::new();
     let binaries = binaries(&content.fields)?;
     let sealed = protected(&content.pieces)?;
     let opened = protected_values(content, &sealed)?;
-    let (groups, entries) = read_document(&content.pieces, &sealed, &opened, binaries.len())?;
+    let (groups, entries) = read_document(&content.pieces, &sealed, &opened, binaries.len(), &mut names)?;
     if groups.is_empty() {
         return Err(DAMAGED);
     }
-    Ok(Vault { groups, entries, binaries })
+    Ok((Vault { groups, entries, binaries }, names))
 }
 
 /// All protected values, one behind the other.
@@ -133,7 +159,9 @@ struct Reader<'a> {
     entries: Vec<Entry>,
 }
 
-pub fn read_document(pieces: &Tape<'_>, expected: &[u8], opened: &[u8], binaries: usize) -> Result<(Vec<Group>, Vec<Entry>), Error>
+pub fn read_document(
+    pieces: &Tape<'_>, expected: &[u8], opened: &[u8], binaries: usize, names: &mut ProtectedNames,
+) -> Result<(Vec<Group>, Vec<Entry>), Error>
     ensures {
         (it : _) → result ≡ Ok it
             → (nodes : _) × specs.Reads 0 pieces.now (specs.flat nodes) expected.now
@@ -150,7 +178,7 @@ pub fn read_document(pieces: &Tape<'_>, expected: &[u8], opened: &[u8], binaries
     };
     let mut rest = Source { pieces: pieces.cursor(), sealed: Checked::new(expected), spare: Vec::new() };
     while !rest.pieces.is_empty() {
-        rest = reader.step(rest)?;
+        rest = reader.step(rest, names)?;
     }
     if rest.sealed.bytes() != expected {
         return Err(DAMAGED);
@@ -163,7 +191,7 @@ pub fn read_document(pieces: &Tape<'_>, expected: &[u8], opened: &[u8], binaries
 }
 
 impl Reader<'_> {
-    fn step<'t, 'a, 's>(&mut self, events: Source<'t, 'a, 's>) -> Result<Source<'t, 'a, 's>, Error>
+    fn step<'t, 'a, 's>(&mut self, events: Source<'t, 'a, 's>, names: &mut ProtectedNames) -> Result<Source<'t, 'a, 's>, Error>
         requires some { 0 < length events.pieces }
         requires sound { IsSound self.old }
         ensures {
@@ -176,9 +204,9 @@ impl Reader<'_> {
         let (first, rest) = events.pull()?;
         let Some(event) = first else { return Ok(rest) };
         match event {
-            Event::Start(name) => self.start(name, rest),
+            Event::Start(name) => self.start(name, rest, names),
             Event::Leaf(leaf) => {
-                self.leaf(&leaf)?;
+                self.leaf(&leaf, names)?;
                 Ok(rest)
             }
             Event::End => {
@@ -188,7 +216,7 @@ impl Reader<'_> {
         }
     }
 
-    fn leaf(&mut self, leaf: &Leaf<'_>) -> Result<(), Error>
+    fn leaf(&mut self, leaf: &Leaf<'_>, names: &mut ProtectedNames) -> Result<(), Error>
         requires { IsSound self.old }
         ensures {
             result ≡ Ok tt → (rest : List _)
@@ -200,6 +228,9 @@ impl Reader<'_> {
             Kind::Name => {
                 let name = text(self.opened, &leaf.value)?;
                 let Place::Group(index) = self.place else { return Err(DAMAGED) };
+                if let Value::Protected { .. } = leaf.value {
+                    names.groups.insert(index);
+                }
                 if set_name(&mut self.groups, index, name) { Ok(()) } else { Err(DAMAGED) }
             }
             Kind::File | Kind::Root | Kind::History | Kind::Other => Ok(()),
@@ -207,7 +238,9 @@ impl Reader<'_> {
     }
 
     /// Goes into an element of this name, or passes it.
-    fn start<'t, 'a, 's>(&mut self, name: &[u8], rest: Source<'t, 'a, 's>) -> Result<Source<'t, 'a, 's>, Error>
+    fn start<'t, 'a, 's>(
+        &mut self, name: &[u8], rest: Source<'t, 'a, 's>, names: &mut ProtectedNames,
+    ) -> Result<Source<'t, 'a, 's>, Error>
         requires { IsSound self.old }
         ensures {
             (after : _) → result ≡ Ok after
@@ -237,8 +270,8 @@ impl Reader<'_> {
                 self.entries.push(Entry { group, version_of, fields: Vec::new(), attachments: Vec::new() });
                 self.enter(Place::Entry { index: self.entries.len() - 1, group });
             }
-            Kind::Field => return self.field(name, rest),
-            Kind::Attachment => return self.attachment(name, rest),
+            Kind::Field => return self.field(name, rest, names),
+            Kind::Attachment => return self.attachment(name, rest, names),
             Kind::Name => return Err(not_only_text(rest)),
             Kind::Other => return skip(rest),
         }
@@ -252,7 +285,9 @@ impl Reader<'_> {
         self.place = inner;
     }
 
-    fn field<'t, 'a, 's>(&mut self, name: &[u8], rest: Source<'t, 'a, 's>) -> Result<Source<'t, 'a, 's>, Error>
+    fn field<'t, 'a, 's>(
+        &mut self, name: &[u8], rest: Source<'t, 'a, 's>, names: &mut ProtectedNames,
+    ) -> Result<Source<'t, 'a, 's>, Error>
         requires sound { IsSound self.old }
         requires field { specs.kind self.old.place name.now ≡ types.places-Kind.Field }
         ensures {
@@ -264,6 +299,9 @@ impl Reader<'_> {
     {
         let Place::Entry { index, .. } = self.place else { return Err(DAMAGED) };
         let (key, value, after) = pair(rest)?;
+        if let Value::Protected { .. } = key.value {
+            names.fields.insert((index, self.entries[index].fields.len()));
+        }
         let field = EntryField {
             name: text(self.opened, &key.value)?,
             value: text(self.opened, &value.value)?,
@@ -273,7 +311,9 @@ impl Reader<'_> {
         Ok(after)
     }
 
-    fn attachment<'t, 'a, 's>(&mut self, name: &[u8], rest: Source<'t, 'a, 's>) -> Result<Source<'t, 'a, 's>, Error>
+    fn attachment<'t, 'a, 's>(
+        &mut self, name: &[u8], rest: Source<'t, 'a, 's>, names: &mut ProtectedNames,
+    ) -> Result<Source<'t, 'a, 's>, Error>
         requires sound { IsSound self.old }
         requires attachment { specs.kind self.old.place name.now ≡ types.places-Kind.Attachment }
         ensures {
@@ -285,6 +325,9 @@ impl Reader<'_> {
     {
         let Place::Entry { index, .. } = self.place else { return Err(DAMAGED) };
         let (key, value, after) = pair(rest)?;
+        if let Value::Protected { .. } = key.value {
+            names.attachments.insert((index, self.entries[index].attachments.len()));
+        }
         let attachment = Attachment { name: text(self.opened, &key.value)?, binary: reference(&value, self.binaries)? };
         add_attachment(&mut self.entries, index, attachment);
         Ok(after)

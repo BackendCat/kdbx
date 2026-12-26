@@ -1,6 +1,6 @@
 # What kdbx promises
 
-The rows are about version 0.8.0. *Proof*: AnTT checked the contract of the function that is named, for every input. Most contracts say what holds
+The rows are about version 0.8.1. *Proof*: AnTT checked the contract of the function that is named, for every input. Most contracts say what holds
 **if** something comes out. That `open` and `read_content` refuse no file that fits the definitions in `specs` is proved too, given enough memory. That
 `Document::from_content`, `view` and `read_vault` then take it is only tested, also for what `seal` wrote. Of the terminal program two small
 decisions are proved, and the rest of what it does with files, screen and input rests on tests. **Nothing**: we mean it, and no check of ours holds it.
@@ -19,12 +19,14 @@ Tests are in `tests/`, named as `file: function`.
 | Every key file that KeePassXC makes is taken | tests | `compare.py: key_files`, `by_keepassxc` |
 | A file of version 3 or of another one that kdbx can't read is named as that, and not as a wrong password. If the password seems wrong, the message says that a hardware key could be missing | tests | `program.py: messages`, `compare.py: wrong_files` |
 | Without `--reveal`, no `Password` and no protected value is printed, also not of earlier versions, nor found by `find` | tests | `program.py: what_is_hidden`, `values` |
+| Protected group, field and attachment names stay out of search, output and diagnostics. Only `show --reveal` displays them | tests | `names.py` |
 | No text of a file can send control characters to the terminal or stand for another entry | tests | `program.py: printed_paths`, `values` |
-| A unique matching path goes before a title. If more than one entry still matches, the program lists them and refuses to choose | tests | `program.py: names`, `printed_paths` |
+| A unique matching path goes before a title. With a protected group below the root, text containing `/` alone must match a listed path. If more than one entry still matches, the program lists them and refuses to choose | tests | `program.py: names`, `printed_paths`, `names.py` |
 | `show` tells on the standard error if a value only refers to another entry (`{REF:...}`) | tests | `program.py: references` |
 | If a write of the result of `generate` or a lookup returns an error, the program returns 2 | tests | `program.py: output` |
 | Every current field and attachment in the supplied source inventory has a verdict by entry UUID, kind, name and bytes. A current match takes priority over history, then absence | proof | [Survival](../specs/Survival.antt), [every_entry, every_slot, partition, matching_version](../proofs/Survival.antt) |
 | [`lost`](lost.md) assigns history to its enclosing entry, flags suspect changes and reports their location without printing values | tests | `survival.py` including `signs`, `autosave`, `metadata`, `random_merges` and `known_limit` |
+| `lost A B MERGED` checks that each combination of fields and attachments survives under its entry UUID | tests | `earlier.py`, `histories.py`, `survival.py` |
 | Looking changes no file | tests | `program.py: looking` |
 | The CLI asks Linux to disable core dumps. It warns and continues if refused | test of process memory permissions and source inspection of the warning | `program.py: no_core_file` |
 | With `kdbx.sh`, Ctrl+C at the password or during output restores the terminal and interrupts a calling Bash script. Ctrl+Z can leave echo off | tests | `program.py: stopped_in_a_terminal` |
@@ -178,8 +180,13 @@ Supply one password per line for A and MERGED. A concurrent save can invalidate 
   and missing from the result gives 1 unless a stronger warning applies.
   The first such location per value in each copy is shown. Missing earlier
   values have a separate count after the totals for current fields and attachments. This extra check is tested in
-  `earlier.py` and `survival.py`. Check complete versions, reference targets
-  and clock settings separately.
+  `earlier.py` and `survival.py`. Check reference targets and clocks separately.
+- Every distinct [combination](lost.md#read-the-result) from a source must occur in one version
+  of the same entry in MERGED, current or historical. The comparison includes all field and attachment
+  names and bytes, with duplicates, ignoring order, time, group and protection. A missing current
+  combination gives 5. A missing earlier combination gives 1 unless a stronger warning applies.
+  Each missing combination has one line per copy and entry, current first or the first occurrence
+  in history. The individual value counts stay separate.
 - A bin entry can still match. A move into the result's bin or a source bin, including subgroups,
   gives 1. Check both bins if two groups have that name. A deletion record cannot replace a value.
 - For a date to appear, the named source must have the displaced value in history, dated to
@@ -207,7 +214,7 @@ Supply one password per line for A and MERGED. A concurrent save can invalidate 
   If every original shows the same return, the return alone gives 1.
   An earlier merge can have caused it. With originals, a current or historical version in MERGED may have no match in any source.
   Version checks compare UUID, modification time, fields and attachments in any order. A missing
-  Title, UserName, Password, URL or Notes counts as empty only in version checks. KeePassXC can
+  Title, UserName, Password, URL or Notes counts as empty for both version and combination checks. Individual value checks still require a field. KeePassXC can
   fill these in on save.
 - A source containing every result version or two sources naming the same file can mean the check
   is empty. A source naming MERGED itself stops the check. Files cannot establish which merges ran.
@@ -220,7 +227,7 @@ field buffers on normal exit. Other copies can remain in memory or swap.
 Each path repeats its group names. A 94 KB file could make `list` print 13 GB.
 The program counts bytes after escaping, including a slash after each
 group name, and counts each group prefix and each current entry path.
-The outermost name is absent. A hidden or repeated title counts as its
+The outermost name is absent. A hidden group name or a hidden or repeated title counts as its
 printed label. The 64 MiB limit applies to these paths together. It does
 not limit numbers, field contents or the size of a `lost` report.
 
@@ -370,7 +377,7 @@ Each successful change leaves the previous file as a full backup.
 
 ## Using another release
 
-The [caller](first-use.md) pins v0.8.0. Within 0.x, public types, error cases
+The [caller](first-use.md) pins v0.8.1. Within 0.x, public types, error cases
 and proof imports may change between minor releases. Rebuild the caller
 and its proofs before upgrading. Check any file compatibility promises
 separately.
