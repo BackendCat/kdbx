@@ -1,6 +1,7 @@
 //! Lists, finds and shows the entries of a KeePass file, and adds, changes and removes them.
 
 mod arguments;
+mod line;
 mod listing;
 mod password;
 mod renaming;

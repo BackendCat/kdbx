@@ -1,0 +1,10 @@
+Refused: `line-before_lf` has goals that its tactic doesn't prove
+--- a/src/line.rt
++++ b/src/line.rt
+@@ -5,5 +5,5 @@
+     ensures { (text : _) → result ≡ Some text → line.now ≡ text.now ++ [ 10 ] }
+ {
+     let (last, text) = line.split_last()?;
+-    if *last == b'\n' { Some(text) } else { None }
++    if *last == b'\n' { Some(text) } else { Some(line) }
+ }

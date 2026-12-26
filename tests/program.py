@@ -351,12 +351,17 @@ def new_password_in_a_terminal():
     asked = [(b"password: ", b"pass\n"), (b"new password for the entry: ", b"new\n"), (b"the same again: ", b"new\n")]
     another = [*asked[:2], (b"the same again: ", b"other\n")]
     empty = [asked[0], (b"new password for the entry: ", b"\n")]
+    # A later newline must not complete an earlier partial read from a canonical terminal.
+    cut = b"the new password can't be read: end the line with Enter or a newline\n"
     for name, answers, status, message in [
+        ("Ctrl+D mid-line", [asked[0], (asked[1][0], b"new\x04\nnew\n")], NOT_DONE, cut),
+        ("Ctrl+D at confirmation", [*asked[:2], (asked[2][0], b"new\x04\n")], NOT_DONE, cut),
         ("the same twice", asked, DONE, b""),
         ("two different ones", another, NOT_DONE, b"these two are not the same. Nothing was changed\n"),
         ("an empty one", empty, NOT_DONE, b"the new password is empty. Nothing was changed\n"),
     ]:
         save(one(title("alpha")))
+        before = FILE.read_bytes()
         master, slave = pty.openpty()
         with subprocess.Popen([WRAPPER, "edit", "--password", FILE, "alpha"], stdin=slave, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, env=ENVIRONMENT | {"KDBX_CLI": str(PROGRAM)}) as process:
@@ -367,6 +372,7 @@ def new_password_in_a_terminal():
                 os.write(master, answer)
             _, error = process.communicate(timeout=60)
         check(f"a new password, {name}", (process.returncode, error.lstrip(b"\n")), (status, message))
+        check(f"saved only with two complete matching lines, {name}", FILE.read_bytes() != before, status == DONE)
         os.close(master)
         os.close(slave)
     save(one(title("alpha")))

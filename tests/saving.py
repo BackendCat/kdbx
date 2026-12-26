@@ -132,6 +132,25 @@ def commands():
     refused("a number that is another entry", ["remove", "--number", "1", FILE, "Newer"], "the entry with the number 1 is another one: Bank", status=1)
 
 
+def password_lines():
+    edit = ["edit", "--password", FILE, "Bank"]
+    for command in (ADD, edit):
+        for partial in (b"", b"pre", b"pre\r"):
+            fresh_folder()
+            refused(f"{command[0]} without LF, {partial!r}", command, "end the line", typed=b"pass\n" + partial)
+
+    for end in (b"\n", b"\r\n"):
+        fresh_folder()
+        status, output, error = program(*ADD, typed=b"pass" + end + b"word  " + end)
+        check(f"line ending {end!r}", (status, says("the entry was added: New one", output), error), (0, True, ""))
+        check("spaces stay", "  Password: word  " in shown(FILE, "New one"), True)
+
+    fresh_folder()
+    check("file password alone", program("list", FILE, typed=b"pass"), program("list", FILE, typed=b"pass\n"))
+    for command in (["add", "--generate", FILE, "New one"], ["edit", "--generate", FILE, "Bank"]):
+        check(f"{command[0]} generates without an input line", program(*command, typed=b"pass")[0], 0)
+
+
 def generating():
     lines = [program("generate", "--length", "5000" if n == 0 else "1024", typed=b"") for n in range(4)]
     check("too long", lines[0][0], 2)
@@ -677,6 +696,7 @@ def every_call():
 
 
 commands()
+password_lines()
 generating()
 who_else()
 kinds_of_files()

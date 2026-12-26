@@ -1,0 +1,9 @@
+//! A producer that stops partway through a password has not supplied a new one.
+
+#[total]
+pub fn before_lf(line: &[u8]) -> Option<&[u8]>
+    ensures { (text : _) → result ≡ Some text → line.now ≡ text.now ++ [ 10 ] }
+{
+    let (last, text) = line.split_last()?;
+    if *last == b'\n' { Some(text) } else { None }
+}

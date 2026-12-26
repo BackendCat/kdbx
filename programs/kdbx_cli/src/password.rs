@@ -13,13 +13,13 @@ const TCGETS: u32 = 0x5401;
 
 /// The first line of the input, without its end.
 pub fn password() -> Result<Vec<u8>, String> {
-    line("password: ").map_err(|error| format!("the password can't be read: {error}"))
+    line("password: ", false).map_err(|error| format!("the password can't be read: {error}"))
 }
 
 /// The next line of the input, for an entry. Somebody at a terminal has to type it twice. An empty line is refused: in a script
 /// it is a variable that nobody has set.
 pub fn new_password() -> Result<Vec<u8>, String> {
-    let read = |prompt: &str| line(prompt).map_err(|error| format!("the new password can't be read: {error}"));
+    let read = |prompt: &str| line(prompt, true).map_err(|error| format!("the new password can't be read: {error}"));
     let password = read("new password for the entry: ")?;
     if password.is_empty() {
         return Err("the new password is empty. Nothing was changed".to_string());
@@ -41,7 +41,7 @@ pub fn generated(length: usize) -> Result<Vec<u8>, String> {
     Ok(password)
 }
 
-fn line(prompt: &str) -> io::Result<Vec<u8>> {
+fn line(prompt: &str, needs_end: bool) -> io::Result<Vec<u8>> {
     let is_terminal = io::stdin().is_terminal();
     if is_terminal {
         // The standard library can read a terminal's settings but not change them.
@@ -51,18 +51,26 @@ fn line(prompt: &str) -> io::Result<Vec<u8>> {
         write!(io::stderr(), "{prompt}")?;
     }
     let mut line = Vec::new();
-    let count = io::stdin().lock().read_until(b'\n', &mut line)?;
+    let mut input = io::stdin().lock();
+    if is_terminal && needs_end {
+        // A canonical terminal gives one line per read. After Ctrl+D, read_until would join it to the next one.
+        line.extend_from_slice(input.fill_buf()?);
+        input.consume(line.len());
+    } else {
+        input.read_until(b'\n', &mut line)?;
+    }
     if is_terminal {
-        // It only ends the line of the prompt.
         let _ = writeln!(io::stderr());
     }
-    if count == 0 {
-        return Err(io::Error::other("the input is empty"));
+
+    match crate::line::before_lf(&line) {
+        Some(text) => line.truncate(text.len()),
+        None if needs_end => return Err(io::Error::other("end the line with Enter or a newline")),
+        None if line.is_empty() => return Err(io::Error::other("the input is empty")),
+        None => {}
     }
-    for end in [b'\n', b'\r'] {
-        if line.last() == Some(&end) {
-            line.pop();
-        }
+    if line.last() == Some(&b'\r') {
+        line.pop();
     }
     Ok(line)
 }
