@@ -66,7 +66,7 @@ cd kdbx-0.7.0-linux-x86_64
 
 Use a number that appeared in the list. If entry 1 is the one you want, run
 `./kdbx.sh edit --password "../Phone copy.kdbx" --number 1`.
-Type the file password first, then the new entry password. Check the result
+Type the file password once and the new entry password twice. Check the result
 in KeePassXC and keep the dated backup beside the copy.
 
 ### Commands

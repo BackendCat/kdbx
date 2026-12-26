@@ -8,7 +8,7 @@ Tests are in `tests/`, named as `file: function`.
 
 ## Promises
 
-**Look something up**
+### Look something up
 
 | Promise | Held by | Where |
 |---|---|---|
@@ -29,7 +29,7 @@ Tests are in `tests/`, named as `file: function`.
 | The CLI asks Linux to disable core dumps. It warns and continues if refused | test of process memory permissions and source inspection of the warning | `program.py: no_core_file` |
 | With `kdbx.sh`, Ctrl+C at the password or during output restores the terminal and interrupts a calling Bash script. Ctrl+Z can leave echo off | tests | `program.py: stopped_in_a_terminal` |
 
-**Change something**
+### Change something
 
 | Promise | Held by | Where |
 |---|---|---|
@@ -47,7 +47,7 @@ Tests are in `tests/`, named as `file: function`.
 | A new password that is empty or has no newline behind it is refused, as a program that broke off looks the same. Spaces stay. At a terminal it is typed twice, both have to be the same and the limit is 4,094 bytes. Linux can cut longer lines to 4,095 bytes and still give a newline | proof that only a line with a newline at its end gives one, tests for the rest | `before_lf`; `saving.py: password_lines`, `program.py: new_password_in_a_terminal` |
 | Outside a terminal, `lost`, `add`, `edit` and `remove` wait for EOF after the last password and refuse even one extra byte with status 2. With no password to read they leave input alone. An extra line can still take the place of a missing one | tests | `saving.py: more_input`, `survival.py: examples` |
 
-**Keep the file**
+### Keep the file
 
 | Promise | Held by | Where |
 |---|---|---|
@@ -61,7 +61,7 @@ Tests are in `tests/`, named as `file: function`.
 | Owner and group stay, or the save is refused | tests for the group; the owner goes by the same call, and a test of it would need root | `saving.py: group` |
 | A link stays a link. A second hard link or a read-only FILE is refused | tests | `saving.py: kinds_of_files`, `what_a_save_could_harm` |
 
-**If the file system cannot exchange names**
+### If the file system cannot exchange names
 
 The program asks for renames that refuse an occupied name. If the first rename is unsupported,
 or the folder cannot be synced before it, FILE stays in place. Otherwise FILE moves to a dated
@@ -78,7 +78,7 @@ These are process tests on Linux. They simulate a refused exchange and failed sy
 They do not test a power cut, a lost reply from a server, or actual FAT or network mounts.
 Recovery after a power cut depends on the file system and disk honoring renames and syncs.
 
-**Use the library**
+### Use the library
 
 | Promise | Held by | Where |
 |---|---|---|
