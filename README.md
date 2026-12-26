@@ -2,6 +2,11 @@
 
 Reads and writes the password files of [KeePass](https://keepass.info), KeePassXC and their relatives, format KDBX 4, in [Rattle](https://github.com/anthropics/rattle), with a small terminal program. **Each edit has a fixed list of steps, and every other piece of the opened document stays exactly as it was. That is proved,** even for elements that this library has never heard of.
 
+Use the Rattle library with `bazel_dep(name = "kdbx")` and the
+[overrides and caller](docs/first-use.md). Use `Document::view` and skip entries whose `version_of` is set.
+In that project, `bazel build //:check && "$PWD/bazel-bin/check"` prints `cannot inventory this file`.
+Check [what can change](docs/guarantees.md#using-another-release) before updating.
+
 [![proved build](https://github.com/BackendCat/kdbx/actions/workflows/proved.yml/badge.svg)](https://github.com/BackendCat/kdbx/actions/workflows/proved.yml)
 [![Rattle at commit 3237c14](https://img.shields.io/badge/Rattle-3237c14-5cc8b8)](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56)
 [![platform: x86-64 Linux](https://img.shields.io/badge/platform-x86--64%20Linux-e9a93c)](#install)

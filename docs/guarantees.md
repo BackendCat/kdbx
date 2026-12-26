@@ -317,3 +317,10 @@ Each successful change leaves the previous file as a full backup.
 - **That the oldest earlier version goes,** if a program lists the newest first. Over the limit the first of the list goes, as in KeePassXC. The `.bak` has them all.
 - **The same earlier versions as KeePassXC 2.7** where a file limits them by bytes: it counts custom data in another way than 2.8.
 - **References, one-time codes, expiry, tags, and bringing out attachments.** Use KeePassXC.
+
+## Using another release
+
+The [caller](first-use.md) pins v0.6.0. Within 0.x, public types, error cases
+and proof imports may change between minor releases. Rebuild the caller
+and its proofs before upgrading. Check any file compatibility promises
+separately.
