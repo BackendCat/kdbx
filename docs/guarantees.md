@@ -27,7 +27,7 @@ Tests are in `tests/`, named as `file: function`.
 | [`lost`](lost.md) assigns history to its enclosing entry, flags suspect changes and reports their location without printing values | tests | `survival.py` including `signs`, `autosave`, `metadata`, `random_merges` and `known_limit` |
 | Looking changes no file | tests | `program.py: looking` |
 | A crash leaves no core file with passwords, and other programs of the user can't read the memory of this one. If the system does not allow that, the program says so | tests, by what the kernel lets others see | `program.py: no_core_file` |
-| After Ctrl+C at the password, the terminal shows again what is typed. Not after Ctrl+Z | tests | `program.py: stopped_in_a_terminal` |
+| With `kdbx.sh`, Ctrl+C at the password or during output restores the terminal and interrupts a calling Bash script. Ctrl+Z can leave echo off | tests | `program.py: stopped_in_a_terminal` |
 
 **Change something**
 

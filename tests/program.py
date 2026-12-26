@@ -11,6 +11,7 @@ import re
 import resource
 import select
 import shutil
+import signal
 import subprocess
 import termios
 
@@ -345,9 +346,17 @@ def output():
 
 
 def stopped_in_a_terminal():
-    """After Ctrl+C or Ctrl+\\ at the password, the terminal shows again what is typed."""
-    save(one(title("alpha")))
-    for name, key in [("Ctrl+C", b"\x03"), ("Ctrl+\\", b"\x1c")]:
+    """Ctrl+C must stop a calling Bash script even without set -e."""
+    script = WORK / "caller.sh"
+    script.write_text('"$1" list "$2"\necho continued >&2\n')
+    # Keep list writing to a small pipe until the terminal sends the interrupt.
+    save(one(title("a" * 16384)))
+    caller = ["bash", script, WRAPPER, FILE]
+    for name, command, key, status, later in [
+        ("Ctrl+C at the password", caller, b"\x03", -signal.SIGINT, False),
+        ("Ctrl+C during output", caller, b"\x03", -signal.SIGINT, True),
+        ("Ctrl+\\ at the password", [WRAPPER, "list", FILE], b"\x1c", 130, False),
+    ]:
         master, slave = pty.openpty()
         before = termios.tcgetattr(slave)
 
@@ -356,15 +365,24 @@ def stopped_in_a_terminal():
             fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
             resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
-        with subprocess.Popen([WRAPPER, "list", FILE], stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        with subprocess.Popen(command, stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE, pipesize=4096,
                               env=ENVIRONMENT | {"KDBX_CLI": str(PROGRAM)}, preexec_fn=take_terminal) as process:
-            shown = b""
-            while not shown.endswith(b"password: "):
-                shown += os.read(process.stderr.fileno(), 1)
-            is_hidden = not termios.tcgetattr(slave)[3] & termios.ECHO
-            os.write(master, key)
-            process.communicate(timeout=60)
-        check(f"{name} at the password", (is_hidden, process.returncode != DONE, termios.tcgetattr(slave) == before), (True, True, True))
+            try:
+                assert select.select([process.stderr], [], [], 30)[0]
+                assert process.stderr.read(len(b"password: ")) == b"password: "
+                is_hidden = not termios.tcgetattr(slave)[3] & termios.ECHO
+                if later:
+                    os.write(master, b"pass\n")
+                    assert select.select([process.stdout], [], [], 30)[0]
+                    assert os.read(process.stdout.fileno(), 3) == b"1  "
+                os.write(master, key)
+                process.wait(timeout=30)
+                error = process.stderr.read()
+            finally:
+                if process.poll() is None:
+                    os.killpg(process.pid, signal.SIGKILL)
+        check(name, (is_hidden, process.returncode, b"continued" in error, termios.tcgetattr(slave) == before),
+              (True, status, False, True))
         os.close(master)
         os.close(slave)
 

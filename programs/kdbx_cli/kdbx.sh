@@ -7,7 +7,9 @@ program=${KDBX_CLI:-$(dirname "$(readlink -f "$0")")/kdbx_cli}
 if [ -t 0 ]; then
   settings=$(stty -g)
   trap 'stty "$settings"' EXIT
-  trap 'exit 130' HUP INT QUIT TERM
+  # Bash stops a calling script only if the command died from INT.
+  trap 'stty "$settings"; trap - INT; kill -INT $$' INT
+  trap 'exit 130' HUP QUIT TERM
   stty -echo
 fi
 "$program" "$@"
