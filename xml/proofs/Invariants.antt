@@ -2,10 +2,10 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.xml.crate.given use
-    cuts-split_at-given, cuts-split_while-given, pieces-scan-given, pieces-impl-Tape-a-to_vec-given, pieces-tag-given, text-meaning-given,
+    cuts-split_at-given, cuts-split_while-given, pieces-scan-given, pieces-split-given, pieces-impl-Cursor-t-a-to_vec-given, pieces-tag-given, text-meaning-given,
     text-number-given, writing-write-given, writing-write_tag-given
 from Rattle.xml.specs use
-    Parses, AttributesAt, AreAttributes, AreFormed, IsReadOn, Means, Nested, is_in, weight_of_all, written_all, written_attributes
+    Follows, Parses, AttributesAt, AreAttributes, AreFormed, IsReadOn, Means, Nested, is_in, weight_of_all, written_all, written_attributes
 from Rattle.xml.types use pieces-Attribute as Attribute, pieces-Piece as Piece
 from native.List use drop, get_elem?, length
 from std.Bool use false, true
@@ -83,8 +83,15 @@ writing-write_tag = record {
       ≡ now.text-initial.old ++ written_attributes now.tag.now.attributes;
 }
 
-abbrev pub pieces-impl-Tape-a-to_vec {𝓁} : pieces-impl-Tape-a-to_vec-given {𝓁, _}
-pieces-impl-Tape-a-to_vec = record {
+abbrev pub pieces-impl-Cursor-t-a-to_vec {𝓁} : pieces-impl-Cursor-t-a-to_vec-given {𝓁, _}
+pieces-impl-Cursor-t-a-to_vec = record {
   loop-rest = λ now. now.self.now ≡ now.pieces ++ now.rest;
   loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub pieces-split {𝓁} : pieces-split-given {𝓁, _}
+pieces-split = record {
+  loop-left = λ now. Follows now.rest.now (now.left.now ++ now.back.now)
+      × (now.rest.now ≡ written_all (now.left.now ++ now.back.now));
+  loop-left-measure = λ now. length now.left;
 }

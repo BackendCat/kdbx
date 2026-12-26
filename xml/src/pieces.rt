@@ -1,6 +1,10 @@
 //! Reads a document piece by piece.
 
+ghost { from std.Option use some };
 ghost { from std.List use map };
+ghost { from native.List use take, drop, get_elem? };
+ghost { from Rattle.core.specs.Sequences.Slice use between };
+ghost { from Rattle.xml.specs use Follows, written_all };
 
 use super::cuts::{Class, behind, split_at, split_while};
 
@@ -280,6 +284,7 @@ fn mark<'a>(piece: &Piece<'a>) -> Mark<'a>
 pub struct Tape<'a> {
     text: &'a [u8],
     marks: Vec<Mark<'a>>,
+    ghost exact: { text.now ≡ written_all marks },
     ghost checked: { (limit : ℕ) × specs.Parses text.now false [] limit marks },
 }
 
@@ -311,13 +316,42 @@ impl<'a> Tape<'a> {
     pub fn to_vec(&self) -> Vec<Piece<'a>>
         ensures { result ≡ self.now }
     {
-        let mut pieces = Vec::with_capacity(self.marks.len());
-        let mut rest = self.cursor();
-        while let Some((first, after)) = rest.split_first() {
-            pieces.push(first);
-            rest = after;
+        self.cursor().to_vec()
+    }
+
+    pub fn get(&self, at: usize) -> Option<Piece<'a>>
+        ensures { (p : _) → result ≡ Some p → get_elem? self.now at ≡ some p }
+    {
+        if at >= self.len() {
+            return None;
         }
-        pieces
+        let (first, _) = self.index(at, self.len()).split_first()?;
+        Some(first)
+    }
+
+    /// Cut at a piece boundary, without writing the pieces again.
+    pub fn cut(&self, at: usize) -> (&'a [u8], &'a [u8])
+        requires { at ≤ length self.now }
+        ensures front { result.0.now ≡ written_all (take at self.now) }
+        ensures back { result.1.now ≡ written_all (drop at self.now) }
+    {
+        split(self.text, &self.marks[..at], &self.marks[at..])
+    }
+
+    pub fn index(&self, from: usize, to: usize) -> Cursor<'_, 'a>
+        requires { (from ≤ to) × (to ≤ length self.now) }
+        ensures { result ≡ between self.now from to }
+    {
+        let (_, text) = split(self.text, &self.marks[..from], &self.marks[from..]);
+        Cursor { text, marks: &self.marks[from..to] }
+    }
+
+    pub fn span(&self, from: usize, to: usize) -> &'a [u8]
+        requires { (from ≤ to) × (to ≤ length self.now) }
+        ensures { result.now ≡ written_all (between self.now from to) }
+    {
+        let (_, text) = split(self.text, &self.marks[..from], &self.marks[from..]);
+        split(text, &self.marks[from..to], &self.marks[to..]).0
     }
 
     pub fn cursor(&self) -> Cursor<'_, 'a>
@@ -340,6 +374,18 @@ impl<'t, 'a> Cursor<'t, 'a> {
         self.marks.is_empty()
     }
 
+    pub fn to_vec(&self) -> Vec<Piece<'a>>
+        ensures { result ≡ self.now }
+    {
+        let mut pieces = Vec::with_capacity(self.marks.len());
+        let mut rest = *self;
+        while let Some((first, after)) = rest.split_first() {
+            pieces.push(first);
+            rest = after;
+        }
+        pieces
+    }
+
     pub fn split_first(&self) -> Option<(Piece<'a>, Cursor<'t, 'a>)>
         ensures some { (it : _) → result ≡ Some it → self.now ≡ it.0 ∷ it.1 }
         ensures none { result ≡ None → self.now ≡ [] }
@@ -348,4 +394,20 @@ impl<'t, 'a> Cursor<'t, 'a> {
         let (first, text) = piece(self.text)?;
         Some((first, Cursor { text, marks }))
     }
+}
+
+fn split<'a>(text: &'a [u8], front: &[Mark<'a>], back: &[Mark<'a>]) -> (&'a [u8], &'a [u8])
+    requires { Follows text.now (front.now ++ back.now) × (text.now ≡ written_all (front.now ++ back.now)) }
+    ensures front { result.0.now ≡ written_all front.now }
+    ensures back { result.1.now ≡ written_all back.now }
+    ensures more { Follows result.1.now back.now }
+{
+    let mut rest = text;
+    let mut left = front;
+    while let Some((_, later)) = left.split_first() {
+        let Some((_, after)) = piece(rest) else { return (&[], &[]) };
+        rest = after;
+        left = later;
+    }
+    (&text[..text.len() - rest.len()], rest)
 }

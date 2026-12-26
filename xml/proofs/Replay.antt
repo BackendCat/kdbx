@@ -1,18 +1,29 @@
 -- Replaying part of a validated source reads exactly the same pieces.
 from RattleGenerated.Prelude use ThisTarget
 mod Replay ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ℕ, ◌-◌
+from Prim.Native.Nat use zero, suc, ℕ, ◌≤◌, ◌+◌, ◌-◌
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.xml.crate.needs use
+    pieces-impl-Tape-a-get-returns-goal,
+    pieces-impl-Tape-a-cut-split-requires-goal,
+    pieces-impl-Tape-a-index-split-text-requires-goal,
+    pieces-impl-Tape-a-span-split-text-requires-goal,
+    pieces-impl-Tape-a-index-invariant_of-result-goal,
+    pieces-impl-Tape-a-span-split-requires-goal,
+    pieces-split-loop-left-preserved-goal,
+    pieces-split-overflow_sub-result-goal,
+    pieces-split-returns-clause-front-goal,
     pieces-impl-Tape-a-cursor-invariant_of-result-goal,
     pieces-impl-Cursor-t-a-split_first-invariant_of-result-goal,
     pieces-impl-Cursor-t-a-split_first-returns-clause-some-goal
-from Rattle.xml.specs use Follows, Parses, PieceAt, has_started, open_after, weight
+from Rattle.xml.specs use written_all, written, Follows, Parses, PieceAt, has_started, open_after, weight
 from Rattle.xml.specs.Lemmas.Steps use one-piece
 from Rattle.xml.types use pieces-Piece as Piece
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_drop, at_take
+from native.List use get_elem?, drop_left, length, length-append, take-append-drop, take, drop, drop-drop, drop-take, take_left
 from std.Bool use Bool, false
-from std.List use List, [], ◌∷◌
-from std.Path use ap, subst, sym, ◌≡◌
+from std.List use List, [], ◌++◌, append_assoc, ◌∷◌
+from std.Path use refl, ◌∙◌, ap, subst, sym, ◌≡◌
 
 follows : (text : List ℕ) (started : Bool) (around : List (List ℕ)) (left : ℕ) (pieces : List Piece)
     → Parses text started around left pieces → Follows text pieces
@@ -47,3 +58,118 @@ pieces-impl-Cursor-t-a-split_first-returns-clause-some known it found =
     let same = (replay known.fields_of-self.text.now p.now ps.now q rest.now (grind with_lists)
           (known.piece-first.ensures.exact known.in_ok-first.field-0 known.in_ok-first.is)).0 in
     grind (with_lists, same)
+
+prefix : (text : List ℕ) (n : ℕ) (ps : List Piece) → Follows text ps → Follows text (take n ps)
+prefix text zero ps run = grind
+prefix text (suc n) [] run = grind
+prefix text (suc n) (p ∷ ps) (rest, nonempty, part, more) = (rest, nonempty, part, prefix rest n ps more)
+
+join : (front back : List Piece) → written_all (front ++ back) ≡ written_all front ++ written_all back
+join [] back = refl
+join (first ∷ front) back =
+    ap (λ it. written first ++ it) (join front back) ∙ sym (append_assoc (written first) (written_all front) (written_all back))
+
+pub pieces-impl-Tape-a-cut-split-requires {𝓁} : pieces-impl-Tape-a-cut-split-requires-goal {𝓁}
+pieces-impl-Tape-a-cut-split-requires known =
+    let (limit, run) = known.invariant_of-self.checked in
+    let marks = known.fields_of-self.marks in
+    let both : known.index.result.now ++ known.index-2.result.now ≡ marks =
+        let left : known.index.result.now ≡ take known.args.at marks = grind with_elements in
+        let right : known.index-2.result.now ≡ drop known.args.at marks = grind with_elements in
+        (λ i. left i ++ right i) ∙ take-append-drop known.args.at marks in
+    (subst (Follows known.fields_of-self.text.now) (sym both) (follows _ false [] limit marks run),
+       known.invariant_of-self.exact ∙ ap written_all (sym both))
+
+pub pieces-impl-Tape-a-index-split-text-requires {𝓁} : pieces-impl-Tape-a-index-split-text-requires-goal {𝓁}
+pieces-impl-Tape-a-index-split-text-requires known =
+    let (limit, run) = known.invariant_of-self.checked in
+    let marks = known.fields_of-self.marks in
+    let both : known.index.result.now ++ known.index-2.result.now ≡ marks =
+        let left : known.index.result.now ≡ take known.args.from marks = grind with_elements in
+        let right : known.index-2.result.now ≡ drop known.args.from marks = grind with_elements in
+        (λ i. left i ++ right i) ∙ take-append-drop known.args.from marks in
+    (subst (Follows known.fields_of-self.text.now) (sym both) (follows _ false [] limit marks run),
+       known.invariant_of-self.exact ∙ ap written_all (sym both))
+
+pub pieces-impl-Tape-a-span-split-text-requires {𝓁} : pieces-impl-Tape-a-span-split-text-requires-goal {𝓁}
+pieces-impl-Tape-a-span-split-text-requires known =
+    let (limit, run) = known.invariant_of-self.checked in
+    let marks = known.fields_of-self.marks in
+    let both : known.index.result.now ++ known.index-2.result.now ≡ marks =
+        let left : known.index.result.now ≡ take known.args.from marks = grind with_elements in
+        let right : known.index-2.result.now ≡ drop known.args.from marks = grind with_elements in
+        (λ i. left i ++ right i) ∙ take-append-drop known.args.from marks in
+    (subst (Follows known.fields_of-self.text.now) (sym both) (follows _ false [] limit marks run),
+       known.invariant_of-self.exact ∙ ap written_all (sym both))
+
+pub pieces-impl-Tape-a-index-invariant_of-result {𝓁} : pieces-impl-Tape-a-index-invariant_of-result-goal {𝓁}
+pieces-impl-Tape-a-index-invariant_of-result known =
+    record {
+      valid = let from = known.args.from in
+        let to = known.args.to in
+        let parts = known.args.self.now in
+        let all : known.index-2.result.now ≡ drop from parts = grind with_elements in
+        let left : known.index-3.result.now ≡ drop from (take to parts) = grind with_elements in
+        let run = subst (Follows known.split-text.result.1.now) all known.split-text.ensures.more in
+        subst (Follows known.split-text.result.1.now) (sym (left ∙ drop-take from to parts))
+          (prefix _ (to - from) (drop from parts) run);
+    }
+
+pub pieces-impl-Tape-a-span-split-requires {𝓁} : pieces-impl-Tape-a-span-split-requires-goal {𝓁}
+pieces-impl-Tape-a-span-split-requires known =
+    let from = known.args.from in
+    let to = known.args.to in
+    let parts = known.args.self.now in
+    let all : known.index-2.result.now ≡ drop from parts = grind with_elements in
+    let left : known.index-3.result.now ≡ take (to - from) (drop from parts) =
+        let it : known.index-3.result.now ≡ drop from (take to parts) = grind with_elements in
+        it ∙ drop-take from to parts in
+    let right : known.index-4.result.now ≡ drop (to - from) (drop from parts) =
+        let it : known.index-4.result.now ≡ drop to parts = grind with_elements in
+        let count : from + (to - from) ≡ to = omega known.requires.0 in
+        it ∙ sym (drop-drop (to - from) from parts ∙ ap (λ n. drop n parts) count) in
+    let both = all ∙ sym (take-append-drop (to - from) (drop from parts)) ∙ sym (λ i. left i ++ right i) in
+    (subst (Follows known.split-text.result.1.now) both known.split-text.ensures.more,
+      known.split-text.ensures.back ∙ ap written_all both)
+
+pub pieces-split-loop-left-preserved {𝓁} : pieces-split-loop-left-preserved-goal {𝓁}
+pieces-split-loop-left-preserved known =
+    let (p, ps) = known.in-Some.field-0 in
+    let (q, rest) = known.in-Some-piece.field-0 in
+    let left : known.loop-left.left.now ≡ p.now ∷ ps.now = grind with_lists in
+    let (same, next) = replay known.loop-left.rest.now p.now (ps.now ++ known.args.back.now) q rest.now
+        (subst (λ it. Follows known.loop-left.rest.now (it ++ known.args.back.now)) left known.loop-left.invariant.0)
+        (known.piece-after.ensures.exact known.in-Some-piece.field-0 known.in-Some-piece.is) in
+    let whole = sym (known.piece-after.ensures.all known.in-Some-piece.field-0 known.in-Some-piece.is)
+        ∙ known.loop-left.invariant.1 ∙ ap (λ it. written_all (it ++ known.args.back.now)) left in
+    let suffix = ap (drop (length (written q))) (whole ∙ ap (λ it. written it ++ written_all (ps.now ++ known.args.back.now)) same) in
+    (next, sym (drop_left (written q) rest.now) ∙ suffix ∙ drop_left (written q) (written_all (ps.now ++ known.args.back.now)))
+
+pub pieces-split-overflow_sub-result {𝓁} : pieces-split-overflow_sub-result-goal {𝓁}
+pieces-split-overflow_sub-result known =
+    let none : known.loop-left.left.now ≡ [] = grind with_lists in
+    let right = known.loop-left.invariant.1 ∙ ap (λ it. written_all (it ++ known.args.back.now)) none in
+    let left = written_all known.args.front.now in
+    let full = known.requires.1 ∙ join known.args.front.now known.args.back.now ∙ ap (λ it. left ++ it) (sym right) in
+    let size = ap length full ∙ length-append left known.loop-left.rest.now in
+    omega (size, known.len.ensures.value, known.len-2.ensures.value)
+
+pub pieces-split-returns-clause-front {𝓁} : pieces-split-returns-clause-front-goal {𝓁}
+pieces-split-returns-clause-front known =
+    let none : known.loop-left.left.now ≡ [] = grind with_lists in
+    let right = known.loop-left.invariant.1 ∙ ap (λ it. written_all (it ++ known.args.back.now)) none in
+    let left = written_all known.args.front.now in
+    let full = known.requires.1 ∙ join known.args.front.now known.args.back.now ∙ ap (λ it. left ++ it) (sym right) in
+    let size = ap length full ∙ length-append left known.loop-left.rest.now in
+    let count : known.len.result - known.len-2.result ≡ length left = omega (size, known.len.ensures.value, known.len-2.ensures.value) in
+    let result : known.index.result.now ≡ take (known.len.result - known.len-2.result) known.args.text.now = grind with_elements in
+    result ∙ (λ i. take (count i) (full i)) ∙ take_left left known.loop-left.rest.now
+
+pub pieces-impl-Tape-a-get-returns {𝓁} : pieces-impl-Tape-a-get-returns-goal {𝓁}
+pieces-impl-Tape-a-get-returns known p there =
+    let all = known.args.self.now in
+    let i = known.args.at in
+    let n = known.len-2.result in
+    let front : drop i (take n all) ≡ known.in_ok-first.field-0.0 ∷ known.in_ok-first.field-0.1 =
+        sym known.index.ensures.value ∙ known.split_first-first.ensures.some known.in_ok-first.field-0 known.in_ok-first.is in
+    sym (at_take all n i (grind with_elements)) ∙ sym (at_drop (take n all) i) ∙ ap (λ it. get_elem? it 0) front ∙ grind
