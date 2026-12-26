@@ -20,27 +20,45 @@ pub fn aes256_cbc_encrypt(key: &[u8; 32], iv: &[u8; 16], plain: &[u8]) -> Vec<u8
         result ≡ specs.chaining.cbc key.now iv.now (plain.now ++ specs.chaining.padding (length plain.now))
     }
 {
-    let padded = padded(plain);
-    let keys = round_keys_256(key);
-    let mut previous = *iv;
-    let mut text = Vec::with_capacity(padded.len());
-    let mut rest = padded.as_slice();
-    while let Some((block, after)) = rest.split_first_chunk::<16>() {
-        previous = encrypted(&keys, block, &previous);
-        text.extend_from_slice(&previous);
-        rest = after;
+    let mut copy = Vec::with_capacity(plain.len().saturating_add(16));
+    copy.extend_from_slice(plain);
+    aes256_cbc_encrypt_owned(key, iv, copy)
+}
+
+/// As `aes256_cbc_encrypt`, using the input buffer for both padding and output.
+pub fn aes256_cbc_encrypt_owned(key: &[u8; 32], iv: &[u8; 16], plain: Vec<u8>) -> Vec<u8>
+    ensures {
+        result ≡ specs.chaining.cbc key.now iv.now (plain ++ specs.chaining.padding (length plain))
     }
+{
+    let mut text = padded(plain);
+    encrypt_blocks(key, iv, &mut text);
     text
 }
 
-fn padded(plain: &[u8]) -> Vec<u8>
-    ensures { result ≡ plain.now ++ specs.chaining.padding (length plain.now) }
+fn padded(mut plain: Vec<u8>) -> Vec<u8>
+    ensures { result ≡ plain ++ specs.chaining.padding (length plain) }
 {
     let missing = 16 - plain.len() % 16;
-    let mut padded = Vec::with_capacity(plain.len());
-    padded.extend_from_slice(plain);
-    padded.extend_from_slice(&[missing as u8; 16][..missing]);
-    padded
+    plain.extend_from_slice(&[missing as u8; 16][..missing]);
+    plain
+}
+
+fn encrypt_blocks(key: &[u8; 32], iv: &[u8; 16], text: &mut [u8])
+    requires { length text.old % 16 ≡ 0 }
+    ensures { text.new ≡ specs.chaining.cbc key.now iv.now text.old }
+{
+    let keys = round_keys_256(key);
+    let mut previous = *iv;
+    let mut rest = text;
+    while rest.len() >= 16 {
+        let (front, after) = rest.split_at_mut(16);
+        let mut block = [0; 16];
+        block.copy_from_slice(front);
+        previous = encrypted(&keys, &block, &previous);
+        front.copy_from_slice(&previous);
+        rest = after;
+    }
 }
 
 /// One block, combined with the one before it. Its cost is that of four.

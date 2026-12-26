@@ -9,6 +9,7 @@ abbrev pub allowances {𝓁} : List (String × Allowance {𝓁})
 allowances = [
   ("", no_more),
   ("chaining::aes256_cbc_encrypt", allocations),
+  ("chaining::aes256_cbc_encrypt_owned", allocations),
   ("chaining::padded", allocations),
   ("chaining::aes256_cbc_decrypt", allocations),
   ("chaining::aes256_cbc_decrypt_owned", allocations),

@@ -7,8 +7,8 @@ from Rattle.aes.crate.needs use
     chaining-aes256_cbc_decrypt_owned-returns-then-count-gt16-clause-accepts-goal,
     chaining-aes256_cbc_decrypt_owned-returns-then-len-ne0-clause-accepts-goal,
     chaining-all_are-returns-then-byte-wanted-clause-accepts-goal,
-    chaining-aes256_cbc_decrypt_owned-returns-goal, chaining-aes256_cbc_encrypt-loop-rest-init-goal,
-    chaining-aes256_cbc_encrypt-loop-rest-preserved-goal, chaining-aes256_cbc_encrypt-returns-goal,
+    chaining-aes256_cbc_decrypt_owned-returns-goal, chaining-encrypt_blocks-loop-rest-init-goal,
+    chaining-encrypt_blocks-loop-rest-preserved-goal, chaining-encrypt_blocks-returns-goal,
     chaining-encrypted-returns-goal, chaining-padded-returns-goal, chaining-all_are-loop-byte-preserved-goal,
     chaining-in_place-loop-rest-init-goal, chaining-in_place-loop-rest-preserved-goal, chaining-in_place-returns-goal,
     repeated-aes256_repeated-loop-done-init-goal,
@@ -60,57 +60,49 @@ chaining-encrypted-returns known key are_keys =
 pub chaining-padded-returns {𝓁} : chaining-padded-returns-goal {𝓁}
 unfolding replicate
 chaining-padded-returns known =
-    let plain = known.args.plain.now in
+    let plain = known.args.plain in
     let missing = 16 - length plain % 16 in
     let filling : known.index.result.now ≡ replicate missing missing = grind (with_elements, take-replicate) in
-    let joined : known.borrow-extend_from_slice-2.new ≡ plain ++ known.index.result.now = grind with_lists in
+    let joined : known.borrow-extend_from_slice.new ≡ plain ++ known.index.result.now = grind with_lists in
     joined ∙ ap (λ it. plain ++ it) filling
 
-pub chaining-aes256_cbc_encrypt-loop-rest-init {𝓁} : chaining-aes256_cbc_encrypt-loop-rest-init-goal {𝓁}
-chaining-aes256_cbc_encrypt-loop-rest-init known =
-    let padded = known.padded-padded.result in
-    let none : known.with_capacity-text.result ≡ [] = known.with_capacity-text.ensures.value in
-    let all : known.as_slice-rest.result.now ≡ padded = grind with_elements in
-    let whole : length padded % 16 ≡ 0 = grind (known.padded-padded.ensures.value, lengths) in
-    rw (none, all) (whole, refl)
+pub chaining-encrypt_blocks-loop-rest-init {𝓁} : chaining-encrypt_blocks-loop-rest-init-goal {𝓁}
+chaining-encrypt_blocks-loop-rest-init known =
+    (grind, λ done. done)
 
-pub chaining-aes256_cbc_encrypt-loop-rest-preserved {𝓁} : chaining-aes256_cbc_encrypt-loop-rest-preserved-goal {𝓁}
-chaining-aes256_cbc_encrypt-loop-rest-preserved known =
+pub chaining-encrypt_blocks-loop-rest-preserved {𝓁} : chaining-encrypt_blocks-loop-rest-preserved-goal {𝓁}
+chaining-encrypt_blocks-loop-rest-preserved known =
     let key = known.args.key.now in
     let previous = known.loop-rest.previous in
-    let rest = known.loop-rest.rest.now in
-    let after = known.in-Some.field-0.1.now in
+    let rest = known.loop-rest.rest.old in
+    let after = known.split_at_mut-front.result.1.old in
     let block = known.encrypted-previous.result in
     let (whole, so_far) = known.loop-rest.invariant in
     let enough : 16 ≤ length rest = grind in
-    let front : known.in-Some.field-0.0.now ≡ take 16 rest = grind in
+    let front : known.borrow-copy_from_slice.new ≡ take 16 rest = grind in
     let behind : after ≡ drop 16 rest = grind in
     let is_block : block ≡ cipher key (xor (take 16 rest) previous) =
       known.encrypted-previous.ensures.value key known.round_keys_256-keys.ensures.value
       ∙ ap (λ it. cipher key (xor it previous)) front in
-    let added : known.borrow-extend_from_slice.new ≡ known.loop-rest.text ++ block = grind with_lists in
+    let here : known.split_at_mut-front.result.0.new ≡ block = grind with_elements in
     (omega (whole, ap length behind ∙ length-drop 16 rest),
-      ap (λ it. it ++ chained key block after (length after / 16)) added
-      ∙ append_assoc known.loop-rest.text block _
-      ∙ ap (λ it. known.loop-rest.text ++ it) (sym (chained-next key previous rest block after enough is_block behind))
-      ∙ so_far)
+      λ tail. so_far (known.end-rest ∙ known.split_at_mut-front.ensures.writes_back
+        ∙ (λ i. here i ++ (known.end-after ∙ tail) i)
+        ∙ sym (chained-next key previous rest block after enough is_block behind)))
 
-pub chaining-aes256_cbc_encrypt-returns {𝓁} : chaining-aes256_cbc_encrypt-returns-goal {𝓁}
-chaining-aes256_cbc_encrypt-returns known =
+pub chaining-encrypt_blocks-returns {𝓁} : chaining-encrypt_blocks-returns-goal {𝓁}
+chaining-encrypt_blocks-returns known =
     let key = known.args.key.now in
     let iv = known.args.iv.now in
-    let text = known.loop-rest.text in
     let previous = known.loop-rest.previous in
-    let rest = known.loop-rest.rest.now in
+    let rest = known.loop-rest.rest.old in
     let (whole, so_far) = known.loop-rest.invariant in
     let few : length rest < 16 = grind in
     let none : length rest / 16 ≡ 0 = omega in
-    sym (append-nil text)
-    ∙ ap (λ it. text ++ it) (sym (chained-none key previous rest))
-    ∙ ap (λ n. text ++ chained key previous rest n) (sym none)
-    ∙ so_far
-    ∙ sym (cbc-is key iv known.padded-padded.result)
-    ∙ ap (cbc key iv) known.padded-padded.ensures.value
+    let empty : known.loop-rest.rest.new ≡ [] = grind (lengths, whole, few) in
+    so_far (empty ∙ sym (chained-none key previous rest)
+      ∙ ap (chained key previous rest) (sym none))
+    ∙ sym (cbc-is key iv known.args.text.old)
 
 pub chaining-all_are-loop-byte-preserved {𝓁} : chaining-all_are-loop-byte-preserved-goal {𝓁}
 unfolding replicate
