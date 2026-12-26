@@ -3,7 +3,7 @@
 use crate::listing::{Row, rows};
 use crate::{Failure, password, print};
 use kdbx::{Disposition, Inventory, Limits, Secret, Survival, compare, disposition, inventory, open, read_content};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, IsTerminal, Read, Write};
@@ -24,6 +24,7 @@ Copy 1 is A, copy 2 is B. Give each file its own password in order, even when eq
 Skip key-only files. After the last password, scripts must end input. Extra input gives status 2.
 With no passwords to read, input stays untouched. Use -- before paths that start with a dash.
 Compare every current field and attachment by UUID, name and bytes. Use --all for current matches too.
+Missing values unique to source history give 1. Locate them with show --history FILE --number N.
 Use list --numbers on the unchanged files for entry numbers. Check reference targets and clocks separately.
 Exit 5: check both copies. A source value is no longer current, even after a deliberate edit, or an entry moved into a bin.
 Also check for a value put back in MERGED or an entry version no source has.
@@ -67,6 +68,7 @@ struct Summary {
     absent: Vec<String>,
     signs: Vec<String>,
     known: Vec<String>,
+    earlier: Vec<String>,
 }
 
 pub fn run(arguments: Vec<OsString>) -> Result<u8, Failure> {
@@ -341,6 +343,17 @@ impl CopyView<'_> {
         start..end
     }
 
+    fn slots(&self, index: usize) -> impl Iterator<Item = (&'static str, usize, Value<'_>)> {
+        let vault = &self.items.vault;
+        let entry = &vault.entries[index];
+        let fields = entry.fields.iter().enumerate().map(|(i, f)| {
+            (field_kind(f), i + 1, Value { name: &f.name, bytes: &f.value, attachment: false })
+        });
+        fields.chain(entry.attachments.iter().enumerate().map(|(i, f)| {
+            ("attachment", i + 1, Value { name: &f.name, bytes: vault.binaries[f.binary], attachment: true })
+        }))
+    }
+
     fn ordered(&self, index: usize) -> bool {
         let mut previous = None;
         for i in self.history(index).chain(std::iter::once(index)) {
@@ -354,6 +367,7 @@ impl CopyView<'_> {
     }
 }
 
+#[derive(Eq, Ord, PartialEq, PartialOrd)]
 struct Value<'a> {
     name: &'a [u8],
     bytes: &'a [u8],
@@ -515,6 +529,29 @@ impl Summary {
             let label = format!("Copy {number}, entry {row}");
             let id = &source.items.ids[index];
             let found = merged.current.get(id);
+            // Current values already get a report, including those in another source.
+            // Index only this UUID. Keep one location per missing value in this copy.
+            if !source.history(index).is_empty() {
+                let mut accounted = BTreeSet::new();
+                for copy in copies {
+                    if let Some(other) = copy.current.get(id) {
+                        accounted.extend(copy.slots(other.index).map(|(_, _, v)| v));
+                    }
+                }
+                if let Some(target) = found {
+                    for i in std::iter::once(target.index).chain(merged.history(target.index)) {
+                        accounted.extend(merged.slots(i).map(|(_, _, v)| v));
+                    }
+                }
+                for i in source.history(index) {
+                    for (kind, slot, value) in source.slots(i) {
+                        if accounted.insert(value) {
+                            let n = i - index;
+                            self.earlier.push(format!("{label}, earlier version {n}, {kind} {slot}: missing from MERGED and its history"));
+                        }
+                    }
+                }
+            }
             let context;
             if let Some(target) = found {
                 shared = true;
@@ -593,7 +630,7 @@ impl Summary {
         let unresolved = self.missing + self.history;
         let status = if unresolved > 0 || self.moved || !self.signs.is_empty() {
             CHECK
-        } else if self.possible_overwrite || !self.known.is_empty() {
+        } else if self.possible_overwrite || !self.known.is_empty() || !self.earlier.is_empty() {
             REVIEW
         } else {
             0
@@ -602,6 +639,7 @@ impl Summary {
         self.urgent.extend(self.absent);
         self.urgent.extend(self.signs);
         self.urgent.extend(self.known);
+        self.urgent.extend(self.earlier);
         self.urgent.extend(self.lines);
         if self.moved {
             self.urgent.push("Check the recycle bin before emptying it.".to_string());

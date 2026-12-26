@@ -49,13 +49,21 @@ in a trusted editor.
   earlier merge can have lost the newer value.
 
 **1 - Check the originals and any return already in every copy.**
+can be the only copy of a password. Keep the original. For example, to
+find earlier version 1 of entry 2 in copy 1, run
+`./kdbx.sh show --history A --number 2`. Use a trusted editor to
+recover it. A history limit can account for a missing version.
+
 If the check may be empty, verify the originals. Two paths may lead
 to the same file, or one copy may already contain the whole result.
 
 **0 - No warning found.** With the originals, all checked current
 fields and attachments are still current. This includes notes, user
 names, addresses, titles and custom fields. Use `--all` to see matches.
-The check does not follow references or test whether a login works.
+Each field and attachment from source history also occurs somewhere
+in the result, current or earlier. This checks values, not complete
+versions or the number of copies. The check does not follow references
+or test whether a login works.
 
 **This covers one merge only.** An earlier merge, even by autosave,
 may already have lost a password. With zero or one history slot all

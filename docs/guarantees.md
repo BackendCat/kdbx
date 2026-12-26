@@ -162,8 +162,12 @@ Supply one password per line for A and MERGED. A concurrent save can invalidate 
 
 - Each current string counts, even empty or unprotected. Attachments use the bytes behind each file's
   own references. Protection and group paths do not affect a match. The command refuses duplicate
-  current UUIDs. It assigns each earlier version to its enclosing entry. Check older source versions,
-  reference targets and clock settings separately.
+  current UUIDs. It assigns each earlier version to its enclosing entry. For each entry, a value found only in source history
+  and missing from the result gives 1 unless a stronger warning applies.
+  The first such location per value in each copy is shown. Totals count
+  current fields and attachments only. This extra check is tested in
+  `earlier.py` and `survival.py`. Check complete versions, reference targets
+  and clock settings separately.
 - A bin entry can still match. A move into the result's bin or a source bin, including subgroups,
   gives 5. Check both bins if two groups have that name. A deletion record cannot replace a value.
 - For a date to appear, the named source must have the displaced value in history, dated to

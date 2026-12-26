@@ -109,7 +109,7 @@ def lost(program, *args, covered=(), password=b"pass\n" * 3, status=0, output=su
     return lines
 
 
-def read(path):
+def read(path, earlier=None):
     db = PyKeePass(path, password="pass")
     binaries = db.binaries
 
@@ -134,8 +134,12 @@ def read(path):
         for label, key in values(node):
             current.add(key)
             inputs.append((row, label, key))
-        for old in node.findall("History/Entry"):
-            older.update(key for _, key in values(old))
+        for n, old in enumerate(node.findall("History/Entry"), 1):
+            for label, key in values(old):
+                key = (node.findtext("UUID"), *key[1:])
+                older.add(key)
+                if earlier is not None:
+                    earlier.append((row, n, label, key))
     return current, older, rows, inputs
 
 
@@ -252,6 +256,15 @@ def judge(program, sources, timelines, counts, changed):
         elif all(
                 has(source, uid, version) for uid, versions in result.items() for version in versions):
             warnings.append(resealed(i))
+    accounted = live | older | {key for source in sources for _, _, key in source}
+    for copy, path in enumerate(("A", "B"), 1):
+        seen = accounted.copy()
+        earlier = []
+        read(path, earlier)
+        for row, n, label, key in earlier:
+            if key not in seen:
+                known.append(f"Copy {copy}, entry {row}, earlier version {n}, {label}: missing from MERGED and its history")
+                seen.add(key)
     status = 5 if missing or history or signs else 1 if warnings or known else 0
     unclear = missing + history - len(urgent)
     summary = f"{totals['current']} current, {len(urgent)} went back, {unclear} unclear."
