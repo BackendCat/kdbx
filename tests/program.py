@@ -279,6 +279,8 @@ def messages():
     ]:
         FILE.write_bytes(seal(payload, **more))
         fails(name, ["list", FILE], NOT_DONE, message)
+    for name, shown in [(b"\xfe", r"\x{fe}"), (b"\xff", r"\x{ff}"), (b"\x80", r"\x{80}"), (b"\xc2\x80", r"\u{80}"), (rb"\x{80}", r"\\x{80}")]:
+        fails(f"a file named {name}", ["list", os.fsdecode(name)], NOT_DONE, f"{shown}: No such file or directory (os error 2)")
     save(one(title("alpha")))
     fails("a wrong password", ["list", FILE], WRONG_KEY,
           "the password or the key file is wrong, or the file needs a hardware key too, which can't be used here. (Or somebody changed the start of the file so that it looks whole.)", typed=b"Pass\n")

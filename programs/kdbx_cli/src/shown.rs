@@ -1,17 +1,20 @@
 //! Text from a file, as it is safe to print.
 
 /// The text with every character escaped that could change what the terminal shows of the rest, and with every backslash
-/// doubled. So two texts look alike only if they are the same, up to bytes that are no UTF-8.
+/// doubled. Bytes that are no UTF-8 get `x`, as `u` stands for a character. So two texts look alike only if they are the same.
 pub fn shown(text: &[u8]) -> String {
     let mut line = String::new();
-    for character in String::from_utf8_lossy(text).chars() {
-        if is_dangerous(character) {
-            line.push_str(&format!("\\u{{{:x}}}", character as u32));
-        } else if character == '\\' {
-            line.push_str("\\\\");
-        } else {
-            line.push(character);
+    for chunk in text.utf8_chunks() {
+        for character in chunk.valid().chars() {
+            if is_dangerous(character) {
+                line.push_str(&format!("\\u{{{:x}}}", character as u32));
+            } else if character == '\\' {
+                line.push_str("\\\\");
+            } else {
+                line.push(character);
+            }
         }
+        chunk.invalid().iter().for_each(|byte| line.push_str(&format!("\\x{{{byte:x}}}")));
     }
     line
 }
