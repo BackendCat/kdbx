@@ -634,7 +634,10 @@ def every_call():
                 else:
                     told = (WORK / "error").read_text()
                     check(f"{name}: what is left is named, {told!r}", [it for it in others() if it not in told], [])
-                    if status == 4 and not told.startswith("the file is changed, but "):
+                    if at == "exit_group":
+                        # If even exit fails, the runtime aborts. There is no exit status.
+                        check(f"{name}: interrupted after the report", (status, state), (None, "new"))
+                    elif status == 4 and not told.startswith("the file is changed, but "):
                         report_is_true(name, status, told)
                     else:
                         check(f"{name}: the status {status} fits, {told!r}", (status, state) in [(0, "new"), (2, "old"), (4, "new")], True)

@@ -9,7 +9,7 @@ TRACE_ME, GET_REGISTERS, SET_REGISTERS, GO_TO_CALL, SET_OPTIONS = 0, 12, 13, 24,
 KILL_WITH_TRACER = 0x100000
 STOPS_OF_CALLS = 1
 RESULT, NUMBER, FIRST, FIFTH = 10, 15, 14, 9  # `rax`, `orig_rax`, `rdi` and `r8` in `struct user_regs_struct`
-CALLS = {1: "write", 3: "close", 74: "fsync", 82: "rename", 87: "unlink", 91: "fchmod", 257: "openat", 0: "read",
+CALLS = {231: "exit_group", 1: "write", 3: "close", 74: "fsync", 82: "rename", 87: "unlink", 91: "fchmod", 257: "openat", 0: "read",
          73: "flock", 264: "renameat", 316: "renameat2", 263: "unlinkat", 93: "fchown",
          157: "prctl", 190: "fsetxattr", 193: "fgetxattr", 199: "fremovexattr"}
 
