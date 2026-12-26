@@ -255,7 +255,7 @@ edits-impl-Document-a-with_new_group-returns-clause-change known it found =
     let after = known.in_ok-expected.field-0 in
     let (same_it, is_view) = known.checked.ensures.value known.in_ok-checked.field-0 known.in_ok-checked.is in
     let is_it : it.0 ≡ known.in_ok-edited.field-0 = grind only (found, same_it) in
-    let is_new : known.deref-3.result.now ≡ written_all new =
+    let is_new : known.deref-4.result.now ≡ written_all new =
       grind (with_elements, known.group-new.ensures.value known.in_ok-new.field-0 known.in_ok-new.is) in
     let performed = known.with_added-edited.ensures.value known.in_ok-edited.field-0 new known.in_ok-edited.is is_new in
     let is_name : known.to_vec.result ≡ known.args.name.now = grind with_elements in

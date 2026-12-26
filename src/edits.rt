@@ -238,9 +238,10 @@ impl<'a> Document<'a> {
         let own = found(&elements, Within::Group(parent))?;
         self.refuse_unknown(&pieces, &elements, &own)?;
         let new = writing::group(name, is_bin, id, now)?;
-        let edited = self.with_added(&pieces, own.end, Within::Group(parent), &new)?;
-        let expected = with_group(before, groups_before(&elements, own.end), parent, name.to_vec()).ok_or(Error::Unwritable)?;
+        let at = groups_before(&elements, own.end);
         drop(elements);
+        let edited = self.with_added(&pieces, own.end, Within::Group(parent), &new)?;
+        let expected = with_group(before, at, parent, name.to_vec()).ok_or(Error::Unwritable)?;
         drop(pieces);
         drop(self);
         std::alloc::release_kept();
@@ -422,8 +423,15 @@ impl<'a> Document<'a> {
         let elements = outline(&pieces, within)?;
         let around = found(&elements, within)?;
         match find_leaf(&elements, within, name)? {
-            Some(element) => self.with_filled(&pieces, element.start, element.end.saturating_add(1), within, name, text),
-            None => self.with_placed(&pieces, end_of(&elements, &around)?, within, name, text),
+            Some(element) => {
+                drop(elements);
+                self.with_filled(&pieces, element.start, element.end.saturating_add(1), within, name, text)
+            }
+            None => {
+                let place = end_of(&elements, &around)?;
+                drop(elements);
+                self.with_placed(&pieces, place, within, name, text)
+            }
         }
     }
 
@@ -528,8 +536,8 @@ impl<'a> Viewed<'a> {
         let own = found(&elements, Within::Entry(entry))?;
         let place = end_of_entries(&elements, &found(&elements, Within::Group(group))?)?;
         let at = entries_before(&elements, place, Some(own));
-        let moved = timed.with_moved(&pieces, own.start, own.end.saturating_add(1), place, entry, group)?;
         drop(elements);
+        let moved = timed.with_moved(&pieces, own.start, own.end.saturating_add(1), place, entry, group)?;
         drop(pieces);
         drop(timed);
         std::alloc::release_kept();
