@@ -1,6 +1,6 @@
 # Inventory a vault without printing secrets
 
-This caller uses the public kdbx tag `v0.7.0`. The password is bytes in Some. None means there is no key file. Pass the opened content through read_content before building the document. History is excluded, but entries in the recycle bin can count. Treat errors as an unknown inventory. The example opens the public demo, then refuses a cut file.
+This caller uses the public kdbx tag `v0.8.0`. The password is bytes in Some. None means there is no key file. Pass the opened content through read_content before building the document. History is excluded, but entries in the recycle bin can count. Treat errors as an unknown inventory. The example opens the public demo, then refuses a cut file.
 
 Start in an empty directory on x86-64 Linux with AVX2. Use Bash, Git, GCC, Python 3, curl,
 GNU tar, zstd, sha256sum and Bazelisk installed as `bazel`. The compiler
@@ -30,7 +30,7 @@ bazel_dep(name = "kdbx")
 git_override(
     module_name = "kdbx",
     remote = "https://github.com/BackendCat/kdbx.git",
-    tag = "v0.7.0",
+    tag = "v0.8.0",
 )
 
 bazel_dep(name = "passhash")
@@ -81,7 +81,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 END
-curl -fsSL https://raw.githubusercontent.com/BackendCat/kdbx/v0.7.0/examples/example.kdbx -o example.kdbx
+curl -fsSL https://raw.githubusercontent.com/BackendCat/kdbx/v0.8.0/examples/example.kdbx -o example.kdbx
 bazel build //:check
 "$PWD/bazel-bin/check"
 ```

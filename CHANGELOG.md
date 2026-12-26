@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.0
+
+- Files work in both 0.7.0 and 0.8.0. Keep a checked copy outside sync.
+- `lost FILE` now gives 5 for a live entry or group marked deleted, an attachment that became empty,
+  or a password or one-time code secret that became empty or disappeared.
+  For empty values it points to the previous version, if the file still has it.
+- [After a merge](docs/lost.md), `lost A B MERGED` gives 1 for each of these warnings
+  if every original already shows it, and 5 if any original does not. A 5 takes priority.
+- The `new_password` example refuses to overwrite an existing file. Choose a fresh output name.
+
 ## 0.7.0
 
 - Files work in both 0.6.1 and 0.7.0. Keep a checked copy outside sync.

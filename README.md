@@ -24,14 +24,14 @@ Start in an empty folder. The archive includes `example.kdbx`. Everything in it 
 <!-- script -->
 ```sh
 (
-if test -e kdbx-0.7.0-linux-x86_64; then
-  echo "kdbx-0.7.0-linux-x86_64 already exists. Start in an empty folder." >&2
+if test -e kdbx-0.8.0-linux-x86_64; then
+  echo "kdbx-0.8.0-linux-x86_64 already exists. Start in an empty folder." >&2
   exit 1
 fi
-curl -fLO --fail-early "https://github.com/BackendCat/kdbx/releases/download/v0.7.0/kdbx-0.7.0-linux-x86_64.tar.gz{,.sha256}" &&
-sha256sum --quiet -c kdbx-0.7.0-linux-x86_64.tar.gz.sha256 &&
-tar -xf kdbx-0.7.0-linux-x86_64.tar.gz &&
-cd kdbx-0.7.0-linux-x86_64 &&
+curl -fLO --fail-early "https://github.com/BackendCat/kdbx/releases/download/v0.8.0/kdbx-0.8.0-linux-x86_64.tar.gz{,.sha256}" &&
+sha256sum --quiet -c kdbx-0.8.0-linux-x86_64.tar.gz.sha256 &&
+tar -xf kdbx-0.8.0-linux-x86_64.tar.gz &&
+cd kdbx-0.8.0-linux-x86_64 &&
 printf 'demo-only\n' | ./kdbx_cli list example.kdbx &&
 printf 'demo-only\n' | ./kdbx_cli show example.kdbx Work/Mail
 )
@@ -59,7 +59,7 @@ The example above returns to the folder you started in. Put a test copy named
 Enter the file password at each prompt.
 
 ```sh
-cd kdbx-0.7.0-linux-x86_64
+cd kdbx-0.8.0-linux-x86_64
 ./kdbx.sh list "../Phone copy.kdbx"
 ./kdbx.sh show "../Phone copy.kdbx" --number 1
 ```
@@ -176,7 +176,7 @@ fn with_password(file: &[u8], secret: &Secret, title: &[u8], new: &[u8], now: u6
 
 ## Install
 
-The [example](#the-program) checks the download against the supplied checksum. This alone cannot tell who built it. To check [the build](.github/workflows/release.yml) before unpacking, use [gh](https://cli.github.com) 2.68 or later with `gh auth login` and `gh attestation verify kdbx-0.7.0-linux-x86_64.tar.gz --repo BackendCat/kdbx --signer-workflow BackendCat/kdbx/.github/workflows/release.yml --source-ref refs/tags/v0.7.0`.
+The [example](#the-program) checks the download against the supplied checksum. This alone cannot tell who built it. To check [the build](.github/workflows/release.yml) before unpacking, use [gh](https://cli.github.com) 2.68 or later with `gh auth login` and `gh attestation verify kdbx-0.8.0-linux-x86_64.tar.gz --repo BackendCat/kdbx --signer-workflow BackendCat/kdbx/.github/workflows/release.yml --source-ref refs/tags/v0.8.0`.
 
 Or build and prove it:
 
@@ -191,7 +191,7 @@ bazel_dep(name = "kdbx")
 git_override(
     module_name = "kdbx",
     remote = "https://github.com/BackendCat/kdbx.git",
-    tag = "v0.7.0",
+    tag = "v0.8.0",
 )
 
 bazel_dep(name = "passhash")

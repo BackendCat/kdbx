@@ -1,6 +1,6 @@
 # What kdbx promises
 
-The rows are about version 0.7.0. *Proof*: AnTT checked the contract of the function that is named, for every input. Most contracts say what holds
+The rows are about version 0.8.0. *Proof*: AnTT checked the contract of the function that is named, for every input. Most contracts say what holds
 **if** something comes out. That `open` and `read_content` refuse no file that fits the definitions in `specs` is proved too, given enough memory. That
 `Document::from_content`, `view` and `read_vault` then take it is only tested, also for what `seal` wrote. Of the terminal program two small
 decisions are proved, and the rest of what it does with files, screen and input rests on tests. **Nothing**: we mean it, and no check of ours holds it.
@@ -200,7 +200,8 @@ Supply one password per line for A and MERGED. A concurrent save can invalidate 
   entry in file order, or a password or code secret there now empty or absent by name.
   This checks Password, otp, TOTP Seed, TimeOtp-Secret and HmacOtp-Secret, including
   the Hex, Base32 and Base64 suffixes on the last two. A warning alone gives 1 instead of 5 if every original
-  shows the same conflict for that UUID or the same change for that entry UUID and name. See `check_warnings` in `survival.py`.
+  shows the same conflict for that UUID or the same change for that entry UUID and name.
+  See `check_warnings` in `survival.py`.
 - Tests check signs of trouble. **No proof says what caused them.** A current value can precede a
   different one in its own history, even after an intentional restore. With one file this gives 5.
   If every original shows the same return, the return alone gives 1.
@@ -368,7 +369,7 @@ Each successful change leaves the previous file as a full backup.
 
 ## Using another release
 
-The [caller](first-use.md) pins v0.7.0. Within 0.x, public types, error cases
+The [caller](first-use.md) pins v0.8.0. Within 0.x, public types, error cases
 and proof imports may change between minor releases. Rebuild the caller
 and its proofs before upgrading. Check any file compatibility promises
 separately.
