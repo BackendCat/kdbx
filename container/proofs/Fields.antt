@@ -6,7 +6,7 @@ from Rattle.container.crate.needs use
     dictionary-named-loop-item-preserved-goal, dictionary-named-returns-goal,
     dictionary-read_dictionary-loop-rest-preserved-goal, fields-read_fields-loop-rest-preserved-goal,
     fields-read_fields-returns-then-id-eq0-goal, fields-sized-returns-goal
-from Rattle.container.specs use IsEnded, NoneIsLast, Selects, end, held, other, sized, this, typed, written_fields, written_items
+from Rattle.container.specs use HasKinds, IsEnded, NoneIsLast, Selects, end, held, other, sized, this, typed, written_fields, written_items
 from Rattle.container.specs.Lemmas.Prefixes use field-left
 from Rattle.container.specs.Lemmas.Steps use ended, fields-next, items-next, none_is_last-next, whole, written_fields-append, written_items-append
 from Rattle.container.types use dictionary-Item as Item, fields-Field as Field
@@ -66,17 +66,23 @@ fields-read_fields-returns-then-id-eq0 known parts found =
         (ended known.loop-rest.fields field known.loop-rest.invariant.1
           (known.sized-value.ensures.value known.in_ok-value.field-0 known.in_ok-value.is).1 known.if-id-eq0.is))
 
+kinds-next : (items : List Item) (it : Item) → HasKinds items → it.kind ≢ 0 → HasKinds (items ++ [ it ])
+kinds-next [] it _ valid = (valid, tt)
+kinds-next (x ∷ xs) it p valid = (p.0, kinds-next xs it p.1 valid)
+
 pub dictionary-read_dictionary-loop-rest-preserved {𝓁} : dictionary-read_dictionary-loop-rest-preserved-goal {𝓁}
 dictionary-read_dictionary-loop-rest-preserved known =
     let kind = known.element-value-field-0-field-0.value in
     let after = known.in-Some.field-0.1.now in
     let one : known.loop-rest.rest.now ≡ kind ∷ after = grind with_elements in
     let item : Item = record { kind = kind; name = known.in_ok-name.field-0.0; value = known.in_ok-value.field-0.0 } in
-    subst (λ items. known.in_ok-major.field-0.1.now ≡ written_items items ++ known.in_ok-value.field-0.1.now) (sym known.push.ensures.value)
+    (subst (λ items. known.in_ok-major.field-0.1.now ≡ written_items items ++ known.in_ok-value.field-0.1.now) (sym known.push.ensures.value)
       (items-next known.loop-rest.items item known.in_ok-major.field-0.1.now known.loop-rest.rest.now after
-        known.in_ok-name.field-0.1.now known.in_ok-value.field-0.1.now known.loop-rest.invariant one
+        known.in_ok-name.field-0.1.now known.in_ok-value.field-0.1.now known.loop-rest.invariant.0 one
         (known.sized.ensures.value known.in_ok-name.field-0 (grind only (known.ok_or-name.ensures.value, known.in_ok-name.is))).0
-        (known.sized-in-Some.ensures.value known.in_ok-value.field-0 (grind only (known.ok_or-value.ensures.value, known.in_ok-value.is))).0)
+        (known.sized-in-Some.ensures.value known.in_ok-value.field-0 (grind only (known.ok_or-value.ensures.value, known.in_ok-value.is))).0),
+     subst HasKinds (sym known.push.ensures.value)
+       (kinds-next known.loop-rest.items item known.loop-rest.invariant.1 known.if-kind-eq0.is))
 
 pub dictionary-named-loop-item-preserved {𝓁} : dictionary-named-loop-item-preserved-goal {𝓁}
 dictionary-named-loop-item-preserved known values selected =

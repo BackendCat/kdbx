@@ -20,7 +20,8 @@ pub struct Item<'a> {
 
 /// The items of a dictionary of version 1. A higher minor version adds only what an older reader may pass over.
 pub fn read_dictionary(text: &[u8]) -> Result<Vec<Item<'_>>, Error>
-    ensures {
+    ensures kinds { (items : _) → result ≡ Ok items → specs.HasKinds items }
+    ensures value {
         (items : _) → result ≡ Ok items → (minor : ℕ) × (text.now ≡ specs.written_dictionary minor items)
     }
 {

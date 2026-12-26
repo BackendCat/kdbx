@@ -101,7 +101,7 @@ fn is_packed(value: &[u8]) -> Result<bool, Error>
 fn derivation<'a>(dictionary: &'a [u8], limits: &Limits) -> Result<Derivation<'a>, Error>
     ensures {
         (it : _) → result ≡ Ok it
-            → ((minor items : _) × (dictionary.now ≡ specs.written_dictionary minor items) × specs.Derives items it)
+            → ((minor items : _) × (dictionary.now ≡ specs.written_dictionary minor items) × specs.Derives items it × specs.HasKinds items)
                 × specs.IsWithin limits.now it × specs.IsPossible it
     }
 {

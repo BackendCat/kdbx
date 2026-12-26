@@ -121,8 +121,8 @@ one-settings limits fields a b bounded ends p fits possible q small feasible =
           (subst (λ it. IsCipher name it a.cipher) ivs (subst (λ it. IsCipher it iv a.cipher) ids cipher)) second in
     let packed = one-packing a.is_packed b.is_packed (head-eq_of_cons-eq (sym p.1 ∙ q.1)) in
     let seed = head-eq_of_cons-eq (sym p.2 ∙ q.2) in
-    let (m, (items, first, left)) = p.3 in
-    let (n, (others, last, right)) = q.3 in
+    let (m, (items, first, left, _)) = p.3 in
+    let (n, (others, last, right, _)) = q.3 in
     let size = field-fits 11 fields (written_dictionary m items) ends first in
     let dictionaries = one-dictionary m n items others size (head-eq_of_cons-eq (sym first ∙ last)) in
     let derivation = one-derivation limits others a.derivation b.derivation bounded

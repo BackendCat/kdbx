@@ -7,7 +7,7 @@ from Rattle.container.crate.given use
     fields-read_fields-given, key_file-contains-given, key_file-lowered-given,
     key_file-next-given, key_file-without_spaces-given, key_file-without_zeros-given
 from Rattle.container.specs use
-    IsSealed, NoneIsLast, Selects, contains, held, lowered, renewed, salted, typed, values_of, without_blanks, without_spaces, without_zeros,
+    HasKinds, IsSealed, NoneIsLast, Selects, contains, held, lowered, renewed, salted, typed, values_of, without_blanks, without_spaces, without_zeros,
     written_fields, written_items
 from native.List use drop, length, take
 from std.List use List, [], map, ◌++◌, ◌∷◌
@@ -27,7 +27,7 @@ fields-only = record {
 
 abbrev pub dictionary-read_dictionary {𝓁} : dictionary-read_dictionary-given {𝓁, _}
 dictionary-read_dictionary = record {
-  loop-rest = λ now. now.after.now ≡ written_items now.items ++ now.rest.now;
+  loop-rest = λ now. (now.after.now ≡ written_items now.items ++ now.rest.now) × HasKinds now.items;
   loop-rest-measure = λ now. length now.rest;
 }
 

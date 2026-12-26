@@ -63,6 +63,11 @@ values_of id (first ∷ rest) = cond (eqb first.id id) [ first.value.now ] [] ++
 
 -- ---- Named values
 
+-- Zero ends a dictionary. It is not an item kind.
+abbrev pub HasKinds : List Item → Type 0
+HasKinds [] = Unit {0}
+HasKinds (first ∷ rest) = (first.kind ≢ 0) × HasKinds rest
+
 abbrev pub written_items : List Item → List ℕ
 written_items [] = []
 written_items (first ∷ rest) = first.kind ∷ sized first.name.now ++ sized first.value.now ++ written_items rest
@@ -105,8 +110,8 @@ written_header header =
 
 -- The ids are in `src/settings.rt`.
 abbrev pub IsCipher : (id iv : List ℕ) → Cipher → Type 0
-IsCipher id iv (Cipher.Aes256 it) = (id ≡ AES256) × (iv ≡ it.now)
-IsCipher id iv (Cipher.ChaCha20 it) = (id ≡ CHACHA20) × (iv ≡ it.now)
+IsCipher id iv (Cipher.Aes256 it) = (id ≡ AES256) × (iv ≡ it.now) × (length it.now ≡ 16)
+IsCipher id iv (Cipher.ChaCha20 it) = (id ≡ CHACHA20) × (iv ≡ it.now) × (length it.now ≡ 12)
 
 abbrev pub packing : Bool → List ℕ
 packing false = [ 0, 0, 0, 0 ]
@@ -150,7 +155,8 @@ Sets fields it =
     × (values_of 4 fields ≡ [ it.seed.now ])
     × ((minor : ℕ) × ((items : List Item)
         × (values_of 11 fields ≡ [ written_dictionary minor items ])
-        × Derives items it.derivation))
+        × Derives items it.derivation × HasKinds items))
+    × (length it.seed.now ≡ 32)
 
 -- ---- What a file may ask for
 
@@ -170,9 +176,10 @@ IsWithin limits (Derivation.Argon2 kind salt memory cost) = IsCheap limits memor
 -- What Argon2 is defined for, RFC 9106, section 3.1.
 abbrev pub IsPossibleCost : Cost → Type 0
 IsPossibleCost cost = (1 ≤ cost.passes) × (1 ≤ cost.lanes) × (cost.lanes < 2 ^ 24) × (8 * cost.lanes ≤ cost.memory)
+    × (cost.memory < 2 ^ 32) × (cost.passes < 2 ^ 32)
 
 abbrev pub IsPossible : Derivation → Type 0
-IsPossible (Derivation.Aes seed rounds) = Unit {0}
+IsPossible (Derivation.Aes seed rounds) = length seed.now ≡ 32
 IsPossible (Derivation.Argon2 kind salt memory cost) = (length salt.now < 2 ^ 32) × IsPossibleCost cost
 
 -- ---- What is new in a file that is written
