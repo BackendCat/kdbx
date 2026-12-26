@@ -1,0 +1,112 @@
+-- Repeated AES-256 in two 128-bit lanes. All offsets depend only on the round number.
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.aes.specs.State use part
+from Rattle.fips197.specs.Aes use expanded, round_key
+from RattleAssembly.Body use Body
+from RattleAssembly.Notation use
+    Instruction, add, at, cmp, equal, imm, indexed, jcc, jmp, label, mov, rax, rcx, rdi, rdx, ret, rsi,
+    size8, size16, sub, vaddress, vand, vmov, vpadd, vpcmpgt, vpshufb, vpsrl, vreg, vstore, vxor, vzeroupper
+from native.List use get_or
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub HasKeys : List ℕ → List (List ℕ) → Type 0
+HasKeys key keys =
+    (r half : ℕ) → r < 15 → half < 2 → part (get_or keys r []) half ≡ round_key (expanded key) r
+
+abbrev pub repeat : ℕ
+repeat = 0
+
+abbrev pub substitute : ℕ
+substitute = 1
+
+abbrev pub last : ℕ
+last = 2
+
+abbrev pub finish : ℕ
+finish = 3
+
+-- rdi points to the pair, rsi to the expanded keys and rdx to the permutations.
+-- rcx counts encryptions left. rax is the offset in the schedule.
+abbrev pub code : List Instruction
+code = [
+    vmov 0 (vaddress (at rdi 0)),
+    vmov 7 (vaddress (at rdx 0)),
+    vmov 8 (vaddress (at rdx 32)),
+    vmov 9 (vaddress (at rdx 64)),
+    vmov 10 (vaddress (at rdx 96)),
+    vmov 11 (vaddress (at rdx 128)),
+    vmov 12 (vaddress (at rdx 160)),
+    vmov 13 (vaddress (at rdx 192)),
+    vmov 14 (vaddress (at rdx 224)),
+    vxor size8 15 15 (vreg 15),
+
+    label repeat,
+    cmp rcx (imm 0),
+    jcc equal finish,
+    vxor size8 0 0 (vaddress (at rsi 0)),
+    mov rax (imm 64),
+
+    label substitute,
+    vpsrl size16 2 0 4,
+    vand size8 1 0 (vreg 7),
+    vand size8 2 2 (vreg 7),
+    vpshufb 1 8 (vreg 1),
+    vpshufb 2 9 (vreg 2),
+    vxor size8 0 1 (vreg 2),
+
+    -- With b = a + j the norm is N = aj + db^2.
+    -- N/j = a + db + d/(1/a + 1/b), and exchange a and j for N/a.
+    vpsrl size16 2 0 4,
+    vand size8 1 0 (vreg 7),
+    vand size8 2 2 (vreg 7),
+    vxor size8 3 1 (vreg 2),
+    vpshufb 4 10 (vreg 1),
+    vpshufb 5 10 (vreg 2),
+    vpshufb 6 10 (vreg 3),
+    vpshufb 3 12 (vreg 3),
+    vxor size8 4 4 (vreg 6),
+    vxor size8 5 5 (vreg 6),
+    vxor size8 1 1 (vreg 3),
+    vxor size8 2 2 (vreg 3),
+    vpshufb 4 11 (vreg 4),
+    vpshufb 5 11 (vreg 5),
+    vxor size8 1 1 (vreg 4),
+    vxor size8 2 2 (vreg 5),
+    vpshufb 1 14 (vreg 1),
+    vpshufb 2 13 (vreg 2),
+    vxor size8 0 1 (vreg 2),
+    vxor size8 0 0 (vaddress (at rdx 256)),
+    vpshufb 0 0 (vaddress (at rdx 288)),
+    cmp rax (imm 896),
+    jcc equal last,
+
+    -- Double each byte, reducing with 0x1b when its high bit was set.
+    vpcmpgt size8 1 15 (vreg 0),
+    vpadd size8 2 0 (vreg 0),
+    vand size8 1 1 (vaddress (at rdx 416)),
+    vxor size8 1 2 (vreg 1),
+    vxor size8 2 1 (vreg 0),
+    vpshufb 2 2 (vaddress (at rdx 320)),
+    vpshufb 3 0 (vaddress (at rdx 352)),
+    vpshufb 4 0 (vaddress (at rdx 384)),
+    vxor size8 3 3 (vreg 4),
+    vxor size8 2 2 (vreg 3),
+    vxor size8 0 1 (vreg 2),
+    vxor size8 0 0 (vaddress (indexed rsi rax size8 0)),
+    add rax (imm 64),
+    jmp substitute,
+
+    label last,
+    vxor size8 0 0 (vaddress (at rsi 896)),
+    sub rcx (imm 1),
+    jmp repeat,
+
+    label finish,
+    vstore (at rdi 0) 0,
+    vzeroupper,
+    ret
+]
+
+abbrev pub body : Body
+body = record { code = code; Claims = Unit }

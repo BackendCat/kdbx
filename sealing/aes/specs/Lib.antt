@@ -9,6 +9,7 @@ pub mod Repeated
 pub mod State
 pub mod Rounds
 pub mod Inverse
+pub mod Permute
 -- What each function may do besides computing.
 pub mod Allows
 -- Theorems about the definitions. AnTT checks them, so a reader can skip their proofs.
@@ -22,3 +23,4 @@ pub use Rattle.aes.specs.Rounds as rounds
 pub use Rattle.aes.specs.Chaining as chaining
 pub use Rattle.aes.specs.Repeated as repeated
 pub use Rattle.aes.specs.Inverse as inverse
+pub use Rattle.aes.specs.Permute as permute

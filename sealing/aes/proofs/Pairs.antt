@@ -1,0 +1,115 @@
+-- The buffers as seen by the code. Only the first two copies of each round key are read.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.aes.crate.proofs.Lanes use Bytes
+from Rattle.aes.specs.Lemmas.Chained use repeated-none, repeated-next
+from Rattle.aes.specs.Lemmas.Ranges use
+    Small, at, block-size, from-bytes, front, joined, rest, valid-cipher
+from Rattle.aes.specs.Lemmas.Schedule use at_place, in_place
+from Rattle.aes.specs.Permute use HasKeys
+from Rattle.aes.specs.Repeated use repeated
+from Rattle.aes.specs.State use part
+from Rattle.fips197.specs.Aes use byte, cipher, expanded, round_key
+from RattleAssembly.Body use IsValid, array, unsigned
+from RattleAssembly.Proofs.Lanes use lane-joined
+from RattleAssembly.Proofs.Running use loaded, stored
+from RattleAssembly.State use lane, size8
+from native.Bool use leb, ltb
+from native.List use
+    drop, get_or, get_or-append, get_or-append_right, get_or-drop, get_or-take, length, length-append,
+    length-drop, length-take, take, take_of_length-le
+from native.Nat use mod-eq_of_lt, zero-add
+from std.Bool use cond, ◌&&◌
+from std.List use List, [], ◌++◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Valid : ℕ → List ℕ → Type 0
+Valid n = IsValid (array (unsigned size8) n)
+
+bytes : (xs : List ℕ) → Valid 32 xs → Small xs
+bytes xs valid = from-bytes xs λ i b there.
+    rw (← at_place xs i b 0 there) (valid.1 i (omega (in_place xs i b there, valid.0)))
+
+abbrev pub schedule : List (List ℕ) → ℕ → ℕ
+schedule keys i = byte (get_or keys (i / 64) []) (i % 64)
+
+pub key-at : {key : List ℕ} {keys : List (List ℕ)} {memory : ℕ → ℕ}
+    → HasKeys key keys
+    → IsValid (array (array (unsigned size8) 64) 15) keys
+    → ((k : ℕ) → memory k ≡ schedule keys k)
+    → (r h : ℕ) → r < 15 → h < 2
+    → Bytes h (loaded size8 (64 * r) 32 memory) (byte (round_key (expanded key) r))
+key-at {key} {keys} {memory} has valid reads r h hr hh = record {
+  at = λ i hi.
+    let index = 16 * h + i in
+    let row : (64 * r + index) / 64 ≡ r = omega in
+    let offset : (64 * r + index) % 64 ≡ index = omega in
+    let xs = get_or keys r [] in
+    let read : memory (64 * r + index) ≡ byte xs index = rw (reads _, row, offset) in
+    lane-joined size8 index 32 _ omega
+      ∙ ap (λ b. b % 256) read
+      ∙ mod-eq_of_lt ((valid.1 r hr).1 index omega)
+      ∙ sym (get_or-take 16 (drop (16 * h) xs) i 0 hi ∙ get_or-drop (16 * h) xs i 0)
+      ∙ ap (λ l. byte l i) (has r h hr hh);
+}
+
+mod _ (key blocks : List ℕ) where
+  abbrev pub pair : ℕ → ℕ → ℕ → Type 0
+  pair n v h = Bytes h v (byte (repeated key n (part blocks h)))
+
+  abbrev pub answer : ℕ → List ℕ
+  answer n = repeated key n (take 16 blocks) ++ repeated key n (drop 16 blocks)
+
+  pub start : {memory : ℕ → ℕ} → Valid 32 blocks → ((k : ℕ) → memory k ≡ byte blocks k)
+      → (h : ℕ) → h < 2 → pair 0 (loaded size8 0 32 memory) h
+  start valid reads h hh = record {
+    at = λ i hi.
+      let index = 16 * h + i in
+      let same : 0 + index ≡ index = omega in
+      lane-joined size8 index 32 _ omega
+        ∙ rw (same, reads index) (mod-eq_of_lt (valid.1 index omega))
+        ∙ sym (get_or-take 16 (drop (16 * h) blocks) i 0 hi ∙ get_or-drop (16 * h) blocks i 0)
+        ∙ ap (λ l. byte l i) (sym (repeated-none key _));
+  }
+
+  size : (n : ℕ) (xs : List ℕ) → length xs ≡ 16 → length (repeated key n xs) ≡ 16
+  unfolding repeated
+  size zero xs exact = exact
+  size (suc n) xs _ = block-size key (repeated key n xs)
+
+  bounded : (n : ℕ) (xs : List ℕ) → Small key → Small xs → Small (repeated key n xs)
+  unfolding repeated
+  bounded zero xs _ valid = valid
+  bounded (suc n) xs small valid = valid-cipher key _ small
+
+  pub valid-answer : (n : ℕ) → Valid 32 key → Valid 32 blocks → Valid 32 (answer n)
+  valid-answer n first second =
+      let left = bounded n (take 16 blocks) (bytes key first) (front 16 blocks (bytes blocks second)) in
+      let right = bounded n (drop 16 blocks) (bytes key first) (rest 16 blocks (bytes blocks second)) in
+      (omega (length-append (repeated key n (take 16 blocks)) (repeated key n (drop 16 blocks)),
+         size n (take 16 blocks) (omega (length-take 16 blocks, second.0)),
+         size n (drop 16 blocks) (omega (length-drop 16 blocks, second.0))),
+       λ i _. at _ (joined _ _ left right) i)
+
+  pub finish : {v : ℕ} (memory : ℕ → ℕ) (n : ℕ) → Valid 32 blocks
+      → ((h : ℕ) → h < 2 → pair n v h)
+      → (i : ℕ) → i < 32 → stored size8 0 32 v memory i ≡ byte (answer n) i
+  unfolding stored
+  finish {v} memory n valid both i inside =
+      let left = repeated key n (take 16 blocks) in
+      let right = repeated key n (drop 16 blocks) in
+      let width : length left ≡ 16 = size n _ (omega (length-take 16 blocks, valid.0)) in
+      let last : part blocks 1 ≡ drop 16 blocks =
+        take_of_length-le (drop 16 blocks) {i = 16} (omega (length-drop 16 blocks, valid.0)) in
+      let split : (i < 16) ⊎ (16 ≤ i) = omega in
+      let written : stored size8 0 32 v memory i ≡ lane size8 i v = grind in
+      written ∙ elim split [
+        | inl early ↦
+            ap (λ k. lane size8 k v) (sym (zero-add i))
+            ∙ (both 0 omega).at i early ∙ sym (get_or-append left right 0 i omega)
+        | inr late ↦
+            let index : i ≡ 16 * 1 + (i - length left) = omega in
+            ap (λ k. lane size8 k v) index ∙ (both 1 omega).at (i - length left) omega
+            ∙ ap (λ l. byte (repeated key n l) (i - length left)) last
+            ∙ sym (get_or-append_right left right 0 i omega)
+      ]
