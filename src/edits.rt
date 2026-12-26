@@ -150,19 +150,20 @@ impl<'a> Document<'a> {
         let count = self.version_count(entry)?;
         let ready = self.with_container(Within::Entry(entry), &HISTORY, Within::History(entry))?;
         let kept = ready.with_version(entry)?;
-        drop(ready);
         kept.with_dropped_versions(entry, count.saturating_add(1).saturating_sub(left))
     }
 
-    fn with_version(&self, entry: usize) -> Result<Document<'a>, Error>
-        ensures { (it : _) → result ≡ Ok it → Performs (Action.kept entry) self.now it }
+    fn with_version(self, entry: usize) -> Result<Document<'a>, Error>
+        ensures { (it : _) → result ≡ Ok it → Performs (Action.kept entry) self it }
     {
         let pieces = self.pieces()?;
         let elements = outline(&pieces, Within::Entry(entry))?;
         let own = found(&elements, Within::Entry(entry))?;
         let history = found(&elements, Within::History(entry))?;
+        let (start, opening, closing, end) = (own.start, history.start, history.end, own.end.saturating_add(1));
         drop(elements);
-        self.with_kept(&pieces, own.start, history.start, history.end, own.end.saturating_add(1), entry)
+        drop(pieces);
+        self.with_kept(start, opening, closing, end, entry)
     }
 
     /// The oldest versions go, this many.

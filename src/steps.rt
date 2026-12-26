@@ -39,31 +39,17 @@ impl<'a> Document<'a> {
                     × (it.text ≡ written_all (take from pieces.now) ++ (new.now ++ written_all (drop to pieces.now)))
         }
     {
-        self.replaced_pair(pieces, from, to, new, &[])
-    }
-
-    fn replaced_pair(&self, pieces: &Tape<'_>, from: usize, to: usize, one: &[u8], two: &[u8]) -> Result<Document<'a>, Error>
-        ensures same {
-            (it : _) → result ≡ Ok it → (it.fields ≡ self.now.fields) × (it.mark.now ≡ self.now.mark.now)
-        }
-        ensures text {
-            (it : _) → result ≡ Ok it
-                → (from ≤ to) × (to ≤ length pieces.now)
-                    × (it.text ≡ written_all (take from pieces.now) ++ ((one.now ++ two.now) ++ written_all (drop to pieces.now)))
-        }
-    {
         if from > to || to > pieces.len() {
             return Err(Error::Unwritable);
         }
         let (front, rest) = pieces.cut(from);
         let back = if from == to { rest } else { pieces.cut(to).1 };
-        let size = front.len().saturating_add(one.len()).saturating_add(two.len()).saturating_add(back.len());
+        let size = front.len().saturating_add(new.len()).saturating_add(back.len());
         std::alloc::release_kept();
         // Leave room for the times and origin that follow an edit.
         let mut text = Vec::with_capacity(size.saturating_add(1024));
         text.extend_from_slice(front);
-        text.extend_from_slice(one);
-        text.extend_from_slice(two);
+        text.extend_from_slice(new);
         text.extend_from_slice(back);
         Ok(Document { fields: self.fields.clone(), mark: self.mark, text })
     }
@@ -206,17 +192,16 @@ impl<'a> Document<'a> {
     /// The entry from `start` up to `end` is copied into its history, without the history itself. The tags of that are at
     /// `opening` and `closing`.
     pub(crate) fn with_kept(
-        &self,
-        pieces: &Tape<'_>,
+        self,
         start: usize,
         opening: usize,
         closing: usize,
         end: usize,
         entry: usize,
     ) -> Result<Document<'a>, Error>
-        requires { IsDocument self.now.text pieces.now }
-        ensures { (it : _) → result ≡ Ok it → Performs (Action.kept entry) self.now it }
+        ensures { (it : _) → result ≡ Ok it → Performs (Action.kept entry) self it }
     {
+        let pieces = self.pieces()?;
         text_in_place(&pieces.cursor(), Within::Entry(entry), &HISTORY)?.ok_or(Error::Unwritable)?;
         if start >= opening || opening > closing || closing >= end || end > pieces.len() {
             return Err(Error::Unwritable);
@@ -228,7 +213,12 @@ impl<'a> Document<'a> {
         if !stands_in(&pieces.index(0, start + 1), own) || !stands_in(&pieces.index(0, opening), own) {
             return Err(Error::Unwritable);
         }
-        self.replaced_pair(pieces, closing, closing, pieces.span(start, opening), pieces.span(closing + 1, end))
+        let offset = pieces.cut(closing).0.len();
+        let version = joined(pieces.span(start, opening), pieces.span(closing + 1, end));
+        drop(pieces);
+        let mut edited = self;
+        put(&mut edited.text, offset, 0, version)?;
+        Ok(edited)
     }
 
     /// The entry from `start` up to `end` stands in front of the piece at `place`, which is in the group.
@@ -388,6 +378,16 @@ fn turn(text: &mut [u8], offset: usize, first: usize, second: usize) -> Result<(
     }
     text[offset..end].rotate_left(first);
     Ok(())
+}
+
+/// Copy only the two parts of the entry outside its history.
+fn joined(one: &[u8], two: &[u8]) -> Vec<u8>
+    ensures { result ≡ one.now ++ two.now }
+{
+    let mut copy = Vec::with_capacity(one.len().saturating_add(two.len()));
+    copy.extend_from_slice(one);
+    copy.extend_from_slice(two);
+    copy
 }
 
 /// Change one stretch without building a second document.

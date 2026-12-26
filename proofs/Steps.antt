@@ -313,7 +313,8 @@ steps-impl-Document-a-with_dropped-returns known it found =
 
 pub steps-impl-Document-a-with_kept-returns {𝓁} : steps-impl-Document-a-with_kept-returns-goal {𝓁}
 steps-impl-Document-a-with_kept-returns known it found =
-    let pieces = known.args.pieces.now in
+    let pieces = known.in_ok-pieces.field-0 in
+    let formed = known.pieces-pieces.ensures.value pieces known.in_ok-pieces.is in
     let start = known.args.start in
     let opening = known.args.opening in
     let closing = known.args.closing in
@@ -328,8 +329,11 @@ steps-impl-Document-a-with_kept-returns known it found =
     let tail = between pieces (suc closing) end in
     let back = drop end pieces in
     let (last, there) = some_there pieces closing omega in
-    let (_, _, text) = known.replaced_pair.ensures.text it found in
-    let (fields, mark) = known.replaced_pair.ensures.same it found in
+    let old = formed.0 ∙ ap written_all (sym (take-append-drop closing pieces)) ∙ written_join (take closing pieces) (drop closing pieces) in
+    let changed = known.put.ensures.value (written_all (take closing pieces)) [] (written_all (drop closing pieces))
+        known.in_ok-put.is old (grind with_elements) (grind with_elements) in
+    let text : it.text ≡ written_all (take closing pieces) ++ (known.joined-version.result ++ written_all (drop closing pieces)) =
+        grind only (changed, found) in
     let before_last : take closing pieces ≡ front ++ (head ++ versions) =
       take_cut pieces start closing omega ∙ ap (λ it. front ++ it) (between_cut pieces start opening closing omega two) in
     let from_last : drop closing pieces ≡ last ∷ (tail ++ back) =
@@ -366,12 +370,12 @@ steps-impl-Document-a-with_kept-returns known it found =
       let is_tail : known.span-2.result.now ≡ written_all tail = grind with_elements in
       (λ i. is_head i ++ is_tail i) ∙ sym (written_join head tail) in
     let after : it.text ≡ written_all (front ++ (head ++ (versions ++ ((head ++ tail) ++ last ∷ (tail ++ back))))) =
-      text ∙ written_between (take closing pieces) (head ++ tail) (drop closing pieces) is_copy
+      text ∙ written_between (take closing pieces) (head ++ tail) (drop closing pieces) (known.joined-version.ensures.value ∙ is_copy)
       ∙ ap written_all
           ((λ i. before_last i ++ ((head ++ tail) ++ from_last i))
             ∙ append_assoc front (head ++ versions) ((head ++ tail) ++ last ∷ (tail ++ back))
             ∙ ap (λ it. front ++ it) (append_assoc head versions ((head ++ tail) ++ last ∷ (tail ++ back)))) in
-    (fields, mark, (pieces, front ++ (head ++ (versions ++ ((head ++ tail) ++ last ∷ (tail ++ back)))), known.requires, after,
+    (grind only found, grind only found, (pieces, front ++ (head ++ (versions ++ ((head ++ tail) ++ last ∷ (tail ++ back)))), formed, after,
       ((now_of known.in_ok-ok_or.field-0, ap (texts_in (Within.Entry known.args.entry) HISTORY) (sym known.cursor.ensures.value) ∙ known.text_in_place.ensures.some known.in_ok-ok_or.field-0
           (grind only (known.in_ok-text_in_place.is, known.ok_or.ensures.value, known.in_ok-ok_or.is))),
         (front, head, versions, tail, back, (last, whole, refl, is_entry, is_history, is_start, is_opening)))))
