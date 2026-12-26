@@ -18,7 +18,7 @@ Not made or endorsed by KeePass or KeePassXC.
 
 ## The program
 
-Use x86-64 Linux with AVX2, curl and GNU coreutils. The download is ready to run.
+Use x86-64 Linux with AVX2, curl, GNU coreutils, tar and gzip. The download is ready to run.
 Start in an empty folder. The archive includes `example.kdbx`. Everything in it is invented, including the attachment. Its password is `demo-only`. Never put real passwords in commands.
 
 <!-- script -->
