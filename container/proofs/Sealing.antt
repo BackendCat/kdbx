@@ -137,15 +137,15 @@ sealing-renewed-returns known it found =
 pub sealing-encrypted-returns {𝓁} : sealing-encrypted-returns-goal {𝓁}
 sealing-encrypted-returns known =
     let key = known.args.key.now in
-    let plain = known.args.plain.now in
+    let plain = known.args.plain in
     elim known.match-cipher.branch [
       | inl way ↦
           subst (λ cipher. IsCiphertext cipher key plain known.match-cipher.value) (sym way.in-Aes256.is)
-            (sym (way.value-is ∙ way.aes256_cbc_encrypt.ensures.value), grind lengths,
+            (sym (way.value-is ∙ way.aes256_cbc_encrypt_owned.ensures.value), grind lengths,
               grind with_elements, grind with_elements, grind with_elements)
       | inr way ↦
           subst (λ cipher. IsCiphertext cipher key plain known.match-cipher.value) (sym way.in-ChaCha20.is)
-            (sym (ap (chacha20 key way.in-ChaCha20.field-0.now) (way.value-is ∙ way.chacha20.ensures.value)
+            (sym (ap (chacha20 key way.in-ChaCha20.field-0.now) (grind with_elements)
               ∙ back key way.in-ChaCha20.field-0.now plain))
     ]
 
@@ -223,13 +223,12 @@ sealing-seal-returns known file found =
     let is_dictionary : known.deref-3.result.now ≡ dictionary = grind with_elements in
     let ended_fields : known.deref-else-minor-gt1.result.now ≡ fields = grind with_elements in
     let set_fields : known.deref-4.result.now ≡ fields = grind with_elements in
-    let head_fields : known.deref-6.result.now ≡ fields = grind with_elements in
-    let is_packed : known.deref-5.result.now ≡ packed = grind with_elements in
+    let head_fields : known.deref-5.result.now ≡ fields = grind with_elements in
     let is_head : known.write_header-file.result ≡ head =
       known.write_header-file.ensures.value
       ∙ ap (λ it. (let written : Header = record { minor = old.minor; fields = it } in written_header written)) head_fields in
-    let hashed : known.deref-7.result.now ≡ known.write_header-file.result = grind with_elements in
-    let coded : known.deref-8.result.now ≡ known.write_header-file.result = grind with_elements in
+    let hashed : known.deref-6.result.now ≡ known.write_header-file.result = grind with_elements in
+    let coded : known.deref-7.result.now ≡ known.write_header-file.result = grind with_elements in
     let is_hash : known.sha256-hash.result ≡ sha256 head = known.sha256-hash.ensures.value ∙ ap sha256 (hashed ∙ is_head) in
     let is_code : known.code-head_code.result ≡ code codes (2 ^ 64 - 1) head =
       known.code-head_code.ensures.value ∙ (λ i. code (is_codes i) (2 ^ 64 - 1) ((coded ∙ is_head) i)) in
@@ -243,7 +242,7 @@ sealing-seal-returns known file found =
       ∙ ap (λ it. it ++ sealed)
           (two ∙ (λ i. (one ∙ λ j. is_head j ++ is_hash j) i ++ is_code i))
       ∙ simp append_assoc in
-    let is_text : known.deref-9.result.now ≡ text = grind with_elements in
+    let is_text : known.deref-8.result.now ≡ text = grind with_elements in
     let sets = known.settings-settings.ensures.value settings known.in_ok-settings.is in
     let fits : length content ≤ known.args.limits.now.content = grind in
     (header,
@@ -262,11 +261,10 @@ sealing-seal-returns known file found =
         known.if-minor-gt1.is,
         known.composite.ensures.value composite known.in_ok-composite.is,
         (parts,
-          (λ (it : IsSealed known.keys-keys.result.codes 0 sealed known.deref-9.result.now).
+          (λ (it : IsSealed known.keys-keys.result.codes 0 sealed known.deref-8.result.now).
             subst (λ codes. IsSealed codes 0 sealed text) is_codes
               (subst (IsSealed known.keys-keys.result.codes 0 sealed) is_text it)) holds,
           subst (λ key. IsCiphertext settings.cipher key packed text) is_cipher
-            (subst (λ it. IsCiphertext settings.cipher known.keys-keys.result.cipher it text) is_packed
-              known.encrypted-text.ensures.value)),
+            known.encrypted-text.ensures.value),
         known.packed-packed.ensures.value,
         fits)))

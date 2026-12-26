@@ -114,7 +114,7 @@ impl<'a> Document<'a> {
         for field in &fields {
             size = size.saturating_add(5).saturating_add(field.value.len());
         }
-        let mut text = Vec::with_capacity(size);
+        let mut text = Vec::with_capacity(size.saturating_add(16));
         write_fields(&fields, &mut text);
         text.extend_from_slice(self.mark);
         let text = with_values(&pieces, &sealed, text, None)?;

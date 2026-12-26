@@ -11,8 +11,8 @@ use super::header::{Header, write_header};
 use super::keys::{Secret, code, composite, keys, transformed};
 use super::settings::{Cipher, Limits, settings};
 use std::marker::Model;
-use aes::aes256_cbc_encrypt;
-use kdbx_chacha20::chacha20;
+use aes::aes256_cbc_encrypt_owned;
+use kdbx_chacha20::chacha20_in_place;
 use sha256::sha256;
 
 /// The file with this content. Everything in its header is as in `header`, but for the seed, the initialization vector and
@@ -93,8 +93,7 @@ fn seal(
     std::alloc::release_kept();
     let packed = packed(settings.is_packed, content);
     std::alloc::release_kept();
-    let text = encrypted(settings.cipher, &keys.cipher, &packed);
-    drop(packed);
+    let text = encrypted(settings.cipher, &keys.cipher, packed);
 
     std::alloc::release_kept();
     let mut file = write_header(header.minor, &fields);
@@ -134,11 +133,14 @@ fn packed(is_packed: bool, content: Content) -> Vec<u8>
     }
 }
 
-fn encrypted(cipher: Cipher, key: &[u8; 32], plain: &[u8]) -> Vec<u8>
-    ensures { specs.IsCiphertext cipher key.now plain.now result }
+fn encrypted(cipher: Cipher, key: &[u8; 32], mut plain: Vec<u8>) -> Vec<u8>
+    ensures { specs.IsCiphertext cipher key.now plain result }
 {
     match cipher {
-        Cipher::Aes256(iv) => aes256_cbc_encrypt(key, iv, plain),
-        Cipher::ChaCha20(nonce) => chacha20(key, nonce, plain),
+        Cipher::Aes256(iv) => aes256_cbc_encrypt_owned(key, iv, plain),
+        Cipher::ChaCha20(nonce) => {
+            chacha20_in_place(key, nonce, &mut plain);
+            plain
+        }
     }
 }
