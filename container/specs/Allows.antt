@@ -13,6 +13,7 @@ allowances = [
   ("fresh::new_id", calls_named [ "getrandom" ]),
   ("open_container", unrestricted),
   ("unpacked", unrestricted),
+  ("padded_gzip", unrestricted),
   ("sealing::packed", unrestricted),
   ("sealing::seal", unrestricted),
   ("sealing::seal_owned", unrestricted),

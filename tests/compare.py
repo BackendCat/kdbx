@@ -263,6 +263,38 @@ def in_usual(payload):
     return dump(path)[0]
 
 
+def go_files():
+    """The suffix and the gzip padding may occur together or separately."""
+    path = WORK / "padding.kdbx"
+    good = small(string("Title", "t"))
+    want = in_usual_file(good)
+    for cipher in (AES256, CHACHA20):
+        for packed in (False, True):
+            path.write_bytes(seal(good, cipher=cipher, is_packed=packed, tail=bytes(36)))
+            check("36 zeros after the last block", dump(path), want)
+    seen = set()
+    for n in range(16):
+        # Uncompressed deflate blocks give one file with each legal padding count.
+        payload = good + b" " * n
+        member = gzip.compress(payload, compresslevel=0, mtime=0)
+        size = 16 - len(member) % 16
+        seen.add(size)
+        padded = member + bytes([size]) * size
+        for tail in (b"", bytes(36)):
+            path.write_bytes(seal(payload, cipher=CHACHA20, pack=lambda _: padded, tail=tail))
+            check(f"gzip with {size} bytes of padding and {len(tail)} zeros", dump(path), want)
+        for wrong in (member + bytes(size), member + b"!" + padded[len(member) + 1:],
+                      padded + b"\x01", member + b"\x11" * 17):
+            path.write_bytes(seal(payload, cipher=CHACHA20, pack=lambda _: wrong, tail=bytes(36)))
+            check("malformed padding", dump(path)[0], 1)
+        path.write_bytes(seal(payload, cipher=AES256, pack=lambda _: padded))
+        check("padding inside AES padding", dump(path)[0], 1)
+    check("all padding lengths", seen, set(range(1, 17)))
+    payload = good + b" " * (-len(good) % 16)
+    path.write_bytes(seal(payload + b"\x10" * 16, cipher=CHACHA20, is_packed=False, tail=bytes(36)))
+    check("no padding removal from uncompressed data", dump(path)[0], 1)
+
+
 def wrong_files():
     good = small(string("Title", "t"))
     refused("wrong password", seal(good), "wrong-key", b"Pass")
@@ -371,6 +403,7 @@ key_files()
 by_keepassxc()
 by_keepass_rs()
 most_pieces()
+go_files()
 wrong_files()
 damaged_files()
 odd_contents()

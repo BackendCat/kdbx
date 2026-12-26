@@ -1,0 +1,8 @@
+Refused: blocks-allowed_end-returns
+--- a/src/blocks.rt
++++ b/src/blocks.rt
+@@ -37,3 +37,3 @@
+     }
+-    after == [0; 36].as_slice()
++    after == [0; 35].as_slice()
+ }

@@ -2,6 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod Opening ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌^◌, ◌≤◌
 from Rattle.container.crate.needs use
+    padded_gzip-returns-clause-accepts-goal,
     decrypted-returns-clause-accepts-goal,
     blocks-allowed_end-returns-goal, blocks-allowed_end-returns-clause-accepts-goal,
     blocks-read_blocks-returns-then-is_empty-clause-accepts-goal,
@@ -13,6 +14,9 @@ from Rattle.container.crate.needs use
 from Rattle.container.specs use
     Holds, IsCiphertext, IsEnded, IsFilePart, IsSealed, Sets, block_code, cipher_key, code, codes_key,
     password_part, sized, transformed, written_fields, written_header
+from Rattle.aes.specs.Chaining use padding
+from Rattle.aes.specs.Lemmas.CBC use one-padded
+from Rattle.gzip.specs use MemberBefore
 from Rattle.aes.specs.Lemmas.Ranges use from-bytes
 from Rattle.container.specs.Lemmas.Blocks use first-block, read-block
 from Rattle.container.specs.Lemmas.Prefixes use split
@@ -256,3 +260,16 @@ pub blocks-allowed_end-returns-clause-accepts {𝓁} : blocks-allowed_end-return
 unfolding native.List.replicate
 blocks-allowed_end-returns-clause-accepts known invalid (inl empty) = absurd (grind (lengths, empty))
 blocks-allowed_end-returns-clause-accepts known invalid (inr extra) = absurd (grind (with_elements, extra.1))
+
+pub padded_gzip-returns-clause-accepts {𝓁} : padded_gzip-returns-clause-accepts-goal {𝓁}
+padded_gzip-returns-clause-accepts known content failed (_, (member, split, valid, small)) fits =
+    let (front, tail) = known.in-Some.field-0 in
+    let (parts, exact) = known.split_padding-member.ensures.value known.in-Some.field-0 known.in-Some.is in
+    let same = one-padded front.now member (ap (λ it. front.now ++ it) (sym exact) ∙ sym parts ∙ split) in
+    elim known.match-unpack_with_tail.branch [
+      | inl way ↦ absurd (grind only (way.value-is, failed))
+      | inr way ↦ known.unpack_with_tail.ensures.accepts way.in-Err.field-0 content way.in-Err.is
+          (subst (λ it. MemberBefore front.now known.args.packed.now it content) (sym exact)
+            (subst (λ it. MemberBefore it known.args.packed.now (padding (length it)) content)
+              (sym same) valid)) small fits
+    ]

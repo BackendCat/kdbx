@@ -69,7 +69,7 @@ pub fn open_container<'a>(file: &'a [u8], secret: &Secret, limits: &Limits) -> R
     std::alloc::release_kept();
     let packed = decrypted(settings.cipher, &keys.cipher, text)?;
     std::alloc::release_kept();
-    let content = unpacked(settings.is_packed, packed, limits.content)?;
+    let content = unpacked(settings.cipher, settings.is_packed, packed, limits.content)?;
     Ok(Opened { header, content })
 }
 
@@ -86,19 +86,43 @@ fn decrypted(cipher: Cipher, key: &[u8; 32], mut text: Vec<u8>) -> Result<Vec<u8
     }
 }
 
-fn unpacked(is_packed: bool, packed: Vec<u8>, most: usize) -> Result<Vec<u8>, Error>
-    ensures { (content : _) → result ≡ Ok content → specs.IsPacked is_packed packed content × (length content ≤ most) }
+fn unpacked(cipher: Cipher, is_packed: bool, packed: Vec<u8>, most: usize) -> Result<Vec<u8>, Error>
+    ensures { (content : _) → result ≡ Ok content → specs.Packing false cipher is_packed packed content × (length content ≤ most) }
     ensures accepts {
-        (e content : _) → result ≡ Err e → specs.IsPacked is_packed packed content → length content ≤ most → ⊥
+        (e content : _) → result ≡ Err e → specs.Packing false cipher is_packed packed content → length content ≤ most → ⊥
     }
 {
     if !is_packed {
         return if packed.len() <= most { Ok(packed) } else { Err(Error::TooCostly(Excess::Content)) };
+    }
+    // Try the padded form first. Its final four bytes may otherwise look like a large gzip size.
+    if let Some(content) = padded_gzip(cipher, &packed, most) {
+        return Ok(content);
     }
     match gzip::unpack(&packed, most) {
         Ok(content) => Ok(content),
         Err(GzipError::Damaged) => Err(Error::Damaged(Place::Packing)),
         Err(GzipError::Unsupported) => Err(Error::Unsupported(Feature::Gzip)),
         Err(GzipError::TooLarge) => Err(Error::TooCostly(Excess::Content)),
+    }
+}
+
+fn padded_gzip(cipher: Cipher, packed: &[u8], most: usize) -> Option<Vec<u8>>
+    ensures value {
+        (content : _) → result ≡ Some content → specs.Padded cipher packed.now content × (length content ≤ most)
+    }
+    ensures accepts {
+        (content : _) → result ≡ None → specs.Padded cipher packed.now content → length content ≤ most → ⊥
+    }
+{
+    let Cipher::ChaCha20(_) = cipher else {
+        return None;
+    };
+    let Some((member, tail)) = aes::split_padding(packed) else {
+        return None;
+    };
+    match gzip::unpack_with_tail(member, packed, tail, most) {
+        Ok(content) => Some(content),
+        Err(_) => None,
     }
 }

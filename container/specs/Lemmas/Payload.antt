@@ -1,10 +1,13 @@
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌%◌, ◌-◌
+from Rattle.gzip.specs use trailer
+from native.List use length, lengths
 from Rattle.aes.specs.Lemmas.CBC use one-cbc
 from Rattle.aes.specs.Lemmas.Ranges use from-bytes
-from Rattle.container.specs use IsCiphertext, IsPacked
+from Rattle.container.specs use IsCiphertext, IsPacked, Packing, Padded
 from Rattle.container.types use settings-Cipher as Cipher
 from std.Bool use Bool, false, true
 from std.List use List
+from std.Logic use inl, inr
 from std.Option use some-injective
 from std.Path use ap, sym, ◌∙◌, ◌≡◌
 
@@ -15,7 +18,24 @@ one-ciphertext (Cipher.Aes256 iv) key text a b p q =
       (from-bytes a p.4) (from-bytes b q.4) (p.0 ∙ sym q.0)
 one-ciphertext (Cipher.ChaCha20 _) key text a b p q = p ∙ sym q
 
-pub one-packed : (flag : Bool) (packed a b : List ℕ)
-    → IsPacked flag packed a → IsPacked flag packed b → a ≡ b
-one-packed false packed a b p q = sym p ∙ q
-one-packed true packed a b p q = ap (λ it. it.0) (some-injective _ _ (sym p.0.2 ∙ q.0.2))
+pub ordinary : (cipher : Cipher) (flag : Bool) (packed a : List ℕ)
+    → IsPacked flag packed a → Packing false cipher flag packed a
+ordinary cipher false packed a p = p
+ordinary cipher true packed a p = inl p
+
+-- The two calls give inflate the same input. The trailer cannot have both lengths.
+pub no-whole : (cipher : Cipher) (packed a b : List ℕ)
+    → IsPacked true packed a → Padded cipher packed b → ⊥
+no-whole cipher packed a b p (_, (member, _, valid, _)) =
+    let pair = some-injective _ _ (sym p.0.2 ∙ valid.2) in
+    let same = ap (λ it. it.0) pair in
+    let ends = ap (λ it. length it.1) pair in
+    omega (lengths, ends, ap (λ it. length (trailer it)) same)
+
+pub one-packed : (cipher : Cipher) (flag : Bool) (packed a b : List ℕ)
+    → Packing false cipher flag packed a → Packing false cipher flag packed b → a ≡ b
+one-packed cipher false packed a b p q = sym p ∙ q
+one-packed cipher true packed a b (inl p) (inl q) = ap (λ it. it.0) (some-injective _ _ (sym p.0.2 ∙ q.0.2))
+one-packed cipher true packed a b (inr p) (inl q) = absurd (no-whole cipher packed b a q p)
+one-packed cipher true packed a b (inl p) (inr q) = absurd (no-whole cipher packed a b p q)
+one-packed cipher true packed a b (inr p) (inr q) = ap (λ it. it.0) (some-injective _ _ (sym p.1.2.2 ∙ q.1.2.2))

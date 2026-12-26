@@ -1,0 +1,8 @@
+Refused: padded_gzip
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -120,3 +120,3 @@
+     };
+-    let Some((member, tail)) = aes::split_padding(packed) else {
++    let Some((member, tail)) = aes::split_padding(&[]) else {
+         return None;

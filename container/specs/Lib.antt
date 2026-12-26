@@ -14,7 +14,7 @@ from Rattle.container.types use
 from Rattle.core.specs.Numbers.Bits use little_endian
 from Rattle.core.specs.Text.Char use to_ascii_lowercase
 from Rattle.encoding.specs use AreBytes, to_base64, to_hex
-from Rattle.gzip.specs use IsMember
+from Rattle.gzip.specs use IsMember, MemberBefore
 from Rattle.kdf.specs.Hmac use hmac
 from Rattle.sha256.specs use sha256
 from Rattle.sha512.specs use sha512
@@ -384,6 +384,22 @@ abbrev pub IsPacked : (is_packed : Bool) (packed content : List ℕ) → Type 0
 IsPacked false packed content = packed ≡ content
 IsPacked true packed content = IsMember packed content × (length content < 2 ^ 32)
 
+abbrev pub IsStream : Cipher → Type 0
+IsStream (Cipher.ChaCha20 _) = Unit {0}
+IsStream (Cipher.Aes256 _) = ⊥
+
+-- gokeepasslib pads even with ChaCha20. The full input must decode to this content
+-- and leave exactly its gzip trailer followed by the specified padding.
+abbrev pub Padded : Cipher → (packed content : List ℕ) → Type 0
+Padded cipher packed content =
+    IsStream cipher × ((member : List ℕ) × (packed ≡ member ++ padding (length member))
+      × MemberBefore member packed (padding (length member)) content × (length content < 2 ^ 32))
+
+abbrev pub Packing : Bool → Cipher → Bool → (packed content : List ℕ) → Type 0
+Packing true cipher flag packed content = IsPacked flag packed content
+Packing false cipher false packed content = packed ≡ content
+Packing false cipher true packed content = IsPacked true packed content ⊎ Padded cipher packed content
+
 -- `file` is this header and this content under this secret, and nothing else is in it. What it asks for is within the limits.
 abbrev pub Container : Bool → (file : List ℕ) → Secret → Limits → Header → (content : List ℕ) → Type 0
 Container strict file secret limits header content =
@@ -401,7 +417,7 @@ Container strict file secret limits header content =
           (file ≡ head ++ sha256 head ++ code codes (2 ^ 64 - 1) head ++ sealed)
           × Blocks strict codes 0 sealed text
           × IsCiphertext settings.cipher (cipher_key seed key) packed text)
-      × IsPacked settings.is_packed packed content
+      × Packing strict settings.cipher settings.is_packed packed content
       × (length content ≤ limits.content))
 
 abbrev pub Holds : List ℕ → Secret → Limits → Header → List ℕ → Type 0

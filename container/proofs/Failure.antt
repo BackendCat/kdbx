@@ -12,7 +12,7 @@ from Rattle.container.crate.needs use
     open_container-returns-in_err-packed-clause-refuses_only_bad-goal,
     open_container-returns-in_err-content-clause-refuses_only_bad-goal
 from Rattle.container.specs use
-    IsCiphertext, IsPacked, Sets, cipher_key, code, codes_key, transformed
+    IsCiphertext, Packing, Sets, cipher_key, code, codes_key, transformed
 from Rattle.container.specs.Lemmas.Alignment use align, payload
 from Rattle.container.specs.Lemmas.Blocks use digest-length, one-sealed
 from Rattle.container.specs.Lemmas.Payload use one-ciphertext
@@ -22,6 +22,7 @@ from Rattle.container.specs.Lemmas.Steps use whole
 from Rattle.core.specs.Lemmas.Auto use with_elements
 from Rattle.sha256.specs use sha256
 from native.List use length, lengths
+from std.Bool use false
 from std.List use ◌++◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -169,7 +170,7 @@ open_container-returns-in_err-content-clause-refuses_only_bad known e a content 
     let same = one-ciphertext s.cipher key actual packed plain expected
           (known.decrypted-packed.ensures.value plain known.in_ok-packed.is) in
     absurd (known.unpacked-content.ensures.accepts known.in_err-content.field-0 content known.in_err-content.is
-      (subst (λ it. IsPacked s.is_packed it content) same compressed) size)
+      (subst (λ it. Packing false s.cipher s.is_packed it content) same compressed) size)
 
 pub open_container-returns-in_err-composite-clause-refuses_only_bad {𝓁} : open_container-returns-in_err-composite-clause-refuses_only_bad-goal {𝓁}
 open_container-returns-in_err-composite-clause-refuses_only_bad known e a content failed
