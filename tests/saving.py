@@ -29,6 +29,10 @@ OLD = seal(content(complete(Stream(b"i" * 64)), [b"attached"]))
 ADD = ["add", "--user-name", "me", "--url", "https://x.example", FILE, "New one"]
 EXCHANGE = 2  # `RENAME_EXCHANGE`
 TYPED = b"pass\nsecret of it\n"
+MORE = ("the input has more lines than kdbx reads. Nothing was changed. If the password of the file comes from a program that "
+        "prints more than one line, take the first: `| head -n 1`\n")
+UNREAD = ("the input is not empty, and this call reads none of it. Nothing was changed. If it is not for kdbx, write "
+          "`< /dev/null` behind the call\n")
 
 BACKUP_NAME = re.escape(FILE.name) + r"\.20\d{6}-\d{6}(-\d+)?\.bak"
 HIDDEN_NAME = re.escape(f".{FILE.name}.saving-") + "[0-9a-f]{32}"
@@ -47,8 +51,14 @@ def fresh_folder():
     FILE.write_bytes(OLD)
 
 
-def program(*arguments, typed=TYPED):
-    return run(PROGRAM, *arguments, typed=typed)
+def typed_for(arguments):
+    """What this command reads, and nothing more, as it refuses that."""
+    has_new = "--password" in arguments if arguments[0] == "edit" else arguments[0] == "add" and "--generate" not in arguments
+    return TYPED if has_new else b"pass\n"
+
+
+def program(*arguments, typed=None):
+    return run(PROGRAM, *arguments, typed=typed_for(arguments) if typed is None else typed)
 
 
 def names():
@@ -68,7 +78,7 @@ def others():
     return [name for name in names() if name != FILE.name and not re.fullmatch(BACKUP_NAME, name)]
 
 
-def refused(name, arguments, message, typed=TYPED, status=2):
+def refused(name, arguments, message, typed=None, status=2):
     before = {path.name: path.lstat().st_mtime_ns for path in FOLDER.iterdir()}
     result = program(*arguments, typed=typed)
     check(name, (result[0], result[1], message in result[2]), (status, "", True))
@@ -99,7 +109,8 @@ def commands():
 
     for again in (["edit", "--title", "Newer", FILE, "Newer"], ["edit", "--password", FILE, "Newer"], ["edit", "--user-name", "me", FILE, "Newer"]):
         before = {path.name: path.lstat().st_mtime_ns for path in FOLDER.iterdir()}
-        check(f"nothing new: {again[1]}", program(*again, typed=b"pass\nanother\n"), (0, "already so, so nothing was written: Newer\n", ""))
+        typed = b"pass\nanother\n" if "--password" in again else b"pass\n"
+        check(f"nothing new: {again[1]}", program(*again, typed=typed), (0, "already so, so nothing was written: Newer\n", ""))
         check(f"nothing new: {again[1]}: nothing is written", {path.name: path.lstat().st_mtime_ns for path in FOLDER.iterdir()}, before)
 
     status, output, _ = program("add", "--group", "Работа/Deep", "--generate", "--length", "33", FILE, "Deep\ter", typed=b"pass\n")
@@ -149,6 +160,64 @@ def password_lines():
     check("file password alone", program("list", FILE, typed=b"pass"), program("list", FILE, typed=b"pass\n"))
     for command in (["add", "--generate", FILE, "New one"], ["edit", "--generate", FILE, "Bank"]):
         check(f"{command[0]} generates without an input line", program(*command, typed=b"pass")[0], 0)
+
+
+def more_input():
+    """What is behind the lines that a command reads shows that it took another line for the password than was meant."""
+    commands = [ADD, ["add", "--generate", FILE, "x"], ["edit", "--password", FILE, "Bank"], ["edit", "--generate", FILE, "Bank"],
+                ["edit", "--user-name", "x", FILE, "Bank"], ["edit", "--title", "Bank", FILE, "Bank"], ["remove", FILE, "Bank"]]
+    fresh_folder()
+    for command in commands:
+        for more in (b"\n", b"\r\n", b" ", b"\0", b"login: me", b"login: me\n" * 20_000):
+            refused(f"{command[:2]} with {more[:12]!r} behind its input", command, MORE, typed=typed_for(command) + more)
+
+    # A program that prints a note below the password, as `pass show` does, for the file, for the entry and for both.
+    for command in (ADD, ["edit", "--password", FILE, "Bank"]):
+        for whose, file_password, new_password in [("the file", "pass\nlogin: me", "third"), ("the entry", "pass", "third\nlogin: me"),
+                                                   ("both", "pass\nlogin: me", "third\nlogin: you"), ("the file, and an unset one", "pass\nlogin: me", "")]:
+            typed = f"{file_password}\n{new_password}\n".encode()
+            refused(f"{command[0]}, two lines for {whose}", command, MORE, typed=typed)
+            check(f"{command[0]}, two lines for {whose}: nothing of the input is printed", program(*command, typed=typed)[1:], ("", MORE))
+    advice = 'file_password=$(printf "pass\\nlogin: me\\n" | head -n 1) && printf "%s\\n%s\\n" "$file_password" third | "$0" "$@"'
+    check("the first line alone", run("sh", "-c", advice, PROGRAM, "edit", "--password", FILE, "Bank")[0], 0)
+    check("the new password is the right one", "  Password: third" in shown(FILE, "Bank"), True)
+    for look in (["list", FILE], ["find", FILE, "Bank"], ["show", "--reveal", FILE, "Bank"]):
+        check(f"{look[0]} takes more input as before", program(*look, typed=b"pass\nlogin: me\n"), program(*look))
+
+    key_file = WORK / "key"
+    key_file.write_bytes(b"k" * 32)
+    without = ["--no-password", "--key-file", key_file]
+    only_key = seal(content(complete(Stream(b"i" * 64)), [b"attached"]), password=None, key=b"k" * 32)
+    FILE.write_bytes(only_key)
+    refused("a password for a file that has none", ["edit", *without, "--password", FILE, "Bank"], MORE, typed=b"pass\nthird\n")
+    for command in ("edit", "--generate"), ("edit", "--url", "x"), ("add", "--generate"), ("remove",):
+        FILE.write_bytes(only_key)
+        call = [*command, *without, FILE, "Bank"]
+        for more in (b"\n", b"pass\n"):
+            refused(f"{command} reads nothing, and there is {more!r}", call, UNREAD, typed=more)
+        status = subprocess.run([PROGRAM, *call], preexec_fn=lambda: os.close(0), capture_output=True, env=ENVIRONMENT, timeout=30).returncode
+        check(f"{command} reads nothing, and the input is closed", status, 0)
+
+    fresh_folder()
+    with subprocess.Popen([PROGRAM, *ADD], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=ENVIRONMENT) as process:
+        process.stdin.write(TYPED)
+        process.stdin.flush()
+        wait_until_it_has_read(process.stdin)
+        time.sleep(0.5)
+        check("it waits until the input ends", (process.poll(), FILE.read_bytes() == OLD, others()), (None, True, []))
+        process.stdin.close()
+        check("and then it saves", (process.wait(timeout=30), backups() == [OLD]), (0, True))
+
+    fresh_folder()
+    reads = []
+
+    def fails_at_the_end(_, call, about):
+        if (call, about) == ("read", 0):
+            reads.append(call)
+            return errno.EIO if len(reads) == 2 else None
+
+    status = tracing.trace([PROGRAM, *ADD], TYPED, WORK, fails_at_the_end)
+    check("the end can't be read", (status, "the end of the input can't be read" in (WORK / "error").read_text(), names()), (2, True, [FILE.name]))
 
 
 def generating():
@@ -363,8 +432,9 @@ def left_over():
 
     with open("/dev/full", "wb") as full:
         for command, expected in [(edit, 2), (ADD, 4)]:
-            done = subprocess.run([PROGRAM, *command], input=TYPED, stdout=subprocess.PIPE, stderr=full, env=ENVIRONMENT, timeout=30)
-            check(f"lost warning, {command[0]}", (done.returncode, FILE.read_bytes() == OLD), (expected, expected == 2))
+            done = subprocess.run([PROGRAM, *command], input=typed_for(command), stdout=subprocess.PIPE, stderr=full, env=ENVIRONMENT, timeout=30)
+            check(f"lost warning, {command[0]}", (done.returncode, FILE.read_bytes() == OLD, done.stdout.startswith((b"already so", b"the entry was added"))),
+                  (expected, expected == 2, True))
 
     status, output, error = program("add", FILE, "Other")
     check("the next save names it", (status, says("the entry was added: Other", output), error), (0, True, warning))
@@ -375,13 +445,13 @@ def left_over():
 def retry():
     edit = [PROGRAM, "edit", "--title", "Bank", FILE, "Bank"]
     fresh_folder()
-    status = tracing.trace(edit, TYPED, WORK, lambda _, call, __: put(THEIRS) if call == "flock" else None)
+    status = tracing.trace(edit, b"pass\n", WORK, lambda _, call, __: put(THEIRS) if call == "flock" else None)
     check("changed before the no-op", (status, "changed meanwhile" in (WORK / "error").read_text(), FILE.read_bytes() == THEIRS),
           (2, True, True))
 
     for command in (edit, [PROGRAM, *ADD]):
         fresh_folder()
-        status = tracing.trace(command, TYPED, WORK, lambda _, call, __: errno.EIO if call == "getdents64" else None)
+        status = tracing.trace(command, typed_for(command[1:]), WORK, lambda _, call, __: errno.EIO if call == "getdents64" else None)
         warning = "note: whether an earlier save left a hidden file can't be seen: Input/output error (os error 5)\n"
         check(f"failed scan after {command[1]}", (status, (WORK / "error").read_text()), (0, warning))
 
@@ -730,6 +800,7 @@ def every_call():
 
 commands()
 password_lines()
+more_input()
 generating()
 who_else()
 kinds_of_files()

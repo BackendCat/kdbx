@@ -16,7 +16,7 @@ use kdbx::{
     Document, EntryField, Error, Fresh, Limits, Secret, Vault, new_id, open, read_content, read_vault,
 };
 use listing::{Row, details, groups_at, has_text, is_label, is_printed_as, lines_of, named, path, printed_path, references, rows};
-use password::{generated, new_password, password};
+use password::{end_of_input, generated, new_password, password};
 use report::{note, print};
 use saving::{Target, Trouble, shown_path, stamp};
 use std::env;
@@ -96,6 +96,9 @@ fn run(call: &Call) -> Result<(), Failure> {
         None => None,
     };
     let password = if call.has_password { Some(password()?) } else { None };
+    if is_changed && !call.reads_new_password() {
+        end_of_input(call.has_password)?;
+    }
     let secret = Secret { password: password.as_deref(), key_file: key_file.as_deref() };
     match &target {
         Some(target) => change(&call.task, target, &secret),

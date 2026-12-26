@@ -45,10 +45,13 @@ earlier versions: 1, which `--history` prints
 
 ENTRY is a title or path as `list` prints it, `--number N`, or both, which must fit. List again after any change or sync, as a number can be another entry then. `--help` has the rest.
 
-Passwords come from the input: that of the file, then a new one on a line of its own. If that is empty or has no newline at its end, it is refused, as a program that broke off looks the same. [kdbx.sh](programs/kdbx_cli/kdbx.sh) hides what is typed. In a script keep the `&&`, or what a failed program printed so far becomes your password:
+Passwords come from the input: that of the file, then a new one on a line of its own. If that is empty or has no newline at its end, it is refused, as a program that broke off looks the same. [kdbx.sh](programs/kdbx_cli/kdbx.sh) hides what is typed.
+
+In a script, take only the first line of a program that prints notes below the password, as `pass show` can. `add`, `edit` and `remove` wait for the end of the input and refuse more lines than they read, or a note could become the new password. Keep each `&&`, or what a failed program printed so far does:
 
 ```sh
-new_password=$(the-program) &&
+file_password=$(pass show NAME | head -n 1) &&
+  new_password=$(the-program) &&
   printf '%s\n%s\n' "$file_password" "$new_password" | ./kdbx.sh edit --password FILE ENTRY
 ```
 

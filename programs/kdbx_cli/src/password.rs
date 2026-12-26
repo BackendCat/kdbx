@@ -1,7 +1,7 @@
 //! Where passwords come from: the input or the system's random bytes, and never the arguments, which every program can see.
 
 use kdbx::new_id;
-use std::io::{self, BufRead, IsTerminal, Write};
+use std::io::{self, BufRead, IsTerminal, Read, Write};
 
 const CHARACTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
@@ -16,8 +16,8 @@ pub fn password() -> Result<Vec<u8>, String> {
     line("password: ", false).map_err(|error| format!("the password can't be read: {error}"))
 }
 
-/// The next line of the input, for an entry. Somebody at a terminal has to type it twice. An empty line is refused: in a script
-/// it is a variable that nobody has set.
+/// The next line of the input, for an entry, and the last one. Somebody at a terminal has to type it twice. An empty line is
+/// refused: in a script it is a variable that nobody has set.
 pub fn new_password() -> Result<Vec<u8>, String> {
     let read = |prompt: &str| line(prompt, true).map_err(|error| format!("the new password can't be read: {error}"));
     let password = read("new password for the entry: ")?;
@@ -27,7 +27,24 @@ pub fn new_password() -> Result<Vec<u8>, String> {
     if io::stdin().is_terminal() && read("the same again: ")? != password {
         return Err("these two are not the same. Nothing was changed".to_string());
     }
+    end_of_input(true)?;
     Ok(password)
+}
+
+/// Refuses an input that goes on behind the lines that were read. If a script gives a password of two lines, each line behind
+/// the first is taken for another one, and nobody would see that. It waits until the input ends. A terminal gives what is asked for.
+pub fn end_of_input(has_read: bool) -> Result<(), String> {
+    if io::stdin().is_terminal() {
+        return Ok(());
+    }
+    match io::stdin().lock().bytes().next() {
+        None => Ok(()),
+        Some(Err(error)) => Err(format!("the end of the input can't be read: {error}. Nothing was changed")),
+        Some(Ok(_)) if has_read => Err("the input has more lines than kdbx reads. Nothing was changed. If the password of the file \
+            comes from a program that prints more than one line, take the first: `| head -n 1`".to_string()),
+        Some(Ok(_)) => Err("the input is not empty, and this call reads none of it. Nothing was changed. If it is not for kdbx, \
+            write `< /dev/null` behind the call".to_string()),
+    }
 }
 
 /// A password of this many characters. Each one is worth 6 bits, as there are 64 of them.

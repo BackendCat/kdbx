@@ -38,6 +38,9 @@ options: --key-file PATH  the key file that belongs to the password
 The password of the file is the first line of the input, and may end at EOF. A new one of an entry is a line of its own.
 End it with LF or CRLF: an empty or unfinished line is refused, and spaces stay. No password is taken as an argument, since
 other programs can see those. A terminal has to hide what is typed: `kdbx.sh` beside this program sees to that.
+`add`, `edit` and `remove` refuse an input that goes on behind these lines, as with a password of two lines the second would
+be taken for the new one. So they wait until the input ends, as long as another program keeps it open. A program such as
+`pass show` prints notes below the password. Take its first line: `file_password=$(pass show NAME | head -n 1)`.
 
 `add`, `edit` and `remove` write a new file, open it again and compare, and only then give it the name of the old one. The old
 file stays beside it, as FILE.20261225-062001.bak with the time of the save in UTC. No save replaces or removes such a file, so
@@ -80,6 +83,16 @@ pub struct Call {
     pub file: PathBuf,
     pub key_file: Option<PathBuf>,
     pub has_password: bool,
+}
+
+impl Call {
+    /// Whether the input has the password of an entry behind that of the file.
+    pub fn reads_new_password(&self) -> bool {
+        match &self.task {
+            Task::Add { values, .. } | Task::Edit { values, .. } => values.password == NewPassword::FromInput,
+            _ => false,
+        }
+    }
 }
 
 pub enum Task {
