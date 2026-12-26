@@ -282,7 +282,7 @@ pub fn disposition(content: &Content<'_>) -> Result<Disposition, Error> {
                 current = current.saturating_add(1);
             }
             if same(element.name, &ID) {
-                groups.push((group, id_of(&text_in(&content.pieces, element)?).ok_or(DAMAGED)?));
+                groups.push((group, id_of(&text_in(element)?).ok_or(DAMAGED)?));
             }
         }
         if !same(element.name, &ID) {
@@ -291,7 +291,7 @@ pub fn disposition(content: &Content<'_>) -> Result<Disposition, Error> {
         let Some(list) = object.parent.and_then(|i| elements.get(i)) else { continue };
         let Some(root) = list.parent.and_then(|i| elements.get(i)) else { continue };
         if root.place == Within::Root && same(list.name, b"DeletedObjects") && same(object.name, b"DeletedObject") {
-            let text = text_in(&content.pieces, element)?;
+            let text = text_in(element)?;
             deleted.push(id_of(&text).ok_or(DAMAGED)?);
         }
     }
