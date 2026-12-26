@@ -24,14 +24,25 @@ copy() {
 
 builds() { $build "${MODULE:-}//$work:$1" > "$log" 2>&1; }
 
+# With no arguments, run every patch as before.
+part=${1-0}
+parts=${2-1}
+[[ $# == 0 || $# == 2 ]] && [[ $part =~ ^[0-9]$ && $parts =~ ^[1-9]$ && $part -lt $parts ]] || exit 2
+index=0
 failed=0
 count=0
 for folder in tests/refused/code/*/; do
   package=$(basename "$folder")
-  copy "$package"
-  builds "$package" || { cat "$log" >&2; echo "$package doesn't build without a patch" >&2; exit 1; }
-
+  clean=0
   for patch in "$folder"*.patch; do
+    index=$((index + 1))
+    if (( (index - 1) % parts != part )); then continue; fi
+    if (( !clean )); then
+      copy "$package"
+      builds "$package" || { cat "$log" >&2; echo "$package doesn't build without a patch" >&2; exit 1; }
+      clean=1
+    fi
+    echo "checking $patch"
     count=$((count + 1))
     copy "$package"
     patch --quiet -d "$work" -p1 < "$patch"
@@ -45,5 +56,6 @@ for folder in tests/refused/code/*/; do
     done < <(sed -n 's/^Refused: //p' "$patch")
   done
 done
+[ "$count" -gt 0 ] || exit 1
 [ "$failed" = 0 ] && echo "all $count patches are refused where they say"
 exit "$failed"
