@@ -7,6 +7,7 @@ from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.core.specs.Lemmas.Traits.Iterator use drains_first_by
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.kdbx.crate.needs use
+    events-impl-Checked-a-accept-returns-goal,
     steps-put-returns-goal, steps-turn-returns-goal,
     steps-impl-Document-a-with_added-returns-goal, steps-impl-Document-a-with_dropped-returns-goal,
     steps-impl-Document-a-with_filled-returns-goal, steps-impl-Document-a-with_kept-returns-goal,
@@ -493,3 +494,9 @@ steps-put-returns known a b c found parts offset count =
     let added = drains_first_by (λ n. n) known.splice.result.replacement items drained in
     sym known.splice.ensures.returns ∙ closed ∙ (λ i. (got ∙ (λ j. front j ++ (added ∙ known.splice.ensures.adds) j)) i ++ back i)
       ∙ append_assoc a known.args.new c
+
+pub events-impl-Checked-a-accept-returns {𝓁} : events-impl-Checked-a-accept-returns-goal {𝓁}
+events-impl-Checked-a-accept-returns known _ =
+    let split = take_cut known.fields_of-self.whole.now known.len-start.result known.in_ok-end.field-0
+          (grind (with_elements, with_lists)) in
+    grind (with_elements, with_lists, split, known.invariant_of-self.exact)

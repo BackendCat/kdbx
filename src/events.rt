@@ -3,6 +3,9 @@
 //! An element that holds a text beside anything else, a comment too, has no such event. No KeePass program writes one, and
 //! guessing could show a wrong value.
 
+ghost { from native.List use take };
+
+use std::marker::Model;
 use super::declaration::is_ascii;
 use container::{Error, Feature, Place};
 use encoding::from_base64;
@@ -29,8 +32,48 @@ pub enum Value {
     Protected { start: usize, end: usize },
 }
 
+/// The checked prefix of the protected bytes. While reading events, compare
+/// one value at a time instead of accumulating a second copy of the stream.
+#[derive(Drop)]
+pub struct Checked<'a> {
+    whole: &'a [u8],
+    prefix: &'a [u8],
+    ghost exact: { prefix.now ≡ take (length prefix.now) whole.now },
+}
+
+impl<'a> Model for Checked<'a> {
+    ghost Value = { List ℕ };
+    ghost Checked = { λ whole prefix. prefix.now };
+}
+
+impl<'a> Checked<'a> {
+    pub fn new(whole: &'a [u8]) -> Checked<'a>
+        ensures { result ≡ [] }
+    {
+        Checked { whole, prefix: &[] }
+    }
+
+    pub fn bytes(&self) -> &[u8]
+        ensures { result.now ≡ self.now }
+    {
+        self.prefix
+    }
+
+    fn accept(&mut self, bytes: &[u8]) -> Result<(), Error>
+        ensures { result ≡ Ok tt → self.new ≡ self.old ++ bytes.now }
+    {
+        let start = self.prefix.len();
+        let end = start.checked_add(bytes.len()).ok_or(Error::Unwritable)?;
+        if end > self.whole.len() || &self.whole[start..end] != bytes {
+            return Err(Error::Damaged(Place::Document));
+        }
+        *self = Checked { whole: self.whole, prefix: &self.whole[..end] };
+        Ok(())
+    }
+}
+
 /// Adds what the front of `pieces` is, and gives what is behind that front.
-pub fn next<'t, 'a>(pieces: Cursor<'t, 'a>, events: &mut Vec<Event<'a>>, sealed: &mut Vec<u8>) -> Result<Cursor<'t, 'a>, Error>
+pub fn next<'t, 'a>(pieces: Cursor<'t, 'a>, events: &mut Vec<Event<'a>>, sealed: &mut Checked<'_>) -> Result<Cursor<'t, 'a>, Error>
     requires { 0 < length pieces }
     ensures {
         (rest : _) → result ≡ Ok rest
@@ -89,7 +132,7 @@ pub fn only_text<'t, 'a>(pieces: Cursor<'t, 'a>) -> Option<(&'a [u8], Cursor<'t,
 }
 
 /// What an element with this start tag holds. An encrypted value is added to `sealed`.
-fn value(tag: &Tag<'_>, text: &[u8], sealed: &mut Vec<u8>) -> Result<Value, Error>
+fn value(tag: &Tag<'_>, text: &[u8], sealed: &mut Checked<'_>) -> Result<Value, Error>
     ensures {
         (it : _) → result ≡ Ok it
             → (own : List ℕ) × (sealed.new ≡ sealed.old ++ own)
@@ -106,9 +149,9 @@ fn value(tag: &Tag<'_>, text: &[u8], sealed: &mut Vec<u8>) -> Result<Value, Erro
         return Err(Error::Unsupported(Feature::Entity));
     }
     let own = from_base64(text).ok_or(Error::Damaged(Place::Protected))?;
-    let start = sealed.len();
-    sealed.extend_from_slice(&own);
-    Ok(Value::Protected { start, end: sealed.len() })
+    let start = sealed.bytes().len();
+    sealed.accept(&own)?;
+    Ok(Value::Protected { start, end: sealed.bytes().len() })
 }
 
 /// Whether the tag says `Protected="True"`. An error if it says neither that nor `Protected="False"`, or says it twice.
@@ -167,8 +210,8 @@ pub fn same_events(before: &Tape<'_>, old: &[u8], after: &Tape<'_>, new: &[u8]) 
 {
     let mut left = before.cursor();
     let mut right = after.cursor();
-    let mut sealed = Vec::new();
-    let mut changed = Vec::new();
+    let mut sealed = Checked::new(old);
+    let mut changed = Checked::new(new);
     let mut a = Vec::new();
     let mut b = Vec::new();
     while !left.is_empty() {
@@ -183,7 +226,7 @@ pub fn same_events(before: &Tape<'_>, old: &[u8], after: &Tape<'_>, new: &[u8]) 
             return Err(Error::Unwritable);
         }
     }
-    if !right.is_empty() || sealed != old || changed != new {
+    if !right.is_empty() || sealed.bytes() != old || changed.bytes() != new {
         return Err(Error::Unwritable);
     }
     Ok(())
@@ -198,7 +241,15 @@ pub fn protected(pieces: &Tape<'_>) -> Result<Vec<u8>, Error> {
         let Piece::Open(tag) = first else { continue };
         if is_protected(&tag)? {
             let (text, behind) = only_text(after).ok_or(Error::Damaged(Place::Protected))?;
-            value(&tag, text, &mut sealed)?;
+            if text.contains(&b'&') {
+                return Err(Error::Unsupported(Feature::Entity));
+            }
+            let own = from_base64(text).ok_or(Error::Damaged(Place::Protected))?;
+            if sealed.is_empty() {
+                sealed = own;
+            } else {
+                sealed.extend_from_slice(&own);
+            }
             rest = behind;
         }
     }

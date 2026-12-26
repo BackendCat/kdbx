@@ -7,7 +7,7 @@ ghost { from std.List use map };
 ghost { from Rattle.kdbx.specs.Reading use Advances, Closes, IsSound, Moves, change, entered, grown, name_at, renamed };
 
 use super::content::Content;
-use super::events::{Event, Leaf, Value, attribute, next, protected};
+use super::events::{Checked, Event, Leaf, Value, attribute, next, protected};
 use super::places::{KEY, Kind, Place, REFERENCE, VALUE, kind, same};
 use kdbx_chacha20::chacha20;
 use container::{Error, Feature, Field, Place as Damage, only};
@@ -150,7 +150,7 @@ pub fn read_document(pieces: &Tape<'_>, expected: &[u8], opened: &[u8], binaries
     };
     let mut rest = pieces.cursor();
     let mut pending = Vec::new();
-    let mut sealed = Vec::new();
+    let mut sealed = Checked::new(expected);
     let mut depth = 0;
     let mut ignored = 0;
     while !rest.is_empty() {
@@ -158,7 +158,7 @@ pub fn read_document(pieces: &Tape<'_>, expected: &[u8], opened: &[u8], binaries
         rest = next(rest, &mut pending, &mut sealed)?;
         ignored = reader.advance(&mut pending, count, &mut depth, ignored)?;
     }
-    if ignored != 0 || !pending.is_empty() || sealed != expected {
+    if ignored != 0 || !pending.is_empty() || sealed.bytes() != expected {
         return Err(DAMAGED);
     }
     if !reader.around.is_empty() {
