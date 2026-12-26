@@ -91,13 +91,17 @@ Tests are in `tests/`, named as `file: function`.
 ## Before the next sync
 Pause sync and close the editors. Start with a known good FILE. Choose a new
 folder outside sync on a disk with space. Here it is `$HOME/before-sync`.
+Use a fresh folder for each original. If FILE needs a key file, put
+`--key-file KEY` after `list` below. Add `--no-password` if the key file
+alone opens FILE. Keep a separate safe copy of the key file too.
 ```sh
 mkdir -m 700 "$HOME/before-sync" &&
 cp FILE "$HOME/before-sync/copy.kdbx" &&
 cmp FILE "$HOME/before-sync/copy.kdbx" &&
 ./kdbx.sh list "$HOME/before-sync/copy.kdbx"
 ```
-Stop on any error. Check the entries. If sync already restored an old file,
+Stop on any error. A full disk can leave an empty or incomplete copy.
+Check the entries. If sync already restored an old file,
 a late copy saves that old state. Old copies keep old passwords.
 Another folder on the same full disk gives no room.
 
