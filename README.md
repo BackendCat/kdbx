@@ -81,7 +81,7 @@ Running `lost` on just the merged file can give 0 even when a password is gone.
 | `list FILE`, `find FILE TEXT` | Number and path of each entry, or of those that show this text. |
 | `list --numbers FILE` | One entry number per line, even when paths are too long to list. |
 | [`lost A B MERGED`](docs/lost.md) | Checks the fields and attachments of both originals after one merge. |
-| `lost FILE` | Looks for a value that returned after a different one in history. |
+| `lost FILE` | Checks for values put back, live entries or groups marked deleted and newly empty passwords, one-time code secrets or attachments. |
 | `show FILE ENTRY` | One entry. `--reveal` prints hidden values too, `--history` the earlier versions. |
 | `add FILE TITLE` | A new entry, in `--group PATH`, with `--user-name TEXT` and `--url TEXT`. |
 | `edit FILE ENTRY` | Changes `--title`, `--user-name`, `--url` or the `--password`. |
@@ -121,7 +121,7 @@ Copy 1, entry 1, password at field 3: went back (check both), only in MERGED his
 ```
 
 Bank had the note and the old password. Keep A and B and [recover into a separate copy](docs/lost.md#recover-into-a-separate-copy).
-Status 5 means check now: a value is gone, or an older one is current again. 1 means look when you have a minute.
+Status 5 means check now. A value may be missing, empty or old, or a deletion record may match a live entry or group. 1 means look when you have a minute.
 At 1, review the choice of originals and any return to an older value already in every copy.
 **Even 0 says nothing about earlier merges.** Autosave can already have overwritten an original.
 

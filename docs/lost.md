@@ -61,6 +61,18 @@ in a trusted editor.
 
 - **Missing** means MERGED has the value neither in the entry nor in its
   history. Only your copies still have it.
+- If an **entry or group also has a deletion record**, keep a separate
+  copy before syncing again. Check which copy should keep it. The record
+  alone cannot tell whether another program will delete it.
+- If an **attachment is now empty**, open the same attachment in the
+  indicated earlier version and check its contents before saving again.
+- If a **password or one-time code secret is now empty or absent**,
+  check the earlier version before clearing history. You may have cleared
+  it on purpose or moved the secret to a different field.
+
+The last three warnings refer to MERGED (or FILE with one file).
+Group numbers count from 1 in file order, including the root.
+
 - **Went back** means MERGED uses a value the named copy remembers
   as old. The newer one is out of use.
 - **An older edit won** means both copies changed the value, and by the
@@ -108,7 +120,8 @@ Each value from source history also occurs somewhere in the result.
 **Values are checked one by one, not as a pair.** A password and its
 recovery code can end up in different versions of the entry. If you
 changed both, look at them together. The check does not follow references
-or test whether a login works.
+or test whether a login works. It does not compare Auto-Type settings
+or CustomData. Check those separately if you rely on them.
 
 **This covers one merge only.** An earlier merge, even by autosave,
 may already have lost a password. With zero or one history slot all
@@ -123,9 +136,10 @@ Check file choices and passwords. Status 3 means a file did not unlock.
 
 Keep the result and find a backup from just before the merge.
 If autosave wrote into A, try `./kdbx.sh lost A-before B A`.
-With only one file, run `./kdbx.sh lost FILE`. This checks only for
-a return to an older value (5 if seen, 0 otherwise). Short or pruned
-history can hide it.
+With only one file, run `./kdbx.sh lost FILE`. It returns 5 for a return
+to an older value or any of the three warnings above, otherwise 0.
+Only the last saved history entry is compared for newly empty values.
+Short or pruned history can hide a loss.
 
 ## Recover into a separate copy
 

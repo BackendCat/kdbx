@@ -195,9 +195,15 @@ Supply one password per line for A and MERGED. A concurrent save can invalidate 
 - If both copies changed a value, the dates where each change began decide: 5 if the older edit
   is current, 1 if the later one is or the dates cannot tell. Clocks can be wrong.
   The choice of status and the labels are tested in `survival.py`, including `prior_merge`.
-- Tests check both signs of trouble. **No proof says what caused them.** A current value can precede a
-  different one in its own history, even after an intentional restore. This is the only check with
-  one file. If every original shows the same return, the merge did not cause it and it gives 1, not 5.
+- In FILE or MERGED, a live entry or group UUID also in DeletedObjects gives 5.
+  So does an empty attachment with a nonempty match by name in the last direct history
+  entry in file order, or a password or code secret there now empty or absent by name.
+  This checks Password, otp, TOTP Seed, TimeOtp-Secret and HmacOtp-Secret, including
+  the Hex, Base32 and Base64 suffixes on the last two. These warnings persist even
+  when all sources agree. See `check_warnings` in `survival.py`.
+- Tests check signs of trouble. **No proof says what caused them.** A current value can precede a
+  different one in its own history, even after an intentional restore. With one file this gives 5.
+  If every original shows the same return, the return alone gives 1.
   An earlier merge can have caused it. With originals, a current or historical version in MERGED may have no match in any source.
   Version checks compare UUID, modification time, fields and attachments in any order. A missing
   Title, UserName, Password, URL or Notes counts as empty only in version checks. KeePassXC can

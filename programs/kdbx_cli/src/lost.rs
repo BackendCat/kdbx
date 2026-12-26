@@ -14,7 +14,8 @@ use std::path::PathBuf;
 const USAGE: &str = "\
 usage: kdbx.sh lost [OPTIONS] FILE
        kdbx.sh lost [--all] [OPTIONS] A [OPTIONS] B ... [OPTIONS] MERGED
-With one file look only for a value put back after a different value in history (5 if found, otherwise 0).
+In FILE or MERGED check for live IDs marked deleted, values put back and newly empty
+passwords, one-time code secrets or attachments. With one file return 5 for these signs, otherwise 0.
 Short or pruned history can hide a loss.
 Check one merge against the files as they were before it. Pause sync, close editors and merge into a new file.
 In KeePassXC use Save As before merging. Autosave can overwrite the original.
@@ -26,7 +27,7 @@ With no passwords to read, input stays untouched. Use -- before paths that start
 Compare every current field and attachment by UUID, name and bytes. Use --all for current matches too.
 Find earlier versions with show --history FILE --number N. Keep both originals.
 Use list --numbers on the unchanged files for entry numbers. Check reference targets and clocks separately.
-Exit 5: check both copies. A current value is gone from MERGED and its history, an older value is current again,
+Exit 5: check the signs above in MERGED or check both copies. A current value is gone from MERGED and its history, an older value is current again,
 an older edit won by date, or MERGED has an entry version no source has.
 Exit 1: both copies changed a value that MERGED keeps in history, an entry moved into a bin,
 missing values from source history, repeated sources, a copy holding
@@ -139,12 +140,13 @@ fn check_files(arguments: Vec<OsString>) -> Result<u8, Failure> {
     let target = read(&mut handles[last]).map_err(|error| at_file(&result_label, error))?;
     let content = decrypt(&files[last], &readers[last].take(), &target).map_err(|error| at_file(&result_label, error))?;
     let mut merged = view(&content, latest[last], &mut summary.warned).map_err(|error| at_file(&result_label, error))?;
+    summary.check_result(&merged, last == 0);
     if last == 0 {
         summary.look_back(&merged, &[]);
         if summary.signs.is_empty() {
             summary.lines.push("No return to an older value found.".to_string());
         }
-        summary.lines.push("This checks only for a return to an older value. Short or pruned history can hide a loss.".to_string());
+        summary.lines.push("Only one file was checked. Short or pruned history can hide a loss.".to_string());
         return summary.finish(true);
     }
     let mut contents = Vec::new();
@@ -524,6 +526,50 @@ impl Value<'_> {
 }
 
 impl Summary {
+    // A current match tells us nothing about a conflicting deletion record.
+    // Check the result itself, even when no originals survived.
+    fn check_result(&mut self, result: &CopyView<'_>, single: bool) {
+        let group = if single { "Group" } else { "MERGED group" };
+        let entry = if single { "Entry" } else { "MERGED entry" };
+        let deleted: BTreeSet<_> = result.places.deleted.iter().collect();
+        for (index, id) in &result.places.groups {
+            if deleted.contains(id) {
+                self.signs.push(format!("{group} {} also has a deletion record. Keep a separate copy before syncing.", index + 1));
+            }
+        }
+        for row in rows(&result.items.vault) {
+            let n = row.number;
+            if deleted.contains(&result.items.ids[row.index]) {
+                self.signs.push(format!("{entry} {n} also has a deletion record. Keep a separate copy before syncing."));
+            }
+            // Compare adjacent versions in document order, regardless of device clocks.
+            let Some(previous) = result.history(row.index).rev().find(|&i| {
+                result.items.vault.entries[i].version_of == Some(row.index)
+            }) else { continue };
+            let version = previous - row.index;
+            for (_, slot, value) in result.slots(row.index) {
+                if value.attachment && value.bytes.is_empty()
+                    && value.at(result, previous).is_some_and(|bytes| !bytes.is_empty()) {
+                    self.signs.push(format!("{entry} {n}, attachment {slot} is now empty. Check earlier version {version}."));
+                }
+            }
+            for (_, slot, value) in result.slots(previous) {
+                if value.attachment || value.bytes.is_empty() { continue; }
+                let label = match value.name {
+                    b"Password" => "password",
+                    b"otp" | b"TOTP Seed" | b"TimeOtp-Secret" | b"TimeOtp-Secret-Hex"
+                    | b"TimeOtp-Secret-Base32" | b"TimeOtp-Secret-Base64" | b"HmacOtp-Secret"
+                    | b"HmacOtp-Secret-Hex" | b"HmacOtp-Secret-Base32" | b"HmacOtp-Secret-Base64" => "one-time code secret",
+                    _ => continue,
+                };
+                let fields = &result.items.vault.entries[row.index].fields;
+                if !fields.iter().any(|field| field.name == value.name && !field.value.is_empty()) {
+                    self.signs.push(format!("{entry} {n}, {label} is now empty or absent. Check earlier version {version}, field {slot}."));
+                }
+            }
+        }
+    }
+
     // A return that every original already shows is not the work of this merge.
     // Without a lower status one repair would give 5 at each later merge.
     fn look_back(&mut self, merged: &CopyView<'_>, sources: &[CopyView<'_>]) {

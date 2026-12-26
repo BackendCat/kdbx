@@ -17,7 +17,8 @@ usage: kdbx_cli list [OPTIONS] [--numbers] FILE
        kdbx_cli generate [--length N]
 
 `lost` checks current fields and attachments and missing earlier values for one merge.
-With one file it looks for values put back.
+With one file it looks for values put back, live IDs marked deleted and newly empty
+passwords, one-time code secrets or attachments.
 Give A and B as they were before it, then the separate result. Supply file passwords in order, even when equal.
 Check each merge with its own originals. See `lost --help` for file options and statuses.
 

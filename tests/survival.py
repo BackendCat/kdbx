@@ -406,7 +406,7 @@ def signs(program):
 
     def alone(status):
         lines = lost(program, "M", password=b"pass\n", status=status)
-        assert lines.pop() == "This checks only for a return to an older value. Short or pruned history can hide a loss."
+        assert lines.pop() == "Only one file was checked. Short or pruned history can hide a loss."
         return lines
 
     base = (100, {"Title": "hidden-title"})
@@ -463,6 +463,12 @@ def signs(program):
         assert "went back" in lost(program, "A", "B", "M", status=5)[0]
         write("A", 1, [fresh])
         assert UNCLEAR in lost(program, "A", "B", "M", status=1)[0]
+
+    for name in ("Password", "otp", "TOTP Seed", "TimeOtp-Secret-Base32", "HmacOtp-Secret-Hex"):
+        write("M", 1, [(100, {name: "hidden-secret"}), (110, {})])
+        assert "now empty or absent" in alone(5)[0]
+        write("M", 1, [(100, {name: ""}), (110, {})])
+        alone(0)
 
     old = Version()
     changed = replace(old, time=110, code="hidden-code2", data=b"hidden-bytes")
@@ -654,7 +660,8 @@ def examples(program):
     lines = lost(program, a, b, merged, status=5, covered=(1, 2))
     assert len(lines) == 9 and all("missing from MERGED and its history (deletion recorded)" in s for s in lines[:-1])
     merged.write_bytes(database(one, deleted=[1]))
-    assert len(lost(program, a, b, merged, status=1, covered=(1, 2))) == 1
+    lines = lost(program, a, b, merged, status=5, covered=(1, 2))
+    assert len(lines) == 2 and "MERGED entry 1 also has a deletion record" in lines[0]
     merged.write_bytes(database(one, bin_group=True))
     lines = lost(program, a, b, merged, status=1, covered=(1, 2))
     assert len(lines) == 4 and all("moved to the recycle bin" in s for s in lines[:2])
@@ -807,6 +814,39 @@ def changes(program):
     print("replacement, rollback and reuse checks passed")
 
 
+def check_warnings(program):
+    old = Version(field="otp")
+    new = replace(old, time=110)
+    a, b, result = map(Path, "ABM")
+
+    def check(versions, expected, deleted=()):
+        # Disjoint additions keep the check meaningful even if the shared entry agrees.
+        a.write_bytes(database([(1, [old]), (2, [old])]))
+        b.write_bytes(database([(1, versions), (3, [old])], deleted=deleted))
+        result.write_bytes(database([(1, versions), (2, [old]), (3, [old])], deleted=deleted))
+        for paths in ((result,), (a, b, result)):
+            before = [path.read_bytes() for path in paths]
+            report = run(program, "lost", *paths, password=b"pass\n" * len(paths))
+            assert before == [path.read_bytes() for path in paths]
+            assert not report.stderr and b"hidden-" not in report.stdout
+            assert report.returncode == (5 if expected else 0), report
+            if expected:
+                warning = expected if len(paths) == 1 else b"MERGED " + expected[:1].lower() + expected[1:]
+                assert report.stdout.count(warning) == 1, report
+
+    check([old], None, (99,))
+    check([old], b"Entry 1 also has a deletion record", (1, 1))
+    check([old], b"Group 1 also has a deletion record", (10,))
+    check([old, replace(new, data=b"")], b"Entry 1, attachment 1 is now empty. Check earlier version 1")
+    check([old, replace(new, password="")], b"Entry 1, password is now empty or absent. Check earlier version 1, field 2")
+    check([old, replace(new, code="")], b"Entry 1, one-time code secret is now empty or absent. Check earlier version 1, field 3")
+    check([old, replace(new, password="hidden-other", code="hidden-new", data=b"other")], None)
+    empty = replace(old, data=b"", password="", code="")
+    result.write_bytes(database([(1, [empty, replace(empty, time=110)])]))
+    lost(program, result, password=b"pass\n")
+    print("deletion records, attachments and empty credentials checked")
+
+
 def metadata(program):
     def save(path, body, setting="", deleted=""):
         group = f"<Group><UUID>{identity(10)}</UUID><Name>Root</Name>{body}</Group>"
@@ -956,6 +996,7 @@ def main():
         examples(program)
         changes(program)
         signs(program)
+        check_warnings(program)
         metadata(program)
         autosave(program)
         known_limit(program)
