@@ -103,10 +103,14 @@ fn with_password(file: &[u8], secret: &Secret, title: &[u8], new: &[u8], now: u6
 You need x86-64 Linux with AVX2.
 
 ```sh
-curl -LO https://github.com/BackendCat/kdbx/releases/download/v0.3.0/kdbx-0.3.0-linux-x86_64.tar.gz
-curl -LO https://github.com/BackendCat/kdbx/releases/download/v0.3.0/kdbx-0.3.0-linux-x86_64.tar.gz.sha256
-sha256sum -c kdbx-0.3.0-linux-x86_64.tar.gz.sha256 && tar -xf kdbx-0.3.0-linux-x86_64.tar.gz
+curl -LO "https://github.com/BackendCat/kdbx/releases/download/v0.3.0/kdbx-0.3.0-linux-x86_64.tar.gz{,.sha256}"
+gh attestation verify kdbx-0.3.0-linux-x86_64.tar.gz --repo BackendCat/kdbx \
+  --signer-workflow BackendCat/kdbx/.github/workflows/release.yml --source-ref refs/tags/v0.3.0 && \
+tar -xf kdbx-0.3.0-linux-x86_64.tar.gz
+cd kdbx-0.3.0-linux-x86_64
 ```
+
+The second command shows that [our workflow](.github/workflows/release.yml) on GitHub built the archive from this tag, not that it is right. Without [gh](https://cli.github.com) 2.68 or later and `gh auth login`, `sha256sum -c kdbx-0.3.0-linux-x86_64.tar.gz.sha256` shows only that it arrived whole.
 
 Or build and prove it:
 
