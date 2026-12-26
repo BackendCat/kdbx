@@ -3,18 +3,18 @@
 
 use super::outline::Element;
 use container::{Error, Feature, Place};
-use xml::{Piece, Tag};
+use xml::{Tape, Piece, Tag};
 
 const DAMAGED: Error = Error::Damaged(Place::Document);
 const REFUSED: Error = Error::Unsupported(Feature::Namespace);
 
 /// An error if this element or one around it declares a namespace.
-pub fn refuse_around(pieces: &[Piece<'_>], elements: &[Element<'_>], element: &Element<'_>) -> Result<(), Error> {
+pub fn refuse_around(pieces: &Tape<'_>, elements: &[Element<'_>], element: &Element<'_>) -> Result<(), Error> {
     let mut next = Some(*element);
     // No element has more around it than there are.
     for _ in elements {
         let Some(element) = next else { return Ok(()) };
-        if pieces.get(element.start).and_then(tag_of).is_some_and(declares) {
+        if pieces.get(element.start).as_ref().and_then(tag_of).is_some_and(declares) {
             return Err(REFUSED);
         }
         next = element.parent.and_then(|index| elements.get(index)).copied();
@@ -23,9 +23,15 @@ pub fn refuse_around(pieces: &[Piece<'_>], elements: &[Element<'_>], element: &E
 }
 
 /// An error if this element or one inside of it declares a namespace or has a name of one.
-pub fn refuse_inside(pieces: &[Piece<'_>], element: &Element<'_>) -> Result<(), Error> {
-    let own = pieces.get(element.start..=element.end).ok_or(DAMAGED)?;
-    for tag in own.iter().filter_map(tag_of) {
+pub fn refuse_inside(pieces: &Tape<'_>, element: &Element<'_>) -> Result<(), Error> {
+    if element.start > element.end || element.end >= pieces.len() {
+        return Err(DAMAGED);
+    }
+    let mut rest = pieces.index(element.start, element.end + 1);
+    for _ in 0..rest.len() {
+        let (piece, later) = rest.split_first().ok_or(DAMAGED)?;
+        rest = later;
+        let Some(tag) = tag_of(&piece) else { continue };
         // The prefix `xml` means the same everywhere.
         let has_prefix = tag.attributes.iter().any(|it| it.name.contains(&b':') && !it.name.starts_with(b"xml:"));
         if tag.name.contains(&b':') || has_prefix || declares(tag) {

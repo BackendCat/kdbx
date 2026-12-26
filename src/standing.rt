@@ -6,7 +6,7 @@ ghost { from Rattle.kdbx.specs.Steps use texts_there };
 
 use super::places::{ENTRY, FIELD, FILE, GROUP, HISTORY, META, ROOT, TIMES, same};
 use container::{Error, Place as Damage};
-use xml::Piece;
+use xml::{Cursor, Piece};
 
 const DAMAGED: Error = Error::Damaged(Damage::Document);
 
@@ -82,7 +82,7 @@ impl Standing {
 }
 
 /// Whether the piece behind these stands directly in this element.
-pub fn stands_in(front: &[Piece<'_>], within: Within) -> bool
+pub fn stands_in(front: &Cursor<'_, '_>, within: Within) -> bool
     ensures { result ≡ true → place_behind front.now ≡ within }
 {
     match standing_behind(front) {
@@ -92,7 +92,7 @@ pub fn stands_in(front: &[Piece<'_>], within: Within) -> bool
 }
 
 /// Whether this element is open behind these pieces. `None` if there is too much to count.
-pub fn is_open(front: &[Piece<'_>], within: Within) -> Option<bool>
+pub fn is_open(front: &Cursor<'_, '_>, within: Within) -> Option<bool>
     ensures { (it : _) → result ≡ Some it → it ≡ is_among within (standing_behind outside front.now).around }
 {
     let standing = standing_behind(front)?;
@@ -112,12 +112,14 @@ fn is_among(around: &[Within], within: Within) -> bool
     false
 }
 
-fn standing_behind(pieces: &[Piece<'_>]) -> Option<Standing>
+fn standing_behind(pieces: &Cursor<'_, '_>) -> Option<Standing>
     ensures { (standing : _) → result ≡ Some standing → standing ≡ standing_behind outside pieces.now }
 {
     let mut standing = Standing::new();
-    for piece in pieces {
-        standing.pass(piece)?;
+    let mut rest = *pieces;
+    while let Some((piece, later)) = rest.split_first() {
+        standing.pass(&piece)?;
+        rest = later;
     }
     Some(standing)
 }
@@ -149,16 +151,16 @@ pub struct Placed<'a> {
 }
 
 /// All elements of this name among these pieces, which stand behind others.
-pub fn placed<'a>(mut standing: Standing, pieces: &[Piece<'a>], name: &[u8]) -> Option<Vec<Placed<'a>>>
+pub fn placed<'a>(mut standing: Standing, pieces: &Cursor<'_, 'a>, name: &[u8]) -> Option<Vec<Placed<'a>>>
     ensures { (found : _) → result ≡ Some found → found ≡ placed_from name.now standing pieces.now }
 {
     let mut found = Vec::new();
-    let mut rest = pieces;
+    let mut rest = *pieces;
     while let Some((first, later)) = rest.split_first() {
-        if is_start(first, name) {
-            found.push(Placed { within: standing.innermost(), text: text_behind(first, later) });
+        if is_start(&first, name) {
+            found.push(Placed { within: standing.innermost(), text: text_behind(&first, &later) });
         }
-        standing.pass(first)?;
+        standing.pass(&first)?;
         rest = later;
     }
     Some(found)
@@ -174,13 +176,19 @@ fn is_start(piece: &Piece<'_>, name: &[u8]) -> bool
     }
 }
 
-fn text_behind<'a>(piece: &Piece<'a>, later: &[Piece<'a>]) -> Option<&'a [u8]>
+fn text_behind<'a>(piece: &Piece<'a>, later: &Cursor<'_, 'a>) -> Option<&'a [u8]>
     ensures { now_of result ≡ now_of (text_behind piece.now later.now) }
 {
-    match (piece, later) {
-        (Piece::Empty(_), _) => Some(b""),
-        (Piece::Open(_), [Piece::Close(_, _), ..]) => Some(b""),
-        (Piece::Open(_), [Piece::Text(text), Piece::Close(_, _), ..]) => Some(text),
+    match piece {
+        Piece::Empty(_) => Some(b""),
+        Piece::Open(_) => match later.split_first() {
+            Some((Piece::Close(_, _), _)) => Some(b""),
+            Some((Piece::Text(text), after)) => match after.split_first() {
+                Some((Piece::Close(_, _), _)) => Some(text),
+                _ => None,
+            },
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -206,7 +214,7 @@ pub fn text_there<'a>(placed: &[Placed<'a>], within: Within) -> Result<Option<Op
 }
 
 /// The same for all elements of this name in a document.
-pub fn text_in_place<'a>(pieces: &[Piece<'a>], within: Within, name: &[u8]) -> Result<Option<Option<&'a [u8]>>, Error>
+pub fn text_in_place<'a>(pieces: &Cursor<'_, 'a>, within: Within, name: &[u8]) -> Result<Option<Option<&'a [u8]>>, Error>
     ensures some { (text : _) → result ≡ Ok (Some text) → texts_in within name.now pieces.now ≡ [ now_of text ] }
     ensures none { result ≡ Ok None → texts_in within name.now pieces.now ≡ [] }
 {

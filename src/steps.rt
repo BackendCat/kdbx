@@ -16,20 +16,20 @@ use super::standing::{Standing, Within, placed, stands_in, text_in_place, text_t
 use super::writing::{element, end_tag};
 use container::{Error, Place as Damage};
 use core::ops::Range;
-use xml::{Attribute, Piece, Tag, meaning, start_tag, write, write_piece};
+use xml::{Attribute, Cursor, Tape, Piece, Tag, meaning, start_tag, write_piece};
 
 const DAMAGED: Error = Error::Damaged(Damage::Document);
 const PROTECTED: [u8; 9] = *b"Protected";
 
 impl<'a> Document<'a> {
-    pub(crate) fn pieces(&self) -> Result<Vec<Piece<'_>>, Error>
+    pub(crate) fn pieces(&self) -> Result<Tape<'_>, Error>
         ensures { (pieces : _) → result ≡ Ok pieces → IsDocument self.now.text pieces }
     {
-        xml::read(&self.text).ok_or(DAMAGED)
+        xml::tape(&self.text).ok_or(DAMAGED)
     }
 
     /// The document with this text in the place of the pieces from one index up to another.
-    fn replaced(&self, pieces: &[Piece<'_>], from: usize, to: usize, new: &[u8]) -> Result<Document<'a>, Error>
+    fn replaced(&self, pieces: &Tape<'_>, from: usize, to: usize, new: &[u8]) -> Result<Document<'a>, Error>
         ensures same {
             (it : _) → result ≡ Ok it → (it.fields ≡ self.now.fields) × (it.mark.now ≡ self.now.mark.now)
         }
@@ -39,29 +39,47 @@ impl<'a> Document<'a> {
                     × (it.text ≡ written_all (take from pieces.now) ++ (new.now ++ written_all (drop to pieces.now)))
         }
     {
+        self.replaced_pair(pieces, from, to, new, &[])
+    }
+
+    fn replaced_pair(&self, pieces: &Tape<'_>, from: usize, to: usize, one: &[u8], two: &[u8]) -> Result<Document<'a>, Error>
+        ensures same {
+            (it : _) → result ≡ Ok it → (it.fields ≡ self.now.fields) × (it.mark.now ≡ self.now.mark.now)
+        }
+        ensures text {
+            (it : _) → result ≡ Ok it
+                → (from ≤ to) × (to ≤ length pieces.now)
+                    × (it.text ≡ written_all (take from pieces.now) ++ ((one.now ++ two.now) ++ written_all (drop to pieces.now)))
+        }
+    {
         if from > to || to > pieces.len() {
             return Err(Error::Unwritable);
         }
-        let mut text = write(&pieces[..from]);
-        text.extend_from_slice(new);
-        text.extend_from_slice(&write(&pieces[to..]));
+        let (front, rest) = pieces.cut(from);
+        let back = if from == to { rest } else { pieces.cut(to).1 };
+        let size = front.len().saturating_add(one.len()).saturating_add(two.len()).saturating_add(back.len());
+        let mut text = Vec::with_capacity(size);
+        text.extend_from_slice(front);
+        text.extend_from_slice(one);
+        text.extend_from_slice(two);
+        text.extend_from_slice(back);
         Ok(Document { fields: self.fields.clone(), mark: self.mark, text })
     }
 
     /// `<name/>`, the only element of this name in `within`, becomes `<name></name>`.
-    pub(crate) fn with_opened(&self, pieces: &[Piece<'_>], at: usize, within: Within, name: &[u8]) -> Result<Document<'a>, Error>
+    pub(crate) fn with_opened(&self, pieces: &Tape<'_>, at: usize, within: Within, name: &[u8]) -> Result<Document<'a>, Error>
         requires { IsDocument self.now.text pieces.now }
         ensures { (it : _) → result ≡ Ok it → Performs (Action.opened within name.now) self.now it }
     {
-        text_in_place(pieces, within, name)?.ok_or(Error::Unwritable)?;
-        if at >= pieces.len() || !stands_in(&pieces[..at], within) {
+        text_in_place(&pieces.cursor(), within, name)?.ok_or(Error::Unwritable)?;
+        if at >= pieces.len() || !stands_in(&pieces.index(0, at), within) {
             return Err(Error::Unwritable);
         }
-        let Piece::Empty(tag) = &pieces[at] else { return Err(Error::Unwritable) };
+        let Some(Piece::Empty(tag)) = pieces.get(at) else { return Err(Error::Unwritable) };
         if !same(tag.name, name) {
             return Err(Error::Unwritable);
         }
-        let mut new = start_tag(tag);
+        let mut new = start_tag(&tag);
         new.extend_from_slice(&end_tag(tag.name));
         self.replaced(pieces, at, at.saturating_add(1), &new)
     }
@@ -70,7 +88,7 @@ impl<'a> Document<'a> {
     /// in it.
     pub(crate) fn with_placed(
         &self,
-        pieces: &[Piece<'_>],
+        pieces: &Tape<'_>,
         at: usize,
         within: Within,
         name: &[u8],
@@ -82,21 +100,21 @@ impl<'a> Document<'a> {
                 → Performs (Action.placed within name.now new) self.now it
         }
     {
-        if text_in_place(pieces, within, name)?.is_some() || at > pieces.len() || !stands_in(&pieces[..at], within) {
+        if text_in_place(&pieces.cursor(), within, name)?.is_some() || at > pieces.len() || !stands_in(&pieces.index(0, at), within) {
             return Err(Error::Unwritable);
         }
         self.replaced(pieces, at, at, &element(name, inside))
     }
 
     /// The text of new pieces stands in front of the piece at this index.
-    pub(crate) fn with_added(&self, pieces: &[Piece<'_>], at: usize, within: Within, new: &[u8]) -> Result<Document<'a>, Error>
+    pub(crate) fn with_added(&self, pieces: &Tape<'_>, at: usize, within: Within, new: &[u8]) -> Result<Document<'a>, Error>
         requires { IsDocument self.now.text pieces.now }
         ensures {
             (it : _) (added : _) → result ≡ Ok it → new.now ≡ written_all added
                 → Performs (Action.added within added) self.now it
         }
     {
-        if at > pieces.len() || !stands_in(&pieces[..at], within) {
+        if at > pieces.len() || !stands_in(&pieces.index(0, at), within) {
             return Err(Error::Unwritable);
         }
         self.replaced(pieces, at, at, new)
@@ -105,7 +123,7 @@ impl<'a> Document<'a> {
     /// The only element of this name in `within`, from `start` up to `end`, holds this text.
     pub(crate) fn with_filled(
         &self,
-        pieces: &[Piece<'_>],
+        pieces: &Tape<'_>,
         start: usize,
         end: usize,
         within: Within,
@@ -115,17 +133,17 @@ impl<'a> Document<'a> {
         requires { IsDocument self.now.text pieces.now }
         ensures { (it : _) → result ≡ Ok it → Performs (Action.filled within name.now text.now) self.now it }
     {
-        text_in_place(pieces, within, name)?.ok_or(Error::Unwritable)?;
-        if start > end || end > pieces.len() || !stands_in(&pieces[..start], within) {
+        text_in_place(&pieces.cursor(), within, name)?.ok_or(Error::Unwritable)?;
+        if start > end || end > pieces.len() || !stands_in(&pieces.index(0, start), within) {
             return Err(Error::Unwritable);
         }
-        self.replaced(pieces, start, end, &with_text(&pieces[start..end], name, false, text)?)
+        self.replaced(pieces, start, end, &with_text(&pieces.index(start, end).to_vec(), name, false, text)?)
     }
 
     /// The value from `start` up to `end` holds this text. It is that of the field from `from` up to `to`, which has this key.
     pub(crate) fn with_valued(
         &self,
-        pieces: &[Piece<'_>],
+        pieces: &Tape<'_>,
         field: Range<usize>,
         value: Range<usize>,
         entry: usize,
@@ -139,32 +157,32 @@ impl<'a> Document<'a> {
         }
     {
         let (from, start, end, to) = (field.start, value.start, value.end, field.end);
-        if from >= start || start > end || end > to || to > pieces.len() || !is_element(&pieces[from..to], &FIELD) {
+        if from >= start || start > end || end > to || to > pieces.len() || !is_element(&pieces.index(from, to), &FIELD) {
             return Err(Error::Unwritable);
         }
         let own = Within::Field(entry);
-        if !stands_in(&pieces[..from + 1], own) || !stands_in(&pieces[..start], own) {
+        if !stands_in(&pieces.index(0, from + 1), own) || !stands_in(&pieces.index(0, start), own) {
             return Err(Error::Unwritable);
         }
         let around = Standing { around: vec![Within::Entry(entry)], groups: 0, entries: 0 };
-        let keys = placed(around, &pieces[from..to], &KEY).ok_or(DAMAGED)?;
+        let keys = placed(around, &pieces.index(from, to), &KEY).ok_or(DAMAGED)?;
         let own_key = text_there(&keys, own)?.flatten().ok_or(DAMAGED)?;
         if !same(&meaning(own_key).ok_or(DAMAGED)?, key) {
             return Err(Error::Unwritable);
         }
-        self.replaced(pieces, start, end, &with_text(&pieces[start..end], &VALUE, protects, text)?)
+        self.replaced(pieces, start, end, &with_text(&pieces.index(start, end).to_vec(), &VALUE, protects, text)?)
     }
 
     /// The first earlier version of the entry goes.
-    pub(crate) fn with_dropped(&self, pieces: &[Piece<'_>], from: usize, to: usize, entry: usize) -> Result<Document<'a>, Error>
+    pub(crate) fn with_dropped(&self, pieces: &Tape<'_>, from: usize, to: usize, entry: usize) -> Result<Document<'a>, Error>
         requires { IsDocument self.now.text pieces.now }
         ensures { (it : _) → result ≡ Ok it → Performs (Action.dropped entry) self.now it }
     {
-        if from > to || to > pieces.len() || !is_element(&pieces[from..to], &ENTRY) {
+        if from > to || to > pieces.len() || !is_element(&pieces.index(from, to), &ENTRY) {
             return Err(Error::Unwritable);
         }
         let history = Within::History(entry);
-        if !stands_in(&pieces[..from], history) || text_in_place(&pieces[..from], history, &ENTRY)?.is_some() {
+        if !stands_in(&pieces.index(0, from), history) || text_in_place(&pieces.index(0, from), history, &ENTRY)?.is_some() {
             return Err(Error::Unwritable);
         }
         self.replaced(pieces, from, to, &[])
@@ -174,7 +192,7 @@ impl<'a> Document<'a> {
     /// `opening` and `closing`.
     pub(crate) fn with_kept(
         &self,
-        pieces: &[Piece<'_>],
+        pieces: &Tape<'_>,
         start: usize,
         opening: usize,
         closing: usize,
@@ -184,26 +202,24 @@ impl<'a> Document<'a> {
         requires { IsDocument self.now.text pieces.now }
         ensures { (it : _) → result ≡ Ok it → Performs (Action.kept entry) self.now it }
     {
-        text_in_place(pieces, Within::Entry(entry), &HISTORY)?.ok_or(Error::Unwritable)?;
+        text_in_place(&pieces.cursor(), Within::Entry(entry), &HISTORY)?.ok_or(Error::Unwritable)?;
         if start >= opening || opening > closing || closing >= end || end > pieces.len() {
             return Err(Error::Unwritable);
         }
-        if !is_element(&pieces[start..end], &ENTRY) || !is_element(&pieces[opening..closing + 1], &HISTORY) {
+        if !is_element(&pieces.index(start, end), &ENTRY) || !is_element(&pieces.index(opening, closing + 1), &HISTORY) {
             return Err(Error::Unwritable);
         }
         let own = Within::Entry(entry);
-        if !stands_in(&pieces[..start + 1], own) || !stands_in(&pieces[..opening], own) {
+        if !stands_in(&pieces.index(0, start + 1), own) || !stands_in(&pieces.index(0, opening), own) {
             return Err(Error::Unwritable);
         }
-        let mut copy = write(&pieces[start..opening]);
-        copy.extend_from_slice(&write(&pieces[closing + 1..end]));
-        self.replaced(pieces, closing, closing, &copy)
+        self.replaced_pair(pieces, closing, closing, pieces.span(start, opening), pieces.span(closing + 1, end))
     }
 
     /// The entry from `start` up to `end` stands in front of the piece at `place`, which is in the group.
     pub(crate) fn with_moved(
         &self,
-        pieces: &[Piece<'_>],
+        pieces: &Tape<'_>,
         start: usize,
         end: usize,
         place: usize,
@@ -216,20 +232,17 @@ impl<'a> Document<'a> {
         if start >= end || end > pieces.len() || place > pieces.len() || (start < place && place < end) {
             return Err(Error::Unwritable);
         }
-        if !is_element(&pieces[start..end], &ENTRY)
-            || !stands_in(&pieces[..start + 1], Within::Entry(entry))
-            || !stands_in(&pieces[..place], Within::Group(group))
+        if !is_element(&pieces.index(start, end), &ENTRY)
+            || !stands_in(&pieces.index(0, start + 1), Within::Entry(entry))
+            || !stands_in(&pieces.index(0, place), Within::Group(group))
         {
             return Err(Error::Unwritable);
         }
+        let own = pieces.span(start, end);
         if place <= start {
-            let mut text = write(&pieces[start..end]);
-            text.extend_from_slice(&write(&pieces[place..start]));
-            return self.replaced(pieces, place, end, &text);
+            return self.replaced_pair(pieces, place, end, own, pieces.span(place, start));
         }
-        let mut text = write(&pieces[end..place]);
-        text.extend_from_slice(&write(&pieces[start..end]));
-        self.replaced(pieces, start, place, &text)
+        self.replaced_pair(pieces, start, place, pieces.span(end, place), own)
     }
 }
 
@@ -305,20 +318,21 @@ fn are_words(pieces: &[Piece<'_>]) -> bool
 }
 
 /// Whether these pieces are one element of this name, from its start tag to its own end tag.
-pub fn is_element(pieces: &[Piece<'_>], name: &[u8]) -> bool
+pub fn is_element(pieces: &Cursor<'_, '_>, name: &[u8]) -> bool
     ensures { result ≡ is_element name.now pieces.now }
 {
     let Some((Piece::Open(tag), inside)) = pieces.split_first() else { return false };
-    same(tag.name, name) && is_whole(inside)
+    same(tag.name, name) && is_whole(&inside)
 }
 
 /// Whether the last of these pieces, and none before it, ends an element that started before them.
-fn is_whole(pieces: &[Piece<'_>]) -> bool
+fn is_whole(pieces: &Cursor<'_, '_>) -> bool
     ensures { result ≡ is_whole 1 pieces.now }
 {
     // How many elements inside of that one are open.
+    let count = pieces.len();
     let mut depth = 0_usize;
-    let mut rest = pieces;
+    let mut rest = *pieces;
     while let Some((first, after)) = rest.split_first() {
         rest = after;
         match first {

@@ -1,14 +1,17 @@
 //! The encoding that a document says it has. This crate reads UTF-8, and in any other one it would show wrong texts.
 
 use container::{Error, Feature, Place};
-use xml::Piece;
+use xml::{Tape, Piece};
 
 const DAMAGED: Error = Error::Damaged(Place::Document);
 
 /// Whether the document may have new texts. The declared encoding US-ASCII is a part of UTF-8, so such a document can be read,
 /// but a new character could be outside of it.
-pub fn takes_any_text(pieces: &[Piece<'_>]) -> Result<bool, Error> {
-    for piece in pieces {
+pub fn takes_any_text(pieces: &Tape<'_>) -> Result<bool, Error> {
+    let mut rest = pieces.cursor();
+    for _ in 0..rest.len() {
+        let (piece, later) = rest.split_first().ok_or(DAMAGED)?;
+        rest = later;
         if let Piece::Instruction(instruction) = piece {
             if is_ascii(instruction)? {
                 return Ok(false);

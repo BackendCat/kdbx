@@ -206,9 +206,7 @@ edits-impl-Document-a-with_container-returns-else-find known it found =
 
 pub edits-impl-Document-a-with_leaf-with_filled-requires {𝓁} : edits-impl-Document-a-with_leaf-with_filled-requires-goal {𝓁}
 edits-impl-Document-a-with_leaf-with_filled-requires known =
-    let is_read : known.deref-in-Some.result.now ≡ known.in_ok-pieces.field-0 = grind with_elements in
-    subst (IsDocument known.args.self.now.text) (sym is_read)
-      (known.pieces-pieces.ensures.value known.in_ok-pieces.field-0 known.in_ok-pieces.is)
+    known.pieces-pieces.ensures.value known.in_ok-pieces.field-0 known.in_ok-pieces.is
 
 pub edits-impl-Document-a-with_leaf-returns {𝓁} : edits-impl-Document-a-with_leaf-returns-goal {𝓁}
 edits-impl-Document-a-with_leaf-returns known it found =
@@ -224,12 +222,12 @@ edits-impl-Document-a-with_origin-returns known it found =
     let own = known.in_ok-home.field-0.now in
     let id = known.in_ok-id.field-0 in
     let pieces = known.in_ok-pieces.field-0 in
-    let is_read : known.deref-2.result.now ≡ pieces = grind with_elements in
+    let is_read : pieces ≡ pieces = refl in
     let (text, is_text, means) = known.id_in.ensures.some id
         (grind only (known.in_ok-id_in.is, known.ok_or-id.ensures.value, known.in_ok-id.is)) in
     let there : get_elem? view.entries known.args.entry ≡ some own = grind with_elements in
     let is_view = known.view-view.ensures.value view known.in_ok-view.is in
-    let is_id : known.deref-4.result.now ≡ to_base64 id = grind (with_elements, known.to_base64.ensures.value) in
+    let is_id : known.deref-3.result.now ≡ to_base64 id = grind (with_elements, known.to_base64.ensures.value) in
     inr (known.if-minor-eq0.is, (own.group, (id,
       (view, view, is_view, is_view, (own, there, refl)),
       (pieces, (text, known.pieces.ensures.value pieces known.in_ok-pieces.is,
@@ -239,15 +237,11 @@ edits-impl-Document-a-with_origin-returns known it found =
 
 pub edits-impl-Document-a-add_entry-with_added-edited-requires {𝓁} : edits-impl-Document-a-add_entry-with_added-edited-requires-goal {𝓁}
 edits-impl-Document-a-add_entry-with_added-edited-requires known =
-    let is_read : known.deref-7.result.now ≡ known.in_ok-pieces.field-0 = grind with_elements in
-    subst (IsDocument known.args.self.now.text) (sym is_read)
-      (known.pieces-pieces.ensures.value known.in_ok-pieces.field-0 known.in_ok-pieces.is)
+    known.pieces-pieces.ensures.value known.in_ok-pieces.field-0 known.in_ok-pieces.is
 
 pub edits-impl-Document-a-with_new_group-with_added-edited-requires {𝓁} : edits-impl-Document-a-with_new_group-with_added-edited-requires-goal {𝓁}
 edits-impl-Document-a-with_new_group-with_added-edited-requires known =
-    let is_read : known.deref-5.result.now ≡ known.in_ok-pieces.field-0 = grind with_elements in
-    subst (IsDocument known.args.self.now.text) (sym is_read)
-      (known.pieces-pieces.ensures.value known.in_ok-pieces.field-0 known.in_ok-pieces.is)
+    known.pieces-pieces.ensures.value known.in_ok-pieces.field-0 known.in_ok-pieces.is
 
 pub edits-impl-Document-a-with_new_group-returns {𝓁} : edits-impl-Document-a-with_new_group-returns-goal {𝓁}
 edits-impl-Document-a-with_new_group-returns known it found =
@@ -257,7 +251,7 @@ edits-impl-Document-a-with_new_group-returns known it found =
     let before = known.in_ok-before.field-0 in
     let after = known.in_ok-expected.field-0 in
     let (is_it, is_view) = known.checked.ensures.value it found in
-    let is_new : known.deref-6.result.now ≡ written_all new =
+    let is_new : known.deref-3.result.now ≡ written_all new =
       grind (with_elements, known.group-new.ensures.value known.in_ok-new.field-0 known.in_ok-new.is) in
     let performed = known.with_added-edited.ensures.value known.in_ok-edited.field-0 new known.in_ok-edited.is is_new in
     let is_name : known.to_vec.result ≡ known.args.name.now = grind with_elements in
@@ -268,9 +262,7 @@ edits-impl-Document-a-with_new_group-returns known it found =
 
 pub edits-impl-Document-a-move_at-with_moved-moved-requires {𝓁} : edits-impl-Document-a-move_at-with_moved-moved-requires-goal {𝓁}
 edits-impl-Document-a-move_at-with_moved-moved-requires known =
-    let is_read : known.deref-7.result.now ≡ known.in_ok-pieces.field-0 = grind with_elements in
-    subst (IsDocument known.in_ok-timed.field-0.text) (sym is_read)
-      (known.pieces-pieces.ensures.value known.in_ok-pieces.field-0 known.in_ok-pieces.is)
+    known.pieces-pieces.ensures.value known.in_ok-pieces.field-0 known.in_ok-pieces.is
 
 -- ---- The recycle bin
 
@@ -292,15 +284,15 @@ edits-has_no_other-returns known found =
     let none_left : known.loop-rest.rest.now ≡ [] = grind with_lists in
     let all = known.loop-rest.invariant (subst (Each IsOther) (sym none_left) tt) in
     let is_found = known.placed.ensures.value known.in_ok-all.field-0 (grind only (known.ok_or-all.ensures.value, known.in_ok-all.is)) in
-    subst (Each IsOther) (is_found ∙ ap (λ standing. placed_from ID standing known.args.pieces.now) known.new.ensures.value) all
+    subst (Each IsOther) (is_found ∙ (λ i. placed_from ID (known.new.ensures.value i) (known.cursor.ensures.value i))) all
 
 pub edits-impl-Document-a-bin-returns-then-same-clause-none {𝓁} : edits-impl-Document-a-bin-returns-then-same-clause-none-goal {𝓁}
 edits-impl-Document-a-bin-returns-then-same-clause-none known found =
     let pieces = known.in_ok-pieces.field-0 in
     let id = known.in-Some.field-0 in
-    let is_read : known.deref.result.now ≡ pieces = grind with_elements in
-    let is_read_too : known.deref-2.result.now ≡ pieces = grind with_elements in
-    let is_id : known.deref-3.result.now ≡ id = grind with_elements in
+    let is_read : pieces ≡ pieces = refl in
+    let is_read_too : pieces ≡ pieces = refl in
+    let is_id : known.deref.result.now ≡ id = grind with_elements in
     let wanted = subst IsBinWanted is_read
         (known.is_bin_wanted.ensures.value (known.in_ok-is_bin_wanted.is ∙ ap Ok known.if-not-is_bin_wanted.is)) in
     let (text, is_text, means) = known.id_in.ensures.some id (known.in_ok-id_in.is ∙ ap Ok known.in-Some.is) in
@@ -315,26 +307,26 @@ edits-impl-Document-a-bin-returns-clause-some known bin found =
     let own = known.in-Some-group.field-0 in
     let own_id = known.in_ok-own_id.field-0 in
     let is_document = known.pieces-pieces.ensures.value pieces known.in_ok-pieces.is in
-    let is_read : known.deref.result.now ≡ pieces = grind with_elements in
-    let is_read_2 : known.deref-2.result.now ≡ pieces = grind with_elements in
-    let is_read_6 : known.deref-6.result.now ≡ pieces = grind with_elements in
-    let is_read_8 : known.deref-8.result.now ≡ pieces = grind with_elements in
+    let is_read : pieces ≡ pieces = refl in
+    let is_read_2 : pieces ≡ pieces = refl in
+    let is_read_6 : pieces ≡ pieces = refl in
+    let is_read_8 : pieces ≡ pieces = refl in
     let wanted = subst IsBinWanted is_read
         (known.is_bin_wanted.ensures.value (known.in_ok-is_bin_wanted.is ∙ ap Ok known.if-not-is_bin_wanted.is)) in
     let (text, is_text, means) = known.id_in.ensures.some id (known.in_ok-id_in.is ∙ ap Ok known.in-Some.is) in
     let (own_text, is_own_text, own_means) = known.id_in-2.ensures.some own_id
         (grind only (known.in_ok-id_in-2.is, known.ok_or-own_id.ensures.value, known.in_ok-own_id.is)) in
-    let is_id : known.deref-7.result.now ≡ id = grind with_elements in
+    let is_id : known.deref-3.result.now ≡ id = grind with_elements in
     let no_other : HasNoOther id (some own) pieces =
       subst (λ group. HasNoOther id group pieces) known.in-Some-group.is
         (subst (λ it. HasNoOther it known.in_ok-group.field-0 pieces) is_id
-          (subst (HasNoOther known.deref-7.result.now known.in_ok-group.field-0) is_read_6
+          (subst (HasNoOther known.deref-3.result.now known.in_ok-group.field-0) is_read_6
             (known.has_no_other.ensures.value (known.in_ok-has_no_other.is ∙ ap Ok known.if-not-has_no_other.is)))) in
     elim known.if-same-2.branch [
       | inl way ↦
           let equal : own_id ≡ id =
-            let is_one : known.deref-9.result.now ≡ own_id = grind with_elements in
-            let is_other : known.deref-10.result.now ≡ id = grind with_elements in
+            let is_one : known.deref-4.result.now ≡ own_id = grind with_elements in
+            let is_other : known.deref-5.result.now ≡ id = grind with_elements in
             sym is_one ∙ same-is _ _ (sym known.same-2.ensures.value ∙ way.if-same-2.is) ∙ is_other in
           let is_bin : own ≡ bin = grind only (found, way.value-is) in
           subst (λ group. IsBin group known.args.self.now) is_bin
@@ -351,11 +343,11 @@ edits-impl-Document-a-move_to_bin-returns known moved found =
     let pieces = known.in_ok-pieces.field-0 in
     let start = known.in_ok-start.field-0.start in
     let (first, there) = some_there pieces start (grind only (known.len.ensures.value, known.if-start-len.is)) in
-    let is_next : known.index.result.now ≡ take start pieces ++ [ first ] =
-      let is_front : known.index.result.now ≡ take (suc start) pieces = grind with_elements in
+    let is_next : known.index.result ≡ take start pieces ++ [ first ] =
+      let is_front : known.index.result ≡ take (suc start) pieces = grind with_elements in
       is_front ∙ take_cut pieces start (suc start) omega ∙ ap (λ it. take start pieces ++ it) (one_between pieces start first there) in
     let is_place = ap place_behind (sym is_next) ∙ known.stands_in.ensures.value known.if-not-stands_in.is in
-    let is_front : known.index-2.result.now ≡ take start pieces = grind with_elements in
+    let is_front : known.index-2.result ≡ take start pieces = grind with_elements in
     let outside_bin : is_among (Within.Group known.args.bin) (standing_behind outside (take start pieces)).around ≡ false =
       ap (λ it. is_among (Within.Group known.args.bin) (standing_behind outside it).around) (sym is_front)
       ∙ sym (known.is_open.ensures.value known.in_ok-ok_or.field-0 (grind only (known.ok_or.ensures.value, known.in_ok-ok_or.is)))

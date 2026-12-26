@@ -151,7 +151,8 @@ writing-entry = record {
 
 abbrev pub standing-standing_behind {𝓁} : standing-standing_behind-given {𝓁, _}
 standing-standing_behind = record {
-  loop-piece = λ now. standing_behind now.standing now.piece-iterator ≡ standing_behind outside now.pieces.now;
+  loop-rest = λ now. standing_behind now.standing now.rest ≡ standing_behind outside now.pieces.now;
+  loop-rest-measure = λ now. length now.rest;
 }
 
 abbrev pub standing-is_among {𝓁} : standing-is_among-given {𝓁, _}
@@ -163,7 +164,7 @@ standing-is_among = record {
 abbrev pub standing-placed {𝓁} : standing-placed-given {𝓁, _}
 standing-placed = record {
   loop-rest = λ now.
-      now.found ++ placed_from now.name.now now.standing now.rest.now ≡ placed_from now.name.now now.args.standing now.pieces.now;
+      now.found ++ placed_from now.name.now now.standing now.rest ≡ placed_from now.name.now now.args.standing now.pieces.now;
   loop-rest-measure = λ now. length now.rest;
 }
 
@@ -196,8 +197,8 @@ steps-marked = record {
 abbrev pub steps-is_whole {𝓁} : steps-is_whole-given {𝓁, _}
 steps-is_whole = record {
   loop-rest = λ now.
-      (is_whole (suc now.depth) now.rest.now ≡ is_whole 1 now.pieces.now)
-      × (now.depth + length now.rest.now ≤ length now.pieces.now);
+      (is_whole (suc now.depth) now.rest ≡ is_whole 1 now.pieces.now)
+      × (now.depth + length now.rest ≤ now.count);
   loop-rest-measure = λ now. length now.rest;
 }
 

@@ -14,7 +14,7 @@ use super::vault::Vault;
 use super::writing::YEAR_1970;
 use container::{Error, Feature, Place};
 use encoding::from_base64;
-use xml::{Piece, meaning};
+use xml::{Tape, meaning};
 
 impl<'a> Document<'a> {
     /// The time that `move_entry` and `recycle` give an entry at this clock. It is later than both times that a move changes.
@@ -31,7 +31,7 @@ impl<'a> Document<'a> {
     pub fn future_history(&self, view: &Vault<'_>, entry: usize, clock: u64) -> Option<u64> {
         let pieces = self.pieces().ok()?;
         let mut latest = clock;
-        for stamp in &placed(Standing::new(), &pieces, &MODIFIED)? {
+        for stamp in &placed(Standing::new(), &pieces.cursor(), &MODIFIED)? {
             let Within::Times(i) = stamp.within else { continue };
             if view.entries.get(i).is_some_and(|row| row.version_of == Some(entry)) {
                 let Some(text) = stamp.text else { continue };
@@ -77,10 +77,10 @@ fn next_time(old: u64, now: u64) -> Result<u64, Error>
     Ok(after - YEAR_1970)
 }
 
-pub(crate) fn read(pieces: &[Piece<'_>], place: Within, name: &[u8]) -> Result<u64, Error>
+pub(crate) fn read(pieces: &Tape<'_>, place: Within, name: &[u8]) -> Result<u64, Error>
     ensures { (old : _) → result ≡ Ok old → ReadsTime (texts_in place name.now pieces.now) old }
 {
-    let Some(text) = text_in_place(pieces, place, name)? else { return Ok(0) };
+    let Some(text) = text_in_place(&pieces.cursor(), place, name)? else { return Ok(0) };
     let text = text.ok_or(Error::Damaged(Place::Document))?;
     if text.is_empty() {
         return Ok(0);

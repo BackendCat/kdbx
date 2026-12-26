@@ -3,7 +3,7 @@
 use super::places::same;
 use super::standing::{Standing, Within, inside};
 use container::{Error, Place as Damage};
-use xml::{Piece, meaning};
+use xml::{Tape, Piece, meaning};
 
 const DAMAGED: Error = Error::Damaged(Damage::Document);
 
@@ -20,17 +20,36 @@ pub struct Element<'a> {
     pub place: Within,
 }
 
-/// All elements in the order in which they start.
-pub fn outline<'a>(pieces: &[Piece<'a>]) -> Result<Vec<Element<'a>>, Error> {
+/// The groups, entries and history in document order. Only retain the
+/// contents of the selected entry and its versions. Count every entry
+/// including versions, since the view numbers them in that order.
+pub fn outline<'a>(pieces: &Tape<'a>, focus: Within) -> Result<Vec<Element<'a>>, Error> {
     let mut elements = Vec::new();
     let mut open = Vec::new();
     let mut standing = Standing::new();
+    let mut rest = pieces.cursor();
+    let mut selected = None;
+    let mut skipped = 0_usize;
     for index in 0..pieces.len() {
-        let (name, is_empty) = match &pieces[index] {
+        let (piece, after) = rest.split_first().ok_or(DAMAGED)?;
+        rest = after;
+        if skipped > 0 {
+            match &piece {
+                Piece::Open(_) => skipped = skipped.checked_add(1).ok_or(DAMAGED)?,
+                Piece::Close(_, _) => skipped -= 1,
+                _ => {}
+            }
+            standing.pass(&piece).ok_or(DAMAGED)?;
+            continue;
+        }
+        let (name, is_empty) = match &piece {
             Piece::Open(tag) => (tag.name, false),
             Piece::Empty(tag) => (tag.name, true),
             piece => {
                 if let Piece::Close(_, _) = piece {
+                    if selected == Some(open.len()) {
+                        selected = None;
+                    }
                     close(&mut elements, open.pop(), index);
                 }
                 standing.pass(piece).ok_or(DAMAGED)?;
@@ -38,12 +57,24 @@ pub fn outline<'a>(pieces: &[Piece<'a>]) -> Result<Vec<Element<'a>>, Error> {
             }
         };
         let place = inside(standing.innermost(), name, standing.groups, standing.entries);
+        if let Within::Entry(n) = place {
+            if !is_empty && (focus == place || focus == Within::Times(n) || focus == Within::History(n)) {
+                selected = Some(open.len().checked_add(1).ok_or(DAMAGED)?);
+            }
+        }
+        if selected.is_none() && matches!(standing.innermost(), Within::Entry(_)) && !matches!(place, Within::History(_)) {
+            if !is_empty {
+                skipped = 1;
+            }
+            standing.pass(&piece).ok_or(DAMAGED)?;
+            continue;
+        }
         let parent = open.last().copied();
         if !is_empty {
             open.push(elements.len());
         }
         elements.push(Element { name, start: index, end: index, parent, place });
-        standing.pass(&pieces[index]).ok_or(DAMAGED)?;
+        standing.pass(&piece).ok_or(DAMAGED)?;
     }
     Ok(elements)
 }
@@ -101,13 +132,13 @@ pub fn index_of(elements: &[Element<'_>], wanted: &Element<'_>) -> Option<usize>
 }
 
 /// What the text of an element means. An error if it holds anything else.
-pub fn text_in(pieces: &[Piece<'_>], element: &Element<'_>) -> Result<Vec<u8>, Error> {
+pub fn text_in(pieces: &Tape<'_>, element: &Element<'_>) -> Result<Vec<u8>, Error> {
     let from = element.start.saturating_add(1);
     if from >= element.end {
         return Ok(Vec::new());
     }
-    match pieces.get(from..element.end) {
-        Some([Piece::Text(text)]) => meaning(text).ok_or(DAMAGED),
+    match pieces.get(from) {
+        Some(Piece::Text(text)) if from + 1 == element.end => meaning(text).ok_or(DAMAGED),
         _ => Err(DAMAGED),
     }
 }

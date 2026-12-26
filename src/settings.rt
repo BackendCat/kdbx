@@ -36,7 +36,7 @@ impl<'a> Document<'a> {
             _ => return Ok(false),
         };
         let pieces = self.pieces()?;
-        let elements = outline(&pieces)?;
+        let elements = outline(&pieces, super::standing::Within::Meta)?;
         let mut found = None;
         for element in &elements {
             let Some(parent) = element.parent.and_then(|index| elements.get(index)) else { continue };
@@ -67,7 +67,7 @@ impl<'a> Document<'a> {
 
     pub(crate) fn setting(&self, name: &'static str) -> Result<Option<Vec<u8>>, Error> {
         let pieces = self.pieces()?;
-        let elements = outline(&pieces)?;
+        let elements = outline(&pieces, super::standing::Within::Meta)?;
         // Two elements of settings would leave open which one counts.
         find(&elements, Within::Meta)?;
         let unclear = Error::Unsupported(Feature::Setting(name));
