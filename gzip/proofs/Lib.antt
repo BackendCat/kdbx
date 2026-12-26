@@ -1,17 +1,18 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ℕ, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌-◌, ◌^◌, ◌≤◌
 from Rattle.common.specs.Claims use Inflates
 from Rattle.core.specs.Lemmas.Auto use with_elements
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.format.specs.Deflate use inflate
-from Rattle.gzip.crate.needs use unpack-returns-goal
-from Rattle.gzip.specs use trailer
+from Rattle.gzip.crate.needs use pack-returns-goal, unpack-returns-goal, unpack-returns-then-not-eq-clause-accepts-goal
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.gzip.specs use crc32, trailer
 from Rattle.gzip.specs.Lemmas.Steps use crc_from-cons, crc_from-nil, shifted-next, shifted-zero
 from RattleGenerated.Prelude use Ok
-from native.List use drop, length, take, take_of_length-le
-from std.List use List, [], append-nil, append_assoc, ◌∷◌
-from std.Option use some
+from native.List use drop, drop_left, length, length-append, take, take_of_length-le
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use some, some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub ruleset default_tactic = (
@@ -39,4 +40,39 @@ unpack-returns known content found =
         ∙ decoded.0
         ∙ (λ i. some (take counts.0 (is_out i), behind i))
         ∙ (λ i. some (whole i, trailer out))
-        ∙ ap (λ it. some (it, trailer it)) same), fits, grind)
+        ∙ ap (λ it. some (it, trailer it)) same, grind with_elements), fits, grind)
+
+size-at-end : (prefix content : List ℕ)
+    → drop (length (prefix ++ trailer content) - 4) (prefix ++ trailer content)
+      ≡ little_endian 4 (length content % 2 ^ 32)
+size-at-end prefix content =
+    let crc = little_endian 4 (crc32 content) in
+    let bytes = little_endian 4 (length content % 2 ^ 32) in
+    let offset : length (prefix ++ trailer content) - 4 ≡ length (prefix ++ crc) =
+          omega only (length-append prefix (trailer content), length-append prefix crc) in
+    (λ i. drop (offset i) (sym (append_assoc prefix crc bytes) i)) ∙ drop_left (prefix ++ crc) bytes
+
+pub pack-returns {𝓁} : pack-returns-goal {𝓁}
+pack-returns known =
+    let prefix = known.borrow-extend_from_slice-2.new in
+    let content = known.args.content.now in
+    let full : known.borrow-extend_from_slice-3.new ≡ prefix ++ trailer content = grind default_tactic in
+    let stream = take known.deflate-length.result known.deref_mut.result.new in
+    let head : prefix ≡ [ 31, 139, 8, 0, 0, 0, 0, 0, 0, 255 ] ++ stream = grind with_elements in
+    let member = full ∙ ap (λ it. it ++ trailer content) head in
+    (grind default_tactic, grind default_tactic,
+      ap (λ it. inflate (drop 10 it)) member ∙ known.deflate-length.ensures.value.0 (trailer content),
+      ap (λ it. drop (length it - 4) it) full ∙ size-at-end prefix content)
+
+pub unpack-returns-then-not-eq-clause-accepts {𝓁} : unpack-returns-then-not-eq-clause-accepts-goal {𝓁}
+unpack-returns-then-not-eq-clause-accepts known e content _ member small fits =
+    let body = known.index-body.result.now in
+    let out = known.deref_mut.result.new in
+    let counts = known.in-Ok.field-0 in
+    let decoded : Inflates body out (Ok counts) = subst (Inflates body out) known.in-Ok.is known.inflate-written.ensures.value in
+    let is_body : body ≡ drop 10 known.args.packed.now = grind with_elements in
+    let pair = some-injective _ _ (sym decoded.0 ∙ ap inflate is_body ∙ member.2) in
+    let full : take counts.0 out ≡ out = take_of_length-le out {i = counts.0} (grind with_elements) in
+    let equal : out ≡ content = sym full ∙ ap (λ it. it.0) pair in
+    let behind : drop counts.1 body ≡ trailer out = ap (λ it. it.1) pair ∙ ap trailer (sym equal) in
+    grind (with_elements, behind)

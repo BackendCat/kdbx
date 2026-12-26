@@ -2,7 +2,7 @@
 --
 -- What a deflate stream decodes to is stated by RFC 1951 in Rattle's zlib example, `Rattle.format.specs.Deflate`.
 
-from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌/◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌-◌, ◌%◌, ◌*◌, ◌/◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Numbers.Bits use little_endian
 from Rattle.format.specs.Deflate use inflate
 from native.List use drop, length, take
@@ -43,3 +43,4 @@ IsMember packed content =
     (take 4 packed ≡ [ 0x1f, 0x8b, 8, 0 ])
     × (18 ≤ length packed)
     × (inflate (drop 10 packed) ≡ some (content, trailer content))
+    × (drop (length packed - 4) packed ≡ little_endian 4 (length content % 2 ^ 32))
