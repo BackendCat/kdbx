@@ -180,5 +180,6 @@ by a signal and without a message: look at FILE before you try again. For files 
 - **That your own program saves safely with the library.** It gives bytes. Write them to a new file, open that again with `is_same_as`, and only then rename.
 - **That other programs read a file by the same rules.** The proof of one reading is about the definition in `container/specs`. In the tests KeePassXC and pykeepass read it as we do.
 - **That the document is valid XML,** beyond what the readers in the tests take. `xml/specs/Lib.antt` says what it lets pass.
+- **That the oldest earlier version goes,** if a program lists the newest first. Over the limit the first of the list goes, as in KeePassXC. The `.bak` has them all.
 - **The same earlier versions as KeePassXC 2.7** where a file limits them by bytes: it counts custom data in another way than 2.8.
 - **References, one-time codes, expiry, tags, and bringing out attachments.** Use KeePassXC.
