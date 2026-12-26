@@ -22,6 +22,7 @@ pub struct Content<'a> {
 }
 
 pub fn read_content(text: &[u8]) -> Result<Content<'_>, Error>
+    ensures accepts { (e it : _) → result ≡ Err e → specs.IsContent text.now it → ⊥ }
     ensures all { (it : _) → result ≡ Ok it → specs.IsContent text.now it }
     ensures few { (it : _) → result ≡ Ok it → weight_of_all it.pieces ≤ types.content-MOST_PIECES }
 {

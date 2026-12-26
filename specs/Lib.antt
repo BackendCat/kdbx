@@ -3,19 +3,20 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌
 from Rattle.chacha20.specs use chacha20
+from Rattle.core.specs.Text.Utf8 use IsUtf8
 from Rattle.container.specs use IsEnded, values_of, written_fields
 pub from Rattle.container.specs use same
 from Rattle.container.types use fields-Field as Field
 from Rattle.encoding.specs use to_base64
 from Rattle.kdbx.types use
-    content-BYTE_ORDER_MARK as BYTE_ORDER_MARK, content-Content as Content, events-Event as Event, events-Leaf as Leaf,
+    content-BYTE_ORDER_MARK as BYTE_ORDER_MARK, content-Content as Content, content-MOST_PIECES as MOST_PIECES, events-Event as Event, events-Leaf as Leaf,
     events-Value as Value, places-ATTACHMENT as ATTACHMENT, places-ENTRY as ENTRY, places-FIELD as FIELD, places-FILE as FILE,
     places-GROUP as GROUP, places-HISTORY as HISTORY, places-KEY as KEY, places-Kind as Kind, places-NAME as NAME,
     places-Place as Place, places-REFERENCE as REFERENCE, places-ROOT as ROOT, places-VALUE as VALUE,
     vault-Attachment as Attachment, vault-Entry as Entry, vault-EntryField as EntryField, vault-Group as Group,
     vault-Vault as Vault
 from Rattle.sha512.specs use sha512
-from Rattle.xml.specs use AllIn, AreFormed, IsNumber, Means, Nested, written_all
+from Rattle.xml.specs use AllIn, AreFormed, IsNumber, Means, Nested, Parses, written_all
 from Rattle.xml.types use cuts-Class as Class, pieces-Attribute as Attribute, pieces-Piece as Piece, pieces-Tag as Tag
 from native.List use drop, length, take
 from native.Bool use eqb
@@ -45,6 +46,9 @@ IsContent text it =
     × IsEnded it.fields
     × AreFormed it.pieces
     × Nested false [] it.pieces
+    × IsUtf8 (written_all it.pieces)
+    × Parses (written_all it.pieces) false [] MOST_PIECES it.pieces
+    × (it.mark.now ≡ [] → (tail : List ℕ) → written_all it.pieces ≢ BYTE_ORDER_MARK ++ tail)
 
 -- ---- Attributes
 

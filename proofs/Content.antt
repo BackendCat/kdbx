@@ -1,0 +1,29 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Content ⦃this_target : ThisTarget⦄ where
+from Rattle.kdbx.crate.needs use
+    content-read_content-returns-then-is_err-clause-accepts-goal, content-read_content-returns-in_err-pieces-clause-accepts-goal
+from Rattle.container.specs.Lemmas.Prefixes use one-fields
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.xml.specs use written_all
+from std.List use append_assoc, ◌++◌
+from std.Path use sym, ◌∙◌, ◌≡◌
+
+pub content-read_content-returns-then-is_err-clause-accepts {𝓁} : content-read_content-returns-then-is_err-clause-accepts-goal {𝓁}
+content-read_content-returns-then-is_err-clause-accepts known e it failed valid =
+    let (fields, marked) = known.in_ok-fields.field-0 in
+    let xml = written_all it.pieces in
+    let (first, ends) = known.read_fields.ensures.value known.in_ok-fields.field-0 grind in
+    let rest = (one-fields fields it.fields marked.now (it.mark.now ++ xml) ends valid.2
+          (sym first ∙ valid.0 ∙ simp append_assoc)).1 in
+    let same : known.match-behind.value-field-1.now ≡ xml = grind (with_elements, rest, valid.1, valid.7) in
+    grind (with_elements, same, valid.5, valid.6)
+
+pub content-read_content-returns-in_err-pieces-clause-accepts {𝓁} : content-read_content-returns-in_err-pieces-clause-accepts-goal {𝓁}
+content-read_content-returns-in_err-pieces-clause-accepts known e it failed valid =
+    let (fields, marked) = known.in_ok-fields.field-0 in
+    let xml = written_all it.pieces in
+    let (first, ends) = known.read_fields.ensures.value known.in_ok-fields.field-0 grind in
+    let rest = (one-fields fields it.fields marked.now (it.mark.now ++ xml) ends valid.2
+          (sym first ∙ valid.0 ∙ simp append_assoc)).1 in
+    let same : known.match-behind.value-field-1.now ≡ xml = grind (with_elements, rest, valid.1, valid.7) in
+    grind (with_elements, same, valid.5, valid.6)

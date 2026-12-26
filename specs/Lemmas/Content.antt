@@ -1,0 +1,32 @@
+from Prim.Native.Nat use ℕ
+from Rattle.container.specs use written_fields
+from Rattle.container.specs.Lemmas.Prefixes use one-fields
+from Rattle.kdbx.specs use IsContent
+from Rattle.kdbx.types use content-BYTE_ORDER_MARK as BOM, content-Content as Content, content-MOST_PIECES as MOST
+from Rattle.xml.specs use Parses, written_all
+from Rattle.xml.specs.Lemmas.Steps use one-parse
+from std.Bool use false
+from std.List use List, [], append_assoc, ◌++◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+pub marks : (a b x y : List ℕ)
+    → (a ≡ []) ⊎ (a ≡ BOM) → (b ≡ []) ⊎ (b ≡ BOM)
+    → (a ≡ [] → (tail : List ℕ) → x ≢ BOM ++ tail)
+    → (b ≡ [] → (tail : List ℕ) → y ≢ BOM ++ tail)
+    → a ++ x ≡ b ++ y → (a ≡ b) × (x ≡ y)
+marks a b x y (inl p) (inl q) _ _ same = grind
+marks a b x y (inr p) (inr q) _ _ same = grind
+marks a b x y (inl p) (inr q) left _ same = absurd (left p y grind)
+marks a b x y (inr p) (inl q) _ right same = absurd (right q x grind)
+
+pub one-content : (text : List ℕ) (a b : Content) → IsContent text a → IsContent text b → a ≡ b
+one-content text a b p q =
+    let x = written_all a.pieces in
+    let y = written_all b.pieces in
+    let (fields, rest) = one-fields a.fields b.fields (a.mark.now ++ x) (b.mark.now ++ y) p.2 q.2
+          (simp append_assoc ∙ sym p.0 ∙ q.0 ∙ simp append_assoc) in
+    let (mark, body) = marks a.mark.now b.mark.now x y p.1 q.1 p.7 q.7 rest in
+    let pieces = one-parse x false [] MOST a.pieces b.pieces p.6
+          (subst (λ it. Parses it false [] MOST b.pieces) (sym body) q.6) in
+    λ i. record { fields = fields i; mark = record { now = mark i }; pieces = pieces i }
