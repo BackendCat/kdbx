@@ -3,6 +3,7 @@
 import shutil
 import time
 
+import tracing
 from checking import BUILT, WORK, check, opened, report, run, saved_by_keepassxc, skip
 from model import time as stamp
 from sealing import Stream, content, seal
@@ -64,12 +65,37 @@ def rollback():
         shutil.copyfile(A, B)
         output = edit(B, "after")
         check("one second past the old time", versions(B)[0].mtime.timestamp(), FUTURE + 1)
-        check("warning on a clock rollback", "ahead" in output and "after 20360718-132001 UTC" in output, True)
+        check("warning on a clock rollback", "after 20360718-132001 UTC" in output, True)
         for target in both():
             check(f"rollback into {target.name} with {slots} slots", passwords(MERGED), ["after", BASE])
 
     fixture(FUTURE + 146097 * 86400)
     check("a full calendar cycle ahead", "after 24360718-132001 UTC" in edit(A, "later"), True)
+
+
+def ahead():
+    """An entry just ahead is waited for, so that no file has a time that is still to come. One years ahead is told."""
+    for command, *new in (["edit", "--url", "new"], ["remove"]):
+        for seconds in (0, 1):
+            old = int(time.time()) + seconds
+            fixture(old)
+            status, output, error = run(PROGRAM, command, *new, A, "Bank", typed=b"pass\n")
+            check(f"{command}, {seconds} ahead", (status, "ahead" in output, error), (0, False, ""))
+            changed = versions(A)[0].mtime.timestamp()
+            # The clock of a file system can be some milliseconds behind.
+            check(f"{command}, {seconds} ahead: later, and written then", (changed > old, A.stat().st_mtime + .02 > changed), (True, True))
+
+        fixture(int(time.time()) + 1)
+        other = A.read_bytes() + b"x"
+        status = tracing.trace([PROGRAM, command, *new, A, "Bank"], b"pass\n", WORK,
+                               lambda _, call, __: call == "nanosleep" and A.write_bytes(other) and None)
+        told = (WORK / "error").read_text()
+        check(f"{command}: another save during the wait stays", (status, "changed meanwhile" in told, A.read_bytes() == other), (2, True, True))
+
+        fixture(FUTURE)
+        status, output, error = run(PROGRAM, command, *new, A, "Bank", typed=b"pass\n")
+        check(f"{command}, years ahead", (status, "Wait until after 20360718-132001 UTC.\n" in output, error), (0, True, ""))
+        check(f"{command}, years ahead: the time", versions(A)[0].mtime.timestamp(), FUTURE + 1)
 
 
 def empty():
@@ -110,11 +136,7 @@ def together(kind):
         if time.time() % 1 > .4:
             time.sleep(1.02 - time.time() % 1)
         start = int(time.time())
-        if kind == "ancestor":
-            edit(A, "first")
-            shutil.copyfile(A, B)
-            output = edit(B, "second")
-        elif kind == "replace":
+        if kind == "replace":
             attach(A, b"original")
             shutil.copyfile(A, B)
             attach(B, b"replacement", replace=True)
@@ -126,16 +148,17 @@ def together(kind):
             else:
                 attach(B, b"right")
         if int(time.time()) == start:
-            check(f"{kind} first time", versions(A)[0].mtime.timestamp(), start)
-            check(f"{kind} second time", versions(B)[0].mtime.timestamp(), start + (kind == "ancestor"))
-            if kind == "ancestor":
-                check("ahead on a tie", "ahead" in output, True)
+            check(f"{kind} times", [versions(path)[0].mtime.timestamp() for path in (A, B)], [start, start])
             return
     raise RuntimeError(f"could not fit {kind} into one second")
 
 
 def linear():
-    together("ancestor")
+    fixture()
+    edit(A, "first")
+    shutil.copyfile(A, B)
+    edit(B, "second")
+    check("the second is later", versions(B)[0].mtime > versions(A)[0].mtime, True)
     for target in both():
         check(f"two edits into {target.name}", passwords(MERGED), ["second", BASE, "first"])
     later_than(B)
@@ -235,6 +258,7 @@ def different_fields():
             print("different fields", slots, "into", target.name, passwords(MERGED))
 
 
+ahead()
 if shutil.which("keepassxc-cli"):
     different_fields()
     rollback()

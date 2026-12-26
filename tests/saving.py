@@ -37,7 +37,6 @@ def says(what, output):
     """Whether the output has what was done to which entry, and the name of the old file."""
     if what.startswith("the entry was changed"):
         what += "\nearlier versions removed: 0. The version just replaced was kept."
-        output = re.sub(r"\nthe entry is ahead of the clock\. An edit in another program can be lost in a merge\. Wait until after \d{8}-\d{6} UTC\.", "", output)
     return bool(re.fullmatch(re.escape(f"{what}\nthe file as it was: {FOLDER}/") + BACKUP_NAME + "\n", output))
 
 

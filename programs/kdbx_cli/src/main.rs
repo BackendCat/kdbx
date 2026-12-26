@@ -18,13 +18,14 @@ use kdbx::{
 use listing::{Row, details, groups_at, has_text, is_label, is_printed_as, lines_of, named, path, printed_path, references, rows};
 use password::{generated, new_password, password};
 use report::print;
-use saving::{Target, Trouble, shown_path};
+use saving::{Target, Trouble, shown_path, stamp};
 use std::env;
 use std::io::{self, Write};
 use std::os::linux;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::SystemTime;
+use std::thread;
+use std::time::{Duration, SystemTime};
 use words::in_words;
 
 /// Linux's number for the setting that says whether a crash of this process may leave a file of its memory.
@@ -34,6 +35,9 @@ const NOT_FOUND: u8 = 1;
 const NOT_DONE: u8 = 2;
 const WRONG_KEY: u8 = 3;
 const UNCLEAR: u8 = 4;
+
+/// How many seconds an entry's new time can be ahead of the clock and is waited for.
+const MOST_WAIT: u64 = 2;
 
 /// Why it was not done, and how the program ends.
 struct Failure {
@@ -132,7 +136,7 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
     let vault = document.view()?;
     let rows = rows(&vault);
 
-    let (changed, what, description) = match task {
+    let (changed, what, description, time) = match task {
         Task::Add { group, title, values } => {
             let group = match group {
                 Some(path) => the_group(&vault, path)?,
@@ -146,29 +150,27 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
                 }
             }
             let path = path(&vault, group, &fields);
-            (document.add_entry(group, fields, &new()?, now()?)?, "the entry was added", path)
+            let clock = now()?;
+            (document.add_entry(group, fields, &new()?, clock)?, "the entry was added", path, clock)
         }
         Task::Edit { entry, title, values } => {
             let row = the_row(&vault, rows, entry)?;
             let has = &vault.entries[row.index].fields;
             let path = printed_path(&vault, &vault.entries[row.index]);
             let fields = new_fields(&document, has, title.as_ref(), values)?;
-            let clock = now()?;
-            let Some(edit) = document.set_fields(row.index, fields, &document.history_limits()?, clock)? else {
+            let Some(edit) = document.set_fields(row.index, fields, &document.history_limits()?, now()?)? else {
                 return report::report(format!("already so, so nothing was written: {path}"), None, target.unchanged()?);
             };
             let kept = if edit.replaced_dropped { "removed" } else { "kept" };
-            let mut report = format!("{path}\nearlier versions removed: {}. The version just replaced was {kept}.", edit.dropped);
-            if edit.modified > clock {
-                let date = saving::stamp(edit.modified);
-                report.push_str(&format!("\nthe entry is ahead of the clock. An edit in another program can be lost in a merge. Wait until after {date} UTC."));
-            }
-            (edit.document, "the entry was changed", report)
+            let told = format!("{path}\nearlier versions removed: {}. The version just replaced was {kept}.", edit.dropped);
+            (edit.document, "the entry was changed", told, edit.modified)
         }
         Task::Remove(entry) => {
             let row = the_row(&vault, rows, entry)?;
-            let changed = document.recycle(row.index, b"Recycle Bin", &new()?, opened.header.minor, now()?)?;
-            (changed, "the entry was moved to the recycle bin", printed_path(&vault, &vault.entries[row.index]))
+            let clock = now()?;
+            let time = document.move_time(row.index, clock)?;
+            let changed = document.recycle(row.index, b"Recycle Bin", &new()?, opened.header.minor, clock)?;
+            (changed, "the entry was moved to the recycle bin", printed_path(&vault, &vault.entries[row.index]), time)
         }
         _ => return Ok(()),
     };
@@ -177,8 +179,24 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
 
     let fresh = Fresh::draw().map_err(|_| no_randomness())?;
     let file = changed.seal(&opened.header, secret, &Limits::USUAL, fresh)?;
+    let warning = wait_for(time)?;
     let saved = target.replace(&file, now()?, |written| check(written, &changed, secret))?;
-    report::report(format!("{what}: {description}"), Some(&saved.backup), saved.left_over)
+    report::report(format!("{what}: {description}{warning}"), Some(&saved.backup), saved.left_over)
+}
+
+/// Waits for a time that is just ahead, as after two changes in one second. For one further ahead it gives a line instead.
+/// Until the clock is there, a merge can prefer this change to a later one by a program that goes by the clock.
+fn wait_for(time: u64) -> Result<String, Failure> {
+    loop {
+        match time.saturating_sub(now()?) {
+            0 => return Ok(String::new()),
+            1..=MOST_WAIT => thread::sleep(Duration::from_millis(20)),
+            _ => return Ok(format!(
+                "\nthe entry is ahead of the clock. An edit in another program can be lost in a merge. Wait until after {} UTC.",
+                stamp(time),
+            )),
+        }
+    }
 }
 
 /// Opens what was written, as the next program will, and compares it with what was to be written.

@@ -16,7 +16,8 @@ use encoding::from_base64;
 use xml::{Piece, meaning};
 
 impl<'a> Document<'a> {
-    pub(crate) fn move_time(&self, entry: usize, now: u64) -> Result<u64, Error>
+    /// The time that `move_entry` and `recycle` give an entry at this clock. It is later than both times that a move changes.
+    pub fn move_time(&self, entry: usize, now: u64) -> Result<u64, Error>
         ensures { (next : _) → result ≡ Ok next → MoveTime entry self.now now next }
     {
         let times = Within::Times(entry);
