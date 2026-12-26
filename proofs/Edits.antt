@@ -14,7 +14,7 @@ from Rattle.kdbx.crate.needs use
     expected-with_group-returns-goal, expected-with_value-loop-field-preserved-goal
 from Rattle.kdbx.crate.needs use
     edits-has_no_other-returns-goal,
-    edits-impl-Document-a-add_entry-with_added-edited-requires-goal,
+    edits-impl-Document-a-adding_entry-with_added-edited-requires-goal,
     edits-impl-Document-a-bin-returns-clause-some-goal,
     edits-impl-Document-a-bin-returns-then-same-clause-none-goal,
     edits-impl-Document-a-move_at-with_moved-moved-requires-goal,
@@ -50,6 +50,7 @@ from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
 from std.Option use none, some
 from RattleGenerated.Prelude use Ok, Some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
 
 pub expected-with_value-loop-field-preserved {𝓁} : expected-with_value-loop-field-preserved-goal {𝓁}
 expected-with_value-loop-field-preserved known =
@@ -235,8 +236,8 @@ edits-impl-Document-a-with_origin-returns known it found =
       subst (λ text. IsLeafSet (Within.Entry known.args.entry) ORIGIN text known.args.self.now it) is_id
         (known.with_leaf.ensures.value it found))))
 
-pub edits-impl-Document-a-add_entry-with_added-edited-requires {𝓁} : edits-impl-Document-a-add_entry-with_added-edited-requires-goal {𝓁}
-edits-impl-Document-a-add_entry-with_added-edited-requires known =
+pub edits-impl-Document-a-adding_entry-with_added-edited-requires {𝓁} : edits-impl-Document-a-adding_entry-with_added-edited-requires-goal {𝓁}
+edits-impl-Document-a-adding_entry-with_added-edited-requires known =
     known.pieces-pieces.ensures.value known.in_ok-pieces.field-0 known.in_ok-pieces.is
 
 pub edits-impl-Document-a-with_new_group-with_added-edited-requires {𝓁} : edits-impl-Document-a-with_new_group-with_added-edited-requires-goal {𝓁}
@@ -257,7 +258,7 @@ edits-impl-Document-a-with_new_group-returns known it found =
     let is_name : known.to_vec.result ≡ known.args.name.now = grind with_elements in
     let grown = subst (λ name. IsGroupAdded known.args.parent name before after) is_name
         (known.with_group.ensures.value after (grind only (known.ok_or-expected.ensures.value, known.in_ok-expected.is))) in
-    (subst (Performs (Action.added (Within.Group known.args.parent) new) known.args.self.now) (sym is_it) performed,
+    (subst (Performs (Action.added (Within.Group known.args.parent) new) known.args.self) (sym is_it) performed,
       (before, after, known.view-before.ensures.value before known.in_ok-before.is, subst (λ it. IsViewOf it after) (sym is_it) is_view, grown))
 
 pub edits-impl-Document-a-move_at-with_moved-moved-requires {𝓁} : edits-impl-Document-a-move_at-with_moved-moved-requires-goal {𝓁}
@@ -369,7 +370,7 @@ edits-impl-Document-a-recycle_at-returns known it found =
           let grown = way.in_ok-grown.field-0 in
           let named = way.in_ok-named.field-0 in
           let ready = way.in_ok-ready.field-0 in
-          let view = way.in_ok-view.field-0 in
+          let view = way.in_ok-expected.field-0 in
           let bin = way.in_ok-bin-3.field-0 in
           let (is_ready, is_view) = way.checked-ready.ensures.value way.in_ok-ready-2.field-0 way.in_ok-ready-2.is in
           let is_bin = way.bin-in-None.ensures.some bin
@@ -386,7 +387,7 @@ edits-impl-Document-a-recycle_at-returns known it found =
                 (way.with_leaf-named.ensures.value named way.in_ok-named.is),
               subst (λ text. IsLeafSet Within.Meta BIN_CHANGED text named ready) is_time
                 (way.with_leaf-ready.ensures.value ready way.in_ok-ready.is),
-              (view, view, way.view.ensures.value view way.in_ok-view.is, is_view, refl))),
+              (view, view, way.view-expected.ensures.value view way.in_ok-expected.is, is_view, refl))),
             subst (IsBin bin) is_ready is_bin,
             subst (IsOutside known.args.entry bin) is_ready is_outside,
             subst (λ start. IsMoved known.args.entry bin known.args.minor known.args.next start it) is_ready is_moved))

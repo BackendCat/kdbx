@@ -101,6 +101,13 @@ impl<'a> Document<'a> {
     pub fn add_entry(&self, group: usize, fields: Vec<EntryField>, id: &[u8; 16], now: u64) -> Result<Document<'a>, Error>
         ensures { (edited : _) → result ≡ Ok edited → IsNewEntry group fields id.now now self.now edited }
     {
+        self.copy().adding_entry(group, fields, id, now)
+    }
+
+    /// As `add_entry`, releasing the original XML before the final check.
+    pub fn adding_entry(self, group: usize, fields: Vec<EntryField>, id: &[u8; 16], now: u64) -> Result<Document<'a>, Error>
+        ensures { (edited : _) → result ≡ Ok edited → IsNewEntry group fields id.now now self edited }
+    {
         let before = self.view()?;
         let pieces = self.pieces()?;
         let elements = outline(&pieces, Within::Top)?;
@@ -112,6 +119,7 @@ impl<'a> Document<'a> {
         let expected = with_added(before, entries_before(&elements, place, None), group, fields).ok_or(Error::Unwritable)?;
         drop(elements);
         drop(pieces);
+        drop(self);
         checked(edited, &expected)
     }
 
@@ -196,12 +204,13 @@ impl<'a> Document<'a> {
             None => {
                 let stamp = self.later(Within::Meta, &BIN_CHANGED, now)?;
                 let grown = self.with_new_group(0, name, true, bin_id, now)?;
-                drop(self);
                 let named = grown.with_leaf(Within::Meta, &BIN, &to_base64(bin_id))?;
                 let ready = named.with_leaf(Within::Meta, &BIN_CHANGED, &writing::time(stamp)?)?;
                 drop(named);
-                let ready = checked(ready, &grown.view()?)?;
+                let expected = grown.view()?;
                 drop(grown);
+                let ready = checked(ready, &expected)?;
+                drop(expected);
                 let bin = ready.bin()?.ok_or(Error::Unwritable)?;
                 ready.move_to_bin(entry, bin, minor, next)
             }
@@ -234,12 +243,12 @@ impl<'a> Document<'a> {
             (edited : _) → result ≡ Ok edited → IsNewGroup parent name.now false id.now now self.now edited
         }
     {
-        self.with_new_group(parent, name, false, id, now)
+        self.copy().with_new_group(parent, name, false, id, now)
     }
 
-    fn with_new_group(&self, parent: usize, name: &[u8], is_bin: bool, id: &[u8; 16], now: u64) -> Result<Document<'a>, Error>
+    fn with_new_group(self, parent: usize, name: &[u8], is_bin: bool, id: &[u8; 16], now: u64) -> Result<Document<'a>, Error>
         ensures {
-            (edited : _) → result ≡ Ok edited → IsNewGroup parent name.now is_bin id.now now self.now edited
+            (edited : _) → result ≡ Ok edited → IsNewGroup parent name.now is_bin id.now now self edited
         }
     {
         let before = self.view()?;
@@ -252,6 +261,7 @@ impl<'a> Document<'a> {
         let expected = with_group(before, groups_before(&elements, own.end), parent, name.to_vec()).ok_or(Error::Unwritable)?;
         drop(elements);
         drop(pieces);
+        drop(self);
         checked(edited, &expected)
     }
 

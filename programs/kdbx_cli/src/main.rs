@@ -168,8 +168,7 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
             drop(vault);
             let clock = now()?;
             std::alloc::release_kept();
-            let changed = document.add_entry(group, fields, &new()?, clock)?;
-            drop(document);
+            let changed = document.adding_entry(group, fields, &new()?, clock)?;
             (changed, format!("the entry was added: {path}"), clock, None)
         }
         Task::Edit { entry, title, values } => {

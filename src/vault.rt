@@ -342,7 +342,17 @@ fn add_field(entries: &mut Vec<Entry>, index: usize, field: EntryField)
     requires { index < length entries.old }
     ensures { entries.new ≡ change index (grown [ field ] []) entries.old }
 {
-    entries[index].fields.push(field);
+    push(&mut entries[index].fields, field);
+}
+
+fn push(fields: &mut Vec<EntryField>, field: EntryField)
+    ensures { fields.new ≡ fields.old ++ [ field ] }
+{
+    // KeePass writes five standard fields. Leave entries with no fields empty.
+    if fields.is_empty() {
+        fields.reserve_exact(5);
+    }
+    fields.push(field);
 }
 
 fn add_attachment(entries: &mut Vec<Entry>, index: usize, attachment: Attachment)
