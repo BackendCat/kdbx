@@ -31,7 +31,7 @@ pub enum GzipError {
 ///
 /// `most` is checked before anything is unpacked, and never is more than the length in the trailer written.
 pub fn unpack(packed: &[u8], most: usize) -> Result<Vec<u8>, GzipError>
-    ensures { (content : _) → result ≡ Ok content → specs.IsMember packed.now content × (length content ≤ most) }
+    ensures { (content : _) → result ≡ Ok content → specs.IsMember packed.now content × (length content ≤ most) × (length content < 2 ^ 32) }
 {
     if packed.len() < HEADER_BYTES + TRAILER_BYTES || packed[0] != 0x1f || packed[1] != 0x8b {
         return Err(GzipError::Damaged);

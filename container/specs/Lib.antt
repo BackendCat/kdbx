@@ -358,7 +358,7 @@ IsCiphertext (Cipher.ChaCha20 nonce) key plain text = plain ≡ chacha20 key non
 
 abbrev pub IsPacked : (is_packed : Bool) (packed content : List ℕ) → Type 0
 IsPacked false packed content = packed ≡ content
-IsPacked true packed content = IsMember packed content
+IsPacked true packed content = IsMember packed content × (length content < 2 ^ 32)
 
 -- `file` is this header and this content under this secret, and nothing else is in it. What it asks for is within the limits.
 abbrev pub Holds : (file : List ℕ) → Secret → Limits → Header → (content : List ℕ) → Type 0

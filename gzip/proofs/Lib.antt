@@ -39,4 +39,4 @@ unpack-returns known content found =
         ∙ decoded.0
         ∙ (λ i. some (take counts.0 (is_out i), behind i))
         ∙ (λ i. some (whole i, trailer out))
-        ∙ ap (λ it. some (it, trailer it)) same), fits)
+        ∙ ap (λ it. some (it, trailer it)) same), fits, grind)

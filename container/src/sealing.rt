@@ -35,6 +35,10 @@ pub fn seal_container(
     }
 
     let settings = settings(&fields, limits)?;
+    // The gzip reader allocates exactly the size in the four-byte trailer.
+    if settings.is_packed && content.len() >= 1 << 32 {
+        return Err(Error::Unwritable);
+    }
     let transformed = transformed(&settings.derivation, &composite(secret)?);
     let keys = keys(settings.seed, &transformed);
     let text = encrypted(settings.cipher, &keys.cipher, &packed(settings.is_packed, content));
@@ -68,6 +72,7 @@ fn renewed<'a>(fields: &[Field<'a>], fresh: &'a Fresh, dictionary: &'a [u8]) -> 
 }
 
 fn packed(is_packed: bool, content: &[u8]) -> Vec<u8>
+    requires { is_packed ≡ true → length content.now < 2 ^ 32 }
     ensures { specs.IsPacked is_packed result content.now }
 {
     if is_packed { gzip::pack(content) } else { content.to_vec() }

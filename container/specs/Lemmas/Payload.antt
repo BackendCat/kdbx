@@ -18,4 +18,4 @@ one-ciphertext (Cipher.ChaCha20 _) key text a b p q = p ∙ sym q
 pub one-packed : (flag : Bool) (packed a b : List ℕ)
     → IsPacked flag packed a → IsPacked flag packed b → a ≡ b
 one-packed false packed a b p q = sym p ∙ q
-one-packed true packed a b p q = ap (λ it. it.0) (some-injective _ _ (sym p.2 ∙ q.2))
+one-packed true packed a b p q = ap (λ it. it.0) (some-injective _ _ (sym p.0.2 ∙ q.0.2))
