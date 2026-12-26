@@ -8,17 +8,19 @@ from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.kdbx.crate.invariants use SeenSoFar
 from Rattle.kdbx.crate.needs use
+    events-verbatim-loop-byte-preserved-goal, events-verbatim-returns-goal,
     events-same_events-loop-left-preserved-goal, events-same_events-returns-goal,
     events-attribute-loop-it-preserved-goal, events-attribute-returns-goal, events-next-returns-goal,
     events-next-returns-in-Some-goal, events-only_text-returns-clause-some-goal,
     events-only_text-returns-in-Close-clause-some-goal,
     vault-protected_values-returns-goal, vault-streamed-returns-goal
 from Rattle.kdbx.specs use
-    AreOpened, HasMore, IsOnlyText, Reads, Says, Selects, Steps, empty_leaf, finish, held, leaf, none_left, nothing, other, passed, start,
+    EventList, AreOpened, HasMore, IsOnlyText, Reads, Says, Selects, Steps, empty_leaf, finish, held, leaf, none_left, nothing, other, passed, start,
     this
 from Rattle.kdbx.specs.Lemmas.Steps use event_step, passed_step, shorter
 from Rattle.kdbx.types use events-Event as Event
 from Rattle.sha512.specs use sha512
+from Rattle.xml.specs use Means, itself, nothing as no_text
 from Rattle.xml.types use pieces-Piece as Piece
 from RattleGenerated.Prelude use Ok
 from native.List use drop, drop-take, length, length-append, lengths, take
@@ -184,7 +186,7 @@ events-next-returns known rest found =
     ]
 
 -- An event that both cursors have passed can be forgotten.
-pub advance : (pieces rest after : List Piece) (seen added : List Event) (bytes more : List ℕ)
+pub advance : (pieces rest after : List Piece) (seen added : EventList) (bytes more : List ℕ)
     → SeenSoFar pieces rest seen bytes
     → Steps (length bytes) rest after [] added bytes more
     → SeenSoFar pieces after (seen ++ added) more
@@ -193,7 +195,7 @@ advance pieces rest after seen added bytes more earlier (items, (own, same, grow
     let all = earlier (items ++ events) (own ++ sealed) later in
     grind only (same, grown, all, append_assoc)
 
-pub complete : (pieces rest : List Piece) (seen : List Event) (bytes : List ℕ)
+pub complete : (pieces rest : List Piece) (seen : EventList) (bytes : List ℕ)
     → SeenSoFar pieces rest seen bytes → rest ≡ [] → Reads 0 pieces seen bytes
 complete pieces rest seen bytes earlier ended =
     let all = earlier [] [] (subst (λ rest. Reads (length bytes) rest [] []) (sym ended) (nothing (length bytes))) in
@@ -217,3 +219,17 @@ events-same_events-returns known _ =
     let first = complete known.args.before.now known.loop-left.left seen known.loop-left.sealed one grind in
     let second = complete known.args.after.now known.loop-left.right seen known.loop-left.changed two grind in
     (seen, grind (with_lists, first), grind (with_lists, second))
+
+pub events-verbatim-loop-byte-preserved {𝓁} : events-verbatim-loop-byte-preserved-goal {𝓁}
+events-verbatim-loop-byte-preserved known later =
+    let byte = known.in-Some.field-0.now in
+    let rest = known.borrow-next.new in
+    let front : known.loop-byte.byte-iterator ≡ byte ∷ rest = grind with_elements in
+    known.loop-byte.invariant
+      (subst (λ text. Means text text) (sym front)
+        (itself byte rest rest known.if-byte-eq38.is known.if-byte-eq13.is later))
+
+pub events-verbatim-returns {𝓁} : events-verbatim-returns-goal {𝓁}
+events-verbatim-returns known _ =
+    let end : known.loop-byte.byte-iterator ≡ [] = grind with_elements in
+    known.loop-byte.invariant (subst (λ text. Means text text) (sym end) no_text)

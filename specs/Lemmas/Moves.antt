@@ -2,7 +2,7 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.container.specs.Lemmas.Equal use same-is
 from Rattle.kdbx.specs use
-    Each, Enters, HasParts, HoldsNoText, IsAside, IsAttachment, IsEntryOf, IsField, Nodes, Shows, aside, element, elements, empty, entry,
+    EventList, Each, Enters, HasParts, HoldsNoText, IsAside, IsAttachment, IsEntryOf, IsField, Nodes, Shows, aside, element, elements, empty, entry,
     flat, group, held, kind, leaf_of, leaves, name_texts, none_here, parent, same, text, text_of, within
 from Rattle.kdbx.specs.Reading use
     AllExist, Closes, Completes, Exists, Fills, IsSound, Moves, Part, change, entered, grown, name_at, renamed
@@ -106,7 +106,7 @@ quiet_entry index around name quiet =
           no_field quiet)
         (λ it. it))
 
-pub leaves-apart : (name : List ℕ) (it : Leaf) (behind : Nodes)
+pub leaves-apart : (name : List ℕ) (it : Leaf (List ℕ)) (behind : Nodes)
     → same it.tag.name.now name ≡ false → leaves name (leaf_of it behind) ≡ leaves name behind
 leaves-apart name it behind apart = ap (λ test. cond test [ it ] [] ++ leaves name behind) apart
 
@@ -114,7 +114,7 @@ pub elements-apart : (name own : List ℕ) (inside behind : Nodes)
     → same own name ≡ false → elements name (element own inside behind) ≡ elements name behind
 elements-apart name own inside behind apart = ap (λ test. cond test [ inside ] [] ++ elements name behind) apart
 
-pub leaves-first : (name : List ℕ) (it : Leaf) (behind : Nodes)
+pub leaves-first : (name : List ℕ) (it : Leaf (List ℕ)) (behind : Nodes)
     → same it.tag.name.now name ≡ true → leaves name (leaf_of it behind) ≡ it ∷ leaves name behind
 leaves-first name it behind is = ap (λ test. cond test [ it ] [] ++ leaves name behind) is
 
@@ -146,7 +146,7 @@ mod _ (opened : List ℕ) (binaries : ℕ) where
       (refl, ([], ([], (refl, tt, refl, tt), sym (change-nothing index (grown [] []) entries grown-nothing))))
   fills-nothing (Place.History _ _) groups entries = (refl, refl)
 
-  pub fills-leaf : (place : Place) (it : Leaf) (behind : Nodes)
+  pub fills-leaf : (place : Place) (it : Leaf (List ℕ)) (behind : Nodes)
       (groups groups_after : List Group) (entries entries_after : List Entry)
       → IsQuiet (kind place it.tag.name.now)
       → Fills opened binaries place behind groups groups_after entries entries_after
@@ -237,9 +237,9 @@ mod _ (opened : List ℕ) (binaries : ℕ) where
   -- ---- Steps
 
   -- A step that is right whatever follows is right for the open elements around.
-  pub at_place : (around : List Place) (place place_after : Place) (events events_after : List Event)
+  pub at_place : (around : List Place) (place place_after : Place) (events events_after : EventList)
       (groups groups_after all : List Group) (entries entries_after all_entries : List Entry)
-      → ((next : List Event → List Group → List Entry → Type 0)
+      → ((next : EventList → List Group → List Entry → Type 0)
           → Part opened binaries place_after events_after groups_after entries_after next
           → Part opened binaries place events groups entries next)
       → Completes opened binaries around place_after events_after groups_after entries_after all all_entries
@@ -248,10 +248,10 @@ mod _ (opened : List ℕ) (binaries : ℕ) where
       step (λ behind groups entries. (behind ≡ []) × (groups ≡ all) × (entries ≡ all_entries)) later
   at_place (outer ∷ around) place place_after events events_after groups groups_after all entries entries_after all_entries step later =
       step (λ behind groups entries.
-        (later : List Event) × (behind ≡ Event.End ∷ later)
+        (later : EventList) × (behind ≡ Event.End ∷ later)
           × Completes opened binaries around outer later groups entries all all_entries) later
 
-  pub at_end : (around : List Place) (outer place : Place) (later : List Event)
+  pub at_end : (around : List Place) (outer place : Place) (later : EventList)
       (groups all : List Group) (entries all_entries : List Entry)
       → Completes opened binaries around outer later groups entries all all_entries
       → Completes opened binaries (outer ∷ around) place (Event.End ∷ later) groups entries all all_entries
@@ -264,8 +264,8 @@ mod _ (opened : List ℕ) (binaries : ℕ) where
             (subst (λ entries. Completes opened binaries around outer later groups entries all all_entries)
               (sym (append-nil entries)) completes)))
 
-  pub at_leaf : (place : Place) (it : Leaf) (events : List Event) (groups : List Group) (entries : List Entry)
-      (next : List Event → List Group → List Entry → Type 0)
+  pub at_leaf : (place : Place) (it : Leaf (List ℕ)) (events : EventList) (groups : List Group) (entries : List Entry)
+      (next : EventList → List Group → List Entry → Type 0)
       → IsQuiet (kind place it.tag.name.now)
       → (HoldsNoText (kind place it.tag.name.now) → ⊥)
       → Part opened binaries place events groups entries next
@@ -276,8 +276,8 @@ mod _ (opened : List ℕ) (binaries : ℕ) where
         text place (length groups) (length entries) it nodes new new_entries holds shows,
         fills-leaf place it nodes groups groups_after entries entries_after quiet fills, more)
 
-  pub at_name : (index : ℕ) (it : Leaf) (events : List Event) (groups : List Group) (entries : List Entry)
-      (next : List Event → List Group → List Entry → Type 0)
+  pub at_name : (index : ℕ) (it : Leaf (List ℕ)) (events : EventList) (groups : List Group) (entries : List Entry)
+      (next : EventList → List Group → List Entry → Type 0)
       → kind (Place.Group index) it.tag.name.now ≡ Kind.Name
       → index < length groups
       → name_at index groups ≡ none
@@ -303,8 +303,8 @@ mod _ (opened : List ℕ) (binaries : ℕ) where
         more)
 
   -- An element that shows `own` and `owned`, whatever stands behind it.
-  pub at_element : (place : Place) (name : List ℕ) (inside : Nodes) (rest later : List Event)
-      (groups own : List Group) (entries owned : List Entry) (next : List Event → List Group → List Entry → Type 0)
+  pub at_element : (place : Place) (name : List ℕ) (inside : Nodes) (rest later : EventList)
+      (groups own : List Group) (entries owned : List Entry) (next : EventList → List Group → List Entry → Type 0)
       → Exists (length groups) (length entries) place
       → IsQuiet (kind place name)
       → rest ≡ flat inside ++ Event.End ∷ later
@@ -329,8 +329,8 @@ mod _ (opened : List ℕ) (binaries : ℕ) where
           (subst (λ entries. next behind (groups_after ++ new) entries)
             (ap (λ it. it ++ new_entries) is_entries ∙ append_assoc first_entries owned new_entries) more))
 
-  pub at_field : (index around : ℕ) (name : List ℕ) (inside : Nodes) (field : EntryField) (rest later : List Event)
-      (groups : List Group) (entries : List Entry) (next : List Event → List Group → List Entry → Type 0)
+  pub at_field : (index around : ℕ) (name : List ℕ) (inside : Nodes) (field : EntryField) (rest later : EventList)
+      (groups : List Group) (entries : List Entry) (next : EventList → List Group → List Entry → Type 0)
       → kind (Place.Entry index around) name ≡ Kind.Field
       → rest ≡ flat inside ++ Event.End ∷ later
       → IsField opened inside field
@@ -361,8 +361,8 @@ mod _ (opened : List ℕ) (binaries : ℕ) where
             ∙ ap (λ f. change index f entries) (fun_ext (grown-twice fields [ field ] attachments []))))),
         more)
 
-  pub at_attachment : (index around : ℕ) (name : List ℕ) (inside : Nodes) (attachment : Attachment) (rest later : List Event)
-      (groups : List Group) (entries : List Entry) (next : List Event → List Group → List Entry → Type 0)
+  pub at_attachment : (index around : ℕ) (name : List ℕ) (inside : Nodes) (attachment : Attachment) (rest later : EventList)
+      (groups : List Group) (entries : List Entry) (next : EventList → List Group → List Entry → Type 0)
       → kind (Place.Entry index around) name ≡ Kind.Attachment
       → rest ≡ flat inside ++ Event.End ∷ later
       → IsAttachment opened binaries inside attachment
@@ -393,7 +393,7 @@ mod _ (opened : List ℕ) (binaries : ℕ) where
         more)
 
   -- An element that is passed over.
-  pub at_other : (around : List Place) (place : Place) (name : List ℕ) (inside : Nodes) (rest later : List Event)
+  pub at_other : (around : List Place) (place : Place) (name : List ℕ) (inside : Nodes) (rest later : EventList)
       (groups all : List Group) (entries all_entries : List Entry)
       → Exists (length groups) (length entries) place
       → kind place name ≡ Kind.Other
@@ -416,7 +416,7 @@ mod _ (opened : List ℕ) (binaries : ℕ) where
           (subst (λ entries. Completes opened binaries around place later groups entries all all_entries)
             (sym (append-nil entries)) completes))
 
-  pub at_group : (around : List Place) (place : Place) (name : List ℕ) (new_group : Group) (rest : List Event)
+  pub at_group : (around : List Place) (place : Place) (name : List ℕ) (new_group : Group) (rest : EventList)
       (groups all : List Group) (entries all_entries : List Entry)
       → Exists (length groups) (length entries) place
       → kind place name ≡ Kind.Group
@@ -450,7 +450,7 @@ mod _ (opened : List ℕ) (binaries : ℕ) where
           (subst (λ entries. Completes opened binaries around place later (groups_after ++ own) entries all all_entries)
             (ap (λ it. it ++ owned) kept) completes))
 
-  pub at_entry : (around : List Place) (place : Place) (name : List ℕ) (it : Entry) (rest : List Event)
+  pub at_entry : (around : List Place) (place : Place) (name : List ℕ) (it : Entry) (rest : EventList)
       (groups all : List Group) (entries all_entries : List Entry)
       → Exists (length groups) (length entries) place
       → kind place name ≡ Kind.Entry
@@ -488,7 +488,7 @@ mod _ (opened : List ℕ) (binaries : ℕ) where
           (subst (λ entries. Completes opened binaries around place later (groups_after ++ own) entries all all_entries)
             is_entries completes))
 
-  pub at_inner : (around : List Place) (place inner : Place) (name : List ℕ) (rest : List Event)
+  pub at_inner : (around : List Place) (place inner : Place) (name : List ℕ) (rest : EventList)
       (groups all : List Group) (entries all_entries : List Entry)
       → Exists (length groups) (length entries) place
       → Enters place (kind place name) inner
@@ -514,7 +514,7 @@ mod _ (opened : List ℕ) (binaries : ℕ) where
 
   -- The same, where the place is known by an equation.
   pub field_step : (around : List Place) (place : Place) (index outer : ℕ) (name : List ℕ) (inside : Nodes) (field : EntryField)
-      (rest later : List Event) (groups all : List Group) (entries all_entries : List Entry)
+      (rest later : EventList) (groups all : List Group) (entries all_entries : List Entry)
       → place ≡ Place.Entry index outer
       → kind place name ≡ Kind.Field
       → rest ≡ flat inside ++ Event.End ∷ later
@@ -532,7 +532,7 @@ mod _ (opened : List ℕ) (binaries : ℕ) where
           (λ next. at_field index outer name inside field rest later groups entries next own is_rest is))
 
   pub attachment_step : (around : List Place) (place : Place) (index outer : ℕ) (name : List ℕ) (inside : Nodes)
-      (attachment : Attachment) (rest later : List Event) (groups all : List Group) (entries all_entries : List Entry)
+      (attachment : Attachment) (rest later : EventList) (groups all : List Group) (entries all_entries : List Entry)
       → place ≡ Place.Entry index outer
       → kind place name ≡ Kind.Attachment
       → rest ≡ flat inside ++ Event.End ∷ later
@@ -550,7 +550,7 @@ mod _ (opened : List ℕ) (binaries : ℕ) where
           (change index (grown [] [ attachment ]) entries) all_entries
           (λ next. at_attachment index outer name inside attachment rest later groups entries next own is_rest is))
 
-  pub name_step : (around : List Place) (place : Place) (index : ℕ) (it : Leaf) (rest : List Event)
+  pub name_step : (around : List Place) (place : Place) (index : ℕ) (it : Leaf (List ℕ)) (rest : EventList)
       (groups all : List Group) (entries all_entries : List Entry)
       → place ≡ Place.Group index
       → kind place it.tag.name.now ≡ Kind.Name
@@ -590,7 +590,7 @@ all_exist-grown groups groups_after entries entries_after (place ∷ places) mor
 
 -- ---- The reader
 
-pub moves_on : (before : Reader) (events rest : List Event) (groups : List Group) (entries : List Entry)
+pub moves_on : (before : Reader) (events rest : EventList) (groups : List Group) (entries : List Entry)
     → length groups ≡ length before.groups
     → length entries ≡ length before.entries
     → IsSound before
@@ -604,7 +604,7 @@ moves_on before events rest groups entries many many_entries sound completes =
         (subst (λ n. AllExist (length before.groups) n (before.place ∷ reverse before.around)) (sym many_entries) sound),
       refl, refl, completes)
 
-pub moves_in : (before : Reader) (inner : Place) (events rest : List Event) (groups : List Group) (entries : List Entry)
+pub moves_in : (before : Reader) (inner : Place) (events rest : EventList) (groups : List Group) (entries : List Entry)
     → length before.groups ≤ length groups
     → length before.entries ≤ length entries
     → Exists (length groups) (length entries) inner
@@ -627,7 +627,7 @@ moves_in before inner events rest groups entries many many_entries there sound c
           (subst (λ around. Completes before.opened.now before.binaries around inner rest groups entries all all_entries)
             last_first later))
 
-pub moves_out : (before after : Reader) (rest : List Event) (outer : Place) (around : List Place)
+pub moves_out : (before after : Reader) (rest : EventList) (outer : Place) (around : List Place)
     → before.around ≡ around ++ [ outer ]
     → after ≡ record before { place = outer; around = around }
     → IsSound before
@@ -646,12 +646,12 @@ moves_out before after rest outer around is_last is_after sound =
 
 -- ---- What is passed over
 
-pub closes_leaf : (depth : ℕ) (it : Leaf) (events rest : List Event) → Closes depth events rest → Closes depth (Event.Leaf it ∷ events) rest
+pub closes_leaf : (depth : ℕ) (it : Leaf (List ℕ)) (events rest : EventList) → Closes depth events rest → Closes depth (Event.Leaf it ∷ events) rest
 closes_leaf zero it events rest (nodes, is) = (leaf_of it nodes, ap (λ events. Event.Leaf it ∷ events) is)
 closes_leaf (suc depth) it events rest (nodes, later, is, closes) =
     (leaf_of it nodes, later, ap (λ events. Event.Leaf it ∷ events) is, closes)
 
-pub around_both : (name : List ℕ) (inside behind : Nodes) (events later rest : List Event)
+pub around_both : (name : List ℕ) (inside behind : Nodes) (events later rest : EventList)
     → events ≡ flat inside ++ Event.End ∷ later
     → later ≡ flat behind ++ Event.End ∷ rest
     → Event.Start (record { now = name }) ∷ events ≡ flat (element name inside behind) ++ Event.End ∷ rest
@@ -660,12 +660,12 @@ around_both name inside behind events later rest first second =
       (first ∙ ap (λ later. flat inside ++ Event.End ∷ later) second
         ∙ sym (append_assoc (flat inside) (Event.End ∷ flat behind) (Event.End ∷ rest)))
 
-pub closes_start : (depth : ℕ) (name : List ℕ) (events rest : List Event)
+pub closes_start : (depth : ℕ) (name : List ℕ) (events rest : EventList)
     → Closes (suc depth) events rest → Closes depth (Event.Start (record { now = name }) ∷ events) rest
 closes_start zero name events rest (inside, later, is, (behind, is_later)) =
     (element name inside behind, around_both name inside behind events later rest is is_later)
 closes_start (suc depth) name events rest (inside, later, is, (behind, last, is_later, closes)) =
     (element name inside behind, last, around_both name inside behind events later last is is_later, closes)
 
-pub closes_end : (depth : ℕ) (events rest : List Event) → Closes depth events rest → Closes (suc depth) (Event.End ∷ events) rest
+pub closes_end : (depth : ℕ) (events rest : EventList) → Closes depth events rest → Closes (suc depth) (Event.End ∷ events) rest
 closes_end depth events rest closes = (empty, events, refl, closes)

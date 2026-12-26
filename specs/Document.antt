@@ -5,8 +5,8 @@ from Prim.Native.Nat use suc, ℕ
 from Rattle.container.specs use Holds, IsRenewed
 from Rattle.container.types use
     fields-Field as Field, fresh-Fresh as Fresh, header-Header as Header, keys-Secret as Secret, settings-Limits as Limits
-from Rattle.kdbx.specs use AreOpened, Each, IsBinary, IsContent, Nodes, Reads, Says, Shows, binary_values, flat
-from Rattle.kdbx.types use content-Content as Content, document-Document as Document, events-Event as Event, places-Place as Place, vault-Vault as Vault
+from Rattle.kdbx.specs use EventList, AreOpened, Each, IsBinary, IsContent, Nodes, Reads, Says, Shows, binary_values, flat
+from Rattle.kdbx.types use content-Content as Content, document-Document as Document, places-Place as Place, vault-Vault as Vault
 from Rattle.xml.specs use AreFormed, Nested, written_all
 from Rattle.xml.types use pieces-Piece as Piece, pieces-Tag as Tag
 from native.Bool use eqb
@@ -43,7 +43,7 @@ AreAlike before after =
 -- Both say the same, with `old` in the protected values of the first, and `new` in the same places of the second.
 abbrev pub IsRestreamed : (before : List Piece) (old : List ℕ) (after : List Piece) (new : List ℕ) → Type 0
 IsRestreamed before old after new =
-    AreAlike before after × ((events : List Event) × Reads 0 before events old × Reads 0 after events new)
+    AreAlike before after × ((events : EventList) × Reads 0 before events old × Reads 0 after events new)
 
 -- ---- From a content to its document, and from a document to a file
 

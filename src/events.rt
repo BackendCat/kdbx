@@ -4,6 +4,8 @@
 //! guessing could show a wrong value.
 
 ghost { from native.List use take };
+ghost { from Rattle.xml.specs use Means };
+ghost { from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp, list_eq };
 
 use std::marker::Model;
 use super::declaration::is_ascii;
@@ -22,14 +24,60 @@ pub enum Event<'a> {
 #[derive(Drop, PartialEq, Eq)]
 pub struct Leaf<'a> {
     pub tag: Tag<'a>,
-    pub value: Value,
+    pub value: Value<'a>,
 }
 
 #[derive(Drop, PartialEq, Eq)]
-pub enum Value {
-    Plain(Vec<u8>),
+pub enum Value<'a> {
+    Plain(Text<'a>),
     /// Where the value is among all protected values, put together in the order of the document.
     Protected { start: usize, end: usize },
+}
+
+/// An ordinary leaf borrows its bytes until a view asks to keep it.
+/// Only entities and line endings need a different spelling.
+#[derive(Drop)]
+pub enum Text<'a> {
+    Span(&'a [u8]),
+    Decoded(Vec<u8>),
+}
+
+impl<'a> Model for Text<'a> {
+    ghost Value = { List ℕ };
+    ghost Span = { λ it. it.now };
+    ghost Decoded = { λ it. it };
+}
+
+impl<'a> Text<'a> {
+    pub fn bytes(&self) -> &[u8]
+        ensures { result.now ≡ self.now }
+    {
+        match self {
+            Text::Span(bytes) => bytes,
+            Text::Decoded(bytes) => bytes,
+        }
+    }
+}
+
+impl<'a> PartialEq for Text<'a> {
+    ghost eq = { list_eq (λ x y. is_eq (nat_cmp x y)) };
+
+    fn eq(&self, other: &Self) -> bool {
+        self.bytes() == other.bytes()
+    }
+}
+
+impl<'a> Eq for Text<'a> {}
+
+fn verbatim(text: &[u8]) -> bool
+    ensures { result ≡ true → Means text.now text.now }
+{
+    for &byte in text {
+        if byte == b'&' || byte == b'\r' {
+            return false;
+        }
+    }
+    true
 }
 
 /// The checked prefix of the protected bytes. While reading events, compare
@@ -132,7 +180,7 @@ pub fn only_text<'t, 'a>(pieces: Cursor<'t, 'a>) -> Option<(&'a [u8], Cursor<'t,
 }
 
 /// What an element with this start tag holds. An encrypted value is added to `sealed`.
-fn value(tag: &Tag<'_>, text: &[u8], sealed: &mut Checked<'_>) -> Result<Value, Error>
+fn value<'a>(tag: &Tag<'_>, text: &'a [u8], sealed: &mut Checked<'_>) -> Result<Value<'a>, Error>
     ensures {
         (it : _) → result ≡ Ok it
             → (own : List ℕ) × (sealed.new ≡ sealed.old ++ own)
@@ -140,8 +188,11 @@ fn value(tag: &Tag<'_>, text: &[u8], sealed: &mut Checked<'_>) -> Result<Value, 
     }
 {
     if !is_protected(tag)? {
+        if verbatim(text) {
+            return Ok(Value::Plain(Text::Span(text)));
+        }
         return match meaning(text) {
-            Some(meant) => Ok(Value::Plain(meant)),
+            Some(meant) => Ok(Value::Plain(Text::Decoded(meant))),
             None => Err(Error::Damaged(Place::Document)),
         };
     }

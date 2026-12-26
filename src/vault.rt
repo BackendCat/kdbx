@@ -332,11 +332,11 @@ fn add_attachment(entries: &mut Vec<Entry>, index: usize, attachment: Attachment
     entries[index].attachments.push(attachment);
 }
 
-fn text(opened: &[u8], value: &Value) -> Result<Vec<u8>, Error>
+fn text(opened: &[u8], value: &Value<'_>) -> Result<Vec<u8>, Error>
     ensures { (text : _) → result ≡ Ok text → text ≡ specs.text_of opened.now value.now }
 {
     match value {
-        Value::Plain(text) => Ok(text.clone()),
+        Value::Plain(text) => Ok(text.bytes().to_vec()),
         Value::Protected { start, end } => match opened.get(*start..*end) {
             Some(text) => Ok(text.to_vec()),
             None => Err(Error::Damaged(Damage::Protected)),
@@ -355,7 +355,7 @@ fn reference(value: &Leaf<'_>, binaries: usize) -> Result<usize, Error>
     }
 {
     let Value::Plain(text) = &value.value else { return Err(DAMAGED) };
-    if !text.is_empty() {
+    if !text.bytes().is_empty() {
         return Err(DAMAGED);
     }
     let digits = attribute(&value.tag, &REFERENCE)?.ok_or(DAMAGED)?;

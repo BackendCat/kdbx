@@ -1,5 +1,5 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
-from Rattle.kdbx.specs use IsPassed, Reads, Steps, passed
+from Rattle.kdbx.specs use EventList, IsPassed, Reads, Steps, passed
 from Rattle.kdbx.types use events-Event as Event
 from Rattle.xml.types use pieces-Piece as Piece
 from native.List use length
@@ -8,11 +8,11 @@ from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
 -- A step that adds no encrypted bytes.
 pub plain_step :
-    (offset : ℕ) (pieces rest : List Piece) (events_before events_after : List Event) (sealed_before sealed_after : List ℕ)
-    (added : List Event)
+    (offset : ℕ) (pieces rest : List Piece) (events_before events_after : EventList) (sealed_before sealed_after : List ℕ)
+    (added : EventList)
     → events_after ≡ events_before ++ added
     → sealed_after ≡ sealed_before
-    → ((events : List Event) (sealed : List ℕ) → Reads offset rest events sealed → Reads offset pieces (added ++ events) sealed)
+    → ((events : EventList) (sealed : List ℕ) → Reads offset rest events sealed → Reads offset pieces (added ++ events) sealed)
     → Steps offset pieces rest events_before events_after sealed_before sealed_after
 plain_step offset pieces rest events_before events_after sealed_before sealed_after added grown same step =
     let still : offset + length {A = ℕ} [] ≡ offset = omega in
@@ -23,7 +23,7 @@ pub shorter {ℓ} : {A : Type ℓ} (whole rest : List A) (first : A) → whole �
 shorter whole rest first same = omega (ap length same)
 
 pub passed_step :
-    (offset : ℕ) (pieces rest : List Piece) (events_before events_after : List Event) (sealed_before sealed_after : List ℕ)
+    (offset : ℕ) (pieces rest : List Piece) (events_before events_after : EventList) (sealed_before sealed_after : List ℕ)
     (piece : Piece)
     → pieces ≡ piece ∷ rest
     → IsPassed piece
@@ -38,12 +38,12 @@ passed_step offset pieces rest events_before events_after sealed_before sealed_a
           subst (λ it. Reads offset it events sealed) (sym whole) (passed offset piece rest events sealed is_passed reads)))
 
 pub event_step :
-    (offset : ℕ) (pieces rest : List Piece) (events_before events_after : List Event) (sealed_before sealed_after : List ℕ)
-    (piece : Piece) (event : Event)
+    (offset : ℕ) (pieces rest : List Piece) (events_before events_after : EventList) (sealed_before sealed_after : List ℕ)
+    (piece : Piece) (event : Event (List ℕ))
     → pieces ≡ piece ∷ rest
     → events_after ≡ events_before ++ [ event ]
     → sealed_after ≡ sealed_before
-    → ((events : List Event) (sealed : List ℕ)
+    → ((events : EventList) (sealed : List ℕ)
         → Reads offset rest events sealed → Reads offset (piece ∷ rest) (event ∷ events) sealed)
     → (length rest < length pieces) × Steps offset pieces rest events_before events_after sealed_before sealed_after
 event_step offset pieces rest events_before events_after sealed_before sealed_after piece event whole grown same step =

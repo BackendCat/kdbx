@@ -8,10 +8,10 @@ from Rattle.kdbx.crate.given use
     expected-with_value-given, expected-with_values-given,
     document-are_alike-given, document-with_key-given, document-with_values-given,
     vault-impl-Source-t-a-s-pull-given,
-    events-attribute-given, events-is_blank-given, events-same_events-given, events-protected-given, vault-binaries-given, vault-pair-given,
+    events-verbatim-given, events-attribute-given, events-is_blank-given, events-same_events-given, events-protected-given, vault-binaries-given, vault-pair-given,
     edits-has_no_other-given, edits-spaceless-given, standing-is_among-given, standing-placed-given, standing-standing_behind-given, standing-text_there-given,
     steps-is_whole-given, steps-marked-given, vault-read_document-given, vault-skip-given, writing-entry-given, writing-escaped-given
-from Rattle.kdbx.specs use Each, IsBinary, IsBlank, Nodes, Reads, Selects, binary_values, elements, flat, held, leaves
+from Rattle.kdbx.specs use EventList, Each, IsBinary, IsBlank, Nodes, Reads, Selects, binary_values, elements, flat, held, leaves
 from Rattle.kdbx.specs.Elements use escaped, fields_pieces, leaf, times_pieces
 from Rattle.kdbx.specs.Document use IsInProtected, is_text, rekeyed
 from Rattle.kdbx.specs.Edits use
@@ -22,7 +22,7 @@ from Rattle.kdbx.specs.Steps use is_among, is_whole, now_of, outside, placed_fro
 from Rattle.kdbx.types use
     document-Document as Document, events-Event as Event, events-Leaf as Leaf, places-KEY as KEY, places-Place as Place, places-VALUE as VALUE,
     vault-Entry as Entry, vault-EntryField as EntryField, vault-Group as Group
-from Rattle.xml.specs use written_all
+from Rattle.xml.specs use Means, written_all
 from Rattle.xml.types use pieces-Piece as Piece
 from RattleOwnership.References use RefValue
 from native.List use drop, get_elem?, length, take
@@ -44,7 +44,7 @@ events-is_blank = record {
   loop-byte = λ now. IsBlank now.byte-iterator → IsBlank now.text.now;
 }
 
-abbrev pub held_leaf : Option Leaf → List Leaf
+abbrev pub held_leaf : Option (Leaf (List ℕ)) → List (Leaf (List ℕ))
 held_leaf none = []
 held_leaf (some it) = [ it ]
 
@@ -201,15 +201,15 @@ expected-copied_fields = record {
   loop-field = λ now. now.fields ++ now.field-iterator ≡ now.source.now;
 }
 
-abbrev pub SeenSoFar : List Piece → List Piece → List Event → List ℕ → Type 0
+abbrev pub SeenSoFar : List Piece → List Piece → EventList → List ℕ → Type 0
 SeenSoFar pieces rest seen bytes =
-    (events : List Event) (sealed : List ℕ)
+    (events : EventList) (sealed : List ℕ)
     → Reads (length bytes) rest events sealed
     → Reads 0 pieces (seen ++ events) (bytes ++ sealed)
 
 abbrev pub events-same_events {𝓁} : events-same_events-given {𝓁, _}
 events-same_events = record {
-  loop-left = λ now. (seen : List Event)
+  loop-left = λ now. (seen : EventList)
       × SeenSoFar now.before.now now.left seen now.sealed
       × SeenSoFar now.after.now now.right seen now.changed;
   loop-left-measure = λ now. length now.left;
@@ -224,11 +224,11 @@ events-protected = record {
 abbrev pub vault-read_document {𝓁} : vault-read_document-given {𝓁, _}
 vault-read_document = record {
   loop-rest = λ now.
-      (seen : List Event) × SeenSoFar now.pieces.now now.rest.pieces seen now.rest.sealed
+      (seen : EventList) × SeenSoFar now.pieces.now now.rest.pieces seen now.rest.sealed
       × IsSound now.reader
       × (now.reader.opened ≡ now.opened)
       × (now.reader.binaries ≡ now.binaries)
-      × ((tail : List Event) (all : List Group) (all_entries : List Entry)
+      × ((tail : EventList) (all : List Group) (all_entries : List Entry)
           → Completes now.reader.opened.now now.reader.binaries (reverse now.reader.around) now.reader.place tail
               now.reader.groups now.reader.entries all all_entries
           → Completes now.opened.now now.binaries [] Place.Top (seen ++ tail) [] [] all all_entries);
@@ -254,7 +254,7 @@ abbrev pub vault-pair {𝓁} : vault-pair-given {𝓁, _}
 vault-pair = record {
   loop-rest = λ now.
       (length now.rest.pieces ≤ length now.args.events.pieces)
-      × (seen : List Event) × Scans now.args.events now.rest seen
+      × (seen : EventList) × Scans now.args.events now.rest seen
       × ((nodes : Nodes) → (all : Nodes)
           × (seen ++ flat nodes ≡ flat all)
           × (leaves KEY all ≡ held_leaf now.key ++ leaves KEY nodes)
@@ -268,7 +268,12 @@ abbrev pub vault-skip {𝓁} : vault-skip-given {𝓁, _}
 vault-skip = record {
   loop-rest = λ now.
       (length now.rest.pieces ≤ length now.args.events.pieces)
-      × (seen : List Event) × Scans now.args.events now.rest seen
-      × ((later : List Event) → Closes now.depth later [] → Closes 0 (seen ++ later) []);
+      × (seen : EventList) × Scans now.args.events now.rest seen
+      × ((later : EventList) → Closes now.depth later [] → Closes 0 (seen ++ later) []);
   loop-rest-measure = λ now. length now.rest.pieces;
+}
+
+abbrev pub events-verbatim {𝓁} : events-verbatim-given {𝓁, _}
+events-verbatim = record {
+  loop-byte = λ now. Means now.byte-iterator now.byte-iterator → Means now.text.now now.text.now;
 }

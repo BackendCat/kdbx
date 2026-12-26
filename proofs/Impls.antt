@@ -1,0 +1,11 @@
+-- Equality of text compares bytes, whether borrowed or decoded.
+mod impl_proofs {𝓁} where
+use Rattle.core.specs.Lemmas.Traits.Cmp as laws
+use Rattle.core.specs.Lemmas.Traits.PartialCmp as partial
+from Rattle.core.specs.Traits.Cmp use IsEquivalence, IsPartialEquivalence, is_eq, nat_cmp, list_eq
+
+pub events-impl-PartialEq-for-Text-a-laws : IsPartialEquivalence (list_eq (λ x y. is_eq (nat_cmp x y)))
+events-impl-PartialEq-for-Text-a-laws = partial.list_equal (partial.of_ties laws.nat_total)
+
+pub events-impl-Eq-for-Text-a-laws : IsEquivalence (list_eq (λ x y. is_eq (nat_cmp x y)))
+events-impl-Eq-for-Text-a-laws = laws.list_equal (laws.ties laws.nat_total)

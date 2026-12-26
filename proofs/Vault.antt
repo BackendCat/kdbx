@@ -21,7 +21,7 @@ from Rattle.kdbx.crate.proofs.Changes use changed_name, changed_place, first_apa
 from Rattle.kdbx.crate.invariants use held_leaf
 from Rattle.kdbx.crate.proofs.Events use complete, advance
 from Rattle.kdbx.specs use
-    Each, Enters, Reads, HoldsNoText, IsAttachment, IsBinary, IsDecimal, IsEntryOf, IsField, IsOnly, Nodes, Selects, Shows,
+    EventList, Each, Enters, Reads, HoldsNoText, IsAttachment, IsBinary, IsDecimal, IsEntryOf, IsField, IsOnly, Nodes, Selects, Shows,
     binary_values, element, elements, empty, flat, held, is_protected, kind, leaf_of, leaves, none_here, parent, same, text_of
 from Rattle.kdbx.specs.Lemmas.Moves use
     IsQuiet, at_entry, at_group, at_inner, at_leaf, at_other, at_place, attachment_step, closes_end, closes_leaf,
@@ -86,12 +86,12 @@ vault-text-returns known text found =
     let opened = known.args.opened.now in
     elim known.match-value.branch [
       | inl way ↦
-          let same : way.clone.result ≡ text = grind only (way.value-is, found) in
+          let same : way.to_vec.result ≡ text = grind only (way.value-is, found) in
           sym same ∙ grind with_elements ∙ ap (text_of opened) (sym way.in-Plain.is)
       | inr way ↦
           elim way.match-get.branch [
             | inl here ↦
-                let same : here.to_vec.result ≡ text = grind only (here.value-is, way.value-is, found) in
+                let same : here.to_vec-in-Some.result ≡ text = grind only (here.value-is, way.value-is, found) in
                 sym same ∙ grind (with_elements, drop-take way.in-Protected.start way.in-Protected.end opened)
                   ∙ ap (text_of opened) (sym way.in-Protected.is)
             | inr here ↦ absurd (grind only (here.value-is, way.value-is, found))
@@ -108,7 +108,7 @@ vault-reference-returns known index found =
             grind only (known.ok_or-digits.ensures.value, known.in_ok-digits.is) in
           let some_number : known.number.result ≡ some index =
             grind only (known.ok_or.ensures.value, known.in_ok-ok_or.is, known.index.is, same) in
-          let none_in : known.in-Plain.field-0 ≡ [] = grind (lengths, known.is_empty.ensures.value, known.if-not-is_empty.is) in
+          let none_in : known.in-Plain.field-0 ≡ [] = grind (lengths, known.bytes.ensures.value, known.is_empty.ensures.value, known.if-not-is_empty.is) in
           (digits.now,
             known.in-Plain.is ∙ ap Value.Plain none_in,
             subst (λ it. Selects REFERENCE known.args.value.now.tag.attributes (held (λ it. it.now) it)) some_digits
@@ -155,7 +155,7 @@ vault-binaries-returns known binaries found =
       (known.loop-field.invariant [] (subst (λ fields. Each IsBinary (binary_values fields) []) (sym ended) tt))
 
 -- Scanning twice accounts for the concatenation of the events and protected bytes.
-joined : (a b c : Source (List ℕ)) (first second : List Event) → Scans a b first → Scans b c second → Scans a c (first ++ second)
+joined : (a b c : Source (List ℕ) (List ℕ)) (first second : EventList) → Scans a b first → Scans b c second → Scans a c (first ++ second)
 joined a b c first second (xs, (one, eq1, e1, step1)) (ys, (two, eq2, e2, step2)) =
     (first ++ second, (one ++ two, refl, grind only (e1, e2, append_assoc),
       λ events sealed reads.
@@ -167,8 +167,8 @@ pub vault-impl-Source-t-a-s-pull-returns-in-Some {𝓁} : vault-impl-Source-t-a-
 vault-impl-Source-t-a-s-pull-returns-in-Some known it found =
     let (small, clear, earlier) = known.loop-rest.invariant in
     let (short, (added, (own, grown, more, step))) = known.next-pieces.ensures.value _ known.in_ok-pieces.is in
-    let mid : Source (List ℕ) = record { pieces = known.loop-rest.rest-pieces; sealed = known.loop-rest.rest-sealed; spare = known.loop-rest.rest-spare; } in
-    let after : Source (List ℕ) = record { pieces = known.in_ok-pieces.field-0; sealed = known.borrow-next-2.new; spare = known.borrow-pop.new; } in
+    let mid : Source (List ℕ) (List ℕ) = record { pieces = known.loop-rest.rest-pieces; sealed = known.loop-rest.rest-sealed; spare = known.loop-rest.rest-spare; } in
+    let after : Source (List ℕ) (List ℕ) = record { pieces = known.in_ok-pieces.field-0; sealed = known.borrow-next-2.new; spare = known.borrow-pop.new; } in
     let event : known.borrow-next.new ≡ [ known.in-Some.field-0 ] = grind (with_elements, with_lists, lengths) in
     let both = joined known.args.self mid after [] [ known.in-Some.field-0 ] earlier (added, (own, grind only (grown, clear, event), more, step)) in
     (grind (small, short), λ longer. grind (small, short), grind only (found, both, shown_event), grind only found)
@@ -177,8 +177,8 @@ pub vault-impl-Source-t-a-s-pull-loop-rest-preserved {𝓁} : vault-impl-Source-
 vault-impl-Source-t-a-s-pull-loop-rest-preserved known =
     let (small, clear, earlier) = known.loop-rest.invariant in
     let (short, (added, (own, grown, more, step))) = known.next-pieces.ensures.value _ known.in_ok-pieces.is in
-    let mid : Source (List ℕ) = record { pieces = known.loop-rest.rest-pieces; sealed = known.loop-rest.rest-sealed; spare = known.loop-rest.rest-spare; } in
-    let after : Source (List ℕ) = record { pieces = known.in_ok-pieces.field-0; sealed = known.borrow-next-2.new; spare = known.borrow-pop.new; } in
+    let mid : Source (List ℕ) (List ℕ) = record { pieces = known.loop-rest.rest-pieces; sealed = known.loop-rest.rest-sealed; spare = known.loop-rest.rest-spare; } in
+    let after : Source (List ℕ) (List ℕ) = record { pieces = known.in_ok-pieces.field-0; sealed = known.borrow-next-2.new; spare = known.borrow-pop.new; } in
     let no_events = known.pop.ensures.some known.in-None.is in
     let none : known.borrow-next.new ≡ [] = grind (with_lists, no_events) in
     (omega (small, short), grind (with_lists, no_events), joined known.args.self mid after [] [] earlier (added, (own, grind only (grown, clear, none), more, step)))
@@ -220,7 +220,7 @@ vault-skip-loop-rest-preserved known =
                       (closes_end known.match-first.depth tail [] later))
             ])))
 
-unchanged : (src : Source (List ℕ)) → Scans src src []
+unchanged : (src : Source (List ℕ) (List ℕ)) → Scans src src []
 unchanged src = ([], ([], refl, sym (append-nil src.sealed), λ events sealed reads. grind only (reads, lengths)))
 
 pub vault-pair-loop-rest-init {𝓁} : vault-pair-loop-rest-init-goal {𝓁}
@@ -331,8 +331,8 @@ vault-impl-Reader-field-returns known after found =
         known.text-2.ensures.value known.in_ok-text-2.field-0 known.in_ok-text-2.is, told) in
     let same : later ≡ after = grind only found in
     subst (λ after. (length after.pieces ≤ length known.args.rest.pieces)
-        × (taken : List Event) × Scans known.args.rest after taken
-        × ((tail : List Event) → Moves before known.args.self.new (Event.Start known.args.name ∷ (taken ++ tail)) tail)) same
+        × (taken : EventList) × Scans known.args.rest after taken
+        × ((tail : EventList) → Moves before known.args.self.new (Event.Start known.args.name ∷ (taken ++ tail)) tail)) same
       (shorter, flat inside ++ [ Event.End ], is_rest, λ tail.
         subst (λ self. Moves before self (Event.Start known.args.name ∷ ((flat inside ++ [ Event.End ]) ++ tail)) tail) (sym known.end-self)
           (moves_on before (Event.Start known.args.name ∷ ((flat inside ++ [ Event.End ]) ++ tail)) tail before.groups known.borrow-add_field.new refl
@@ -359,8 +359,8 @@ vault-impl-Reader-attachment-returns known after found =
         known.text.ensures.value known.in_ok-text.field-0 known.in_ok-text.is, no_text, refers, is_number, small)) in
     let same : later ≡ after = grind only found in
     subst (λ after. (length after.pieces ≤ length known.args.rest.pieces)
-        × (taken : List Event) × Scans known.args.rest after taken
-        × ((tail : List Event) → Moves before known.args.self.new (Event.Start known.args.name ∷ (taken ++ tail)) tail)) same
+        × (taken : EventList) × Scans known.args.rest after taken
+        × ((tail : EventList) → Moves before known.args.self.new (Event.Start known.args.name ∷ (taken ++ tail)) tail)) same
       (shorter, flat inside ++ [ Event.End ], is_rest, λ tail.
         subst (λ self. Moves before self (Event.Start known.args.name ∷ ((flat inside ++ [ Event.End ]) ++ tail)) tail) (sym known.end-self)
           (moves_on before (Event.Start known.args.name ∷ ((flat inside ++ [ Event.End ]) ++ tail)) tail before.groups known.borrow-add_attachment.new
@@ -441,8 +441,8 @@ vault-impl-Reader-start-returns known after found =
     let name = known.args.name.now in
     let same : known.args.rest ≡ after = grind only found in
     subst (λ after. (length after.pieces ≤ length known.args.rest.pieces)
-        × (taken : List Event) × Scans known.args.rest after taken
-        × ((tail : List Event) → Moves before known.args.self.new (Event.Start known.args.name ∷ (taken ++ tail))
+        × (taken : EventList) × Scans known.args.rest after taken
+        × ((tail : EventList) → Moves before known.args.self.new (Event.Start known.args.name ∷ (taken ++ tail))
             tail)) same
       (le_refl _, [], unchanged known.args.rest, λ tail.
     let rest = tail in

@@ -3,7 +3,7 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
 from Rattle.kdbx.specs use
-    Steps, Each, HasParts, Nodes, Shows, elements, empty, flat, held, leaves, name_texts
+    EventList, Steps, Each, HasParts, Nodes, Shows, elements, empty, flat, held, leaves, name_texts
 from Rattle.kdbx.types use
     events-Event as Event, events-Leaf as Leaf, places-NAME as NAME, places-Place as Place, vault-Attachment as Attachment,
     vault-Entry as Entry, vault-EntryField as EntryField, vault-Group as Group, vault-Reader as Reader, vault-Source as Source
@@ -48,10 +48,10 @@ Fills _ _ _ nodes groups groups_after entries entries_after = (groups_after ≡ 
 
 -- The rest of what stands at `place`, and then `next` of what is behind that.
 abbrev pub Part :
-    (opened : List ℕ) (binaries : ℕ) → Place → (events : List Event) (groups : List Group) (entries : List Entry)
-    (next : List Event → List Group → List Entry → Type 0) → Type 0
+    (opened : List ℕ) (binaries : ℕ) → Place → (events : EventList) (groups : List Group) (entries : List Entry)
+    (next : EventList → List Group → List Entry → Type 0) → Type 0
 Part opened binaries place events groups entries next =
-    (nodes : Nodes) × (behind : List Event) × (new : List Group) × (new_entries : List Entry)
+    (nodes : Nodes) × (behind : EventList) × (new : List Group) × (new_entries : List Entry)
     × (groups_after : List Group) × (entries_after : List Entry)
     × (events ≡ flat nodes ++ behind)
     × Shows opened binaries place (length groups) (length entries) nodes new new_entries
@@ -60,7 +60,7 @@ Part opened binaries place events groups entries next =
 
 -- `around` has the places of the open elements around `place`, the innermost first.
 abbrev pub Completes :
-    (opened : List ℕ) (binaries : ℕ) (around : List Place) → Place → (events : List Event) (groups : List Group)
+    (opened : List ℕ) (binaries : ℕ) (around : List Place) → Place → (events : EventList) (groups : List Group)
     (entries : List Entry) (all : List Group) (all_entries : List Entry) → Type 0
 Completes opened binaries [] place events groups entries all all_entries =
     Part opened binaries place events groups entries
@@ -68,7 +68,7 @@ Completes opened binaries [] place events groups entries all all_entries =
 Completes opened binaries (outer ∷ around) place events groups entries all all_entries =
     Part opened binaries place events groups entries
       (λ behind groups entries.
-        (later : List Event) × (behind ≡ Event.End ∷ later)
+        (later : EventList) × (behind ≡ Event.End ∷ later)
           × Completes opened binaries around outer later groups entries all all_entries)
 
 -- The indices of a place are those of a group and an entry that are there.
@@ -90,7 +90,7 @@ IsSound it = AllExist (length it.groups) (length it.entries) (open_places it)
 abbrev pub entered : Reader → (inner : Place) → Reader
 entered it inner = record it { place = inner; around = it.around ++ [ it.place ] }
 
-abbrev pub Moves : (before after : Reader) (events rest : List Event) → Type 0
+abbrev pub Moves : (before after : Reader) (events rest : EventList) → Type 0
 Moves before after events rest =
     IsSound after
     × (after.opened ≡ before.opened)
@@ -101,14 +101,14 @@ Moves before after events rest =
             all all_entries)
 
 -- Elements that start and end, up to the end of `depth` more that are open, and then `rest`.
-abbrev pub Closes : (depth : ℕ) (events rest : List Event) → Type 0
+abbrev pub Closes : (depth : ℕ) (events rest : EventList) → Type 0
 Closes zero events rest = (nodes : Nodes) × (events ≡ flat nodes ++ Event.End ∷ rest)
 Closes (suc depth) events rest =
-    (nodes : Nodes) × (later : List Event) × (events ≡ flat nodes ++ Event.End ∷ later) × Closes depth later rest
+    (nodes : Nodes) × (later : EventList) × (events ≡ flat nodes ++ Event.End ∷ later) × Closes depth later rest
 
-abbrev pub shown_event : Option Event → List Event
+abbrev pub shown_event : Option (Event (List ℕ)) → EventList
 shown_event none = []
 shown_event (some event) = [ event ]
 
-abbrev pub Scans : Source (List ℕ) → Source (List ℕ) → List Event → Type 0
+abbrev pub Scans : Source (List ℕ) (List ℕ) → Source (List ℕ) (List ℕ) → EventList → Type 0
 Scans before after events = Steps (length before.sealed) before.pieces after.pieces [] events before.sealed after.sealed
