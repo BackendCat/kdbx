@@ -82,6 +82,10 @@ fn line(prompt: &str, needs_end: bool) -> io::Result<Vec<u8>> {
         let _ = writeln!(io::stderr());
     }
 
+    // Linux can discard a suffix and still deliver 4095 bytes and a newline, twice.
+    if is_terminal && needs_end && line.len() >= 4096 {
+        return Err(io::Error::other("the terminal may have cut the line short. Use a pipe. Nothing was changed"));
+    }
     match crate::line::before_lf(&line) {
         Some(text) => line.truncate(text.len()),
         None if needs_end && is_terminal => return Err(io::Error::other("press Enter to end the line. Nothing was changed")),

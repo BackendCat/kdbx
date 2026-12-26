@@ -46,6 +46,7 @@ options: --key-file PATH  the key file that belongs to the password
 The password of the file is the first line of the input, and may end at EOF. A new one of an entry is a line of its own.
 End it with LF or CRLF: an empty or unfinished line is refused, and spaces stay. No password is taken as an argument, since
 other programs can see those. A terminal has to hide what is typed: `kdbx.sh` beside this program sees to that.
+At a terminal a new entry password can have at most 4094 bytes. For longer ones use a pipe.
 Outside a terminal, `lost`, `add`, `edit` and `remove` wait for EOF after the last password and refuse extra input.
 With no password to read they leave input alone. Take only the password from `pass show`, without the notes:
 `file_password=$(pass show NAME | head -n 1)`.

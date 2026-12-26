@@ -155,6 +155,9 @@ def password_lines():
         check("spaces stay", "  Password: word  " in shown(FILE, "New one"), True)
 
     fresh_folder()
+    long_password = "x" * 4095 + "y"
+    check("long input by pipe", program(*edit, typed=b"pass\n" + long_password.encode() + b"\n")[0], 0)
+    check("the last byte stays", "  Password: " + long_password in shown(FILE, "Bank"), True)
     check("file password alone", program("list", FILE, typed=b"pass"), program("list", FILE, typed=b"pass\n"))
     for command in (["add", "--generate", FILE, "New one"], ["edit", "--generate", FILE, "Bank"]):
         check(f"{command[0]} generates without an input line", program(*command, typed=b"pass")[0], 0)

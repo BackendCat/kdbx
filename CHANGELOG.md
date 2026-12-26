@@ -2,6 +2,10 @@
 
 ## 0.6.0
 
+- At a terminal, `add` and `edit --password` refuse new entry passwords of
+  4,095 bytes or more. Linux can silently cut longer lines to that size,
+  even at confirmation. Check long passwords set this way in older versions.
+  Use a pipe for long passwords. Opening a file is unchanged.
 - From 0.5.0 you can use the same files in either version. Before the next
   sync, [make a checked copy](docs/guarantees.md#before-the-next-sync).
 - [`lost A B MERGED`](docs/lost.md) compares the current fields and attachments

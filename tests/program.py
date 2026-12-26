@@ -416,7 +416,15 @@ def new_password_in_a_terminal():
     empty = [asked[0], (b"new password for the entry: ", b"\n")]
     # A later newline must not complete an earlier partial read from a canonical terminal.
     cut = b"the new password can't be read: press Enter to end the line. Nothing was changed\n"
+    # Linux keeps the newline even when it drops everything after the first 4095 bytes.
+    fits = b"x" * 4094 + b"\n"
+    full = b"x" * 4095
+    too_long = b"the new password can't be read: the terminal may have cut the line short. Use a pipe. Nothing was changed\n"
     for name, answers, status, message in [
+        ("just below the limit", [asked[0], (asked[1][0], fits), (asked[2][0], fits)], DONE, b""),
+        ("full line", [asked[0], (asked[1][0], full + b"\n" + full + b"\n")], NOT_DONE, too_long),
+        ("different endings cut off", [asked[0], (asked[1][0], full + b"1\n" + full + b"2\n")], NOT_DONE, too_long),
+        ("full confirmation", [*asked[:2], (asked[2][0], full + b"1\n")], NOT_DONE, too_long),
         ("Ctrl+D mid-line", [asked[0], (asked[1][0], b"new\x04\nnew\n")], NOT_DONE, cut),
         ("Ctrl+D at confirmation", [*asked[:2], (asked[2][0], b"new\x04\n")], NOT_DONE, cut),
         ("the same twice", asked, DONE, b""),
