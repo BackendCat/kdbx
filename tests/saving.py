@@ -423,9 +423,14 @@ def group():
     os.chown(FILE, -1, mine[0])
     FILE.chmod(0o660)
     status = tracing.trace([PROGRAM, *ADD], TYPED, WORK, lambda _, call, __: errno.EPERM if call == "fchown" else None)
-    check("a group that can't be given", (status, names(), FILE.read_bytes() == OLD), (2, [FILE.name], True))
-    check("a file of another group", program(*ADD)[0], 0)
-    check("the group stays", [(path.stat().st_gid, stat.S_IMODE(path.stat().st_mode)) for path in FOLDER.iterdir()], [(mine[0], 0o660)] * 2)
+    left = others()
+    check("a group that can't be given", (status, FILE.read_bytes() == OLD, backups(), len(left), not_named((WORK / "error").read_text())),
+          (2, True, [], 1, []))
+    status, _, told = program(*ADD)
+    check("a file of another group", (status, backups() == [OLD]), (0, True))
+    check("the retry leaves and names the failed save", (others(), all(name in told for name in left)), (left, True))
+    saved = [path for path in FOLDER.iterdir() if path.name not in left]
+    check("the group stays", [(path.stat().st_gid, stat.S_IMODE(path.stat().st_mode)) for path in saved], [(mine[0], 0o660)] * 2)
 
 
 def left_over():
