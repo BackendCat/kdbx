@@ -167,6 +167,41 @@ Supply one password per line for A and MERGED. A concurrent save can invalidate 
 `lost` holds the opened files together in memory. It clears its own password, key, content and
 field buffers on normal exit. Other copies can remain in memory or swap.
 
+## Time for an AES key
+
+Choose Argon2 in KeePassXC. With AES as the key derivation, each round
+encrypts two blocks again. A change derives the key three times, to open the
+file, to seal the change and to check the new file before replacing the old one.
+
+Median seconds on an AMD EPYC 9655P running Linux. We ran each command five
+times, reversing the order each time. The file had 25 entries. KeePassXC
+made the 5,882,353-round file by importing XML with `-p -t 100`. The other
+two use the same input with a fixed round count. Each edit renamed one entry
+in a fresh copy. Times include startup.
+
+| Command | AES rounds | 0.5.0 | Current source | KeePassXC CLI 2.7.6 |
+|---|---:|---:|---:|---:|
+| List | 60,000 | 0.018 | 0.006 | 0.023 |
+| List | 5,882,353 | 1.70 | 0.53 | 0.11 |
+| Edit | 5,882,353 | 5.45 | 1.61 | 0.21 |
+| List | 10,000,000 | 2.55 | 0.89 | 0.17 |
+
+The proved build uses [AVX2 instructions](../sealing/aes/specs/Permute.antt)
+for both blocks together. The shuffles select bytes in registers. Branches and
+memory addresses in this loop depend only on public counts and buffer locations.
+The [proof](../sealing/aes/proofs/Machine.antt) checks the result against
+[repeated AES-256](../sealing/aes/specs/Repeated.antt). It gives no timing guarantee.
+An unproved build runs the four-block reference. Rattle gives no verdict to
+a program combining an `asm fn` with a signal handler. The CLI has no such handler.
+
+To compare the proved code with FIPS 197, the AESAVS Monte Carlo procedure
+and 10,000 random cases, use the packages in `tests/requirements.txt` and run
+
+```sh
+bazel build //sealing/aes/tests:pairs
+python3 sealing/aes/tests/repeated.py "$PWD/bazel-bin/sealing/aes/tests/pairs"
+```
+
 ## How much memory
 
 Peak resident memory in **KiB** on Linux x86-64 with the 0.5.0 program.
@@ -240,8 +275,8 @@ Each successful change leaves the previous file as a full backup.
 - **That an entry in the bin or an expired one is marked.** Another group can have the name of the bin. For both use KeePassXC.
 - **Reading old files.** Version 3.1 and older: save it as KDBX 4 in KeePassXC. A `.kdb` of KeePass 1 is called no KeePass file.
 - **Files that need a hardware key.**
-- **Any strength of key, or speed.** Over 1 GiB for Argon2 or 100 million rounds of AES is refused. AES takes about 40 times as long as in
-  KeePassXC, so 40 seconds for what it calls one second, and three times that for a change. Choose Argon2 there.
+- **Any strength of key, or speed.** Over 1 GiB for Argon2 or 100 million rounds of AES is refused. Choose Argon2 in KeePassXC.
+  [AES timings](#time-for-an-aes-key) vary with the round count and the machine.
   An entry with thousands of versions or fields is slow to change.
 - **That your own program saves safely with the library.** It gives bytes. Write them to a new file, open that again with `is_same_as`, and only then rename.
 - **That other programs read a file by the same rules.** The proof of one reading is about the definition in `container/specs`. In the tests KeePassXC and pykeepass read it as we do.

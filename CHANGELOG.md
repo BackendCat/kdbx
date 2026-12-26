@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Deriving a key with AES now encrypts both blocks together with AVX2 in
+  the proved build. Listing a file with 5.9 million rounds took 0.53 seconds,
+  down from 1.70 on the [same machine](docs/guarantees.md#time-for-an-aes-key).
+  The file format and round count stay the same.
+
 ## 0.6.0
 
 - At a terminal, `add` and `edit --password` refuse new entry passwords of

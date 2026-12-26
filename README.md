@@ -190,7 +190,9 @@ A file that needs a hardware key gives the error for a wrong password. Attachmen
 
 `Limits::USUAL` refuses files that want more than 1 GiB for Argon2, 32 GiB for memory times passes, 100 million rounds of AES, or 512 MiB of content. A document of more than 16,777,216 pieces is refused too. [Memory measurements](docs/guarantees.md#how-much-memory) include a file with 20,000 entries and three earlier versions each. With 67,454,283 decrypted bytes and a small key cost, listing took 115,160 KiB and removing one entry took 184,544 KiB. A large key cost, an attachment or a single large field can need more.
 
-**Choose Argon2 for the key.** With AES, KeePassXC's one second is about 40 seconds here, and a change takes three times that.
+**Choose Argon2 for the key.** For a file with 5.9 million rounds of AES, the current source build took
+[0.53 seconds to list and 1.61 seconds to edit](docs/guarantees.md#time-for-an-aes-key).
+KeePassXC took 0.11 and 0.21 seconds on the same machine. The 0.5.0 download uses the older, slower code.
 
 ## What is proved
 
