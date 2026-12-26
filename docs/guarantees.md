@@ -186,10 +186,12 @@ Supply one password per line for A and MERGED. A concurrent save can invalidate 
   the second when its last uninterrupted run began in the other source. Dates must increase and
   shared seconds must agree for that value. The displayed UTC date starts the winning run visible
   in that source. Later changes to other fields leave it alone. Conflicting histories call for a check.
-  Such a value counts as replaced: 0 if MERGED keeps it in history, 5 if it is gone.
+  Such a value counts as replaced: 0 if MERGED keeps it in history, 5 if it is gone. A replaced password or
+  protected field is always named. If the date is later than now or than the time of the source file, by more than two
+  seconds, it gives 1.
   The date gives no evidence of intent. **An earlier merge can put the losing value in the
   other file's history, just as a deliberate edit can.** The check of that earlier merge gives 1 or 5.
-  Without it, a repeat can give 0 while the last change is only in history.
+  Without it, a repeat can give 0 while the last change is only in history, if a clock was some minutes wrong. Then the line of the password is the only sign.
 - If both copies changed a value, the dates where each change began decide: 5 if the older edit
   is current, 1 if the later one is or the dates cannot tell. Clocks can be wrong.
   The choice of status and the labels are tested in `survival.py`, including `prior_merge`.

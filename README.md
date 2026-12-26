@@ -117,7 +117,7 @@ KeePassXC 2.8.0 merged them into a third file without warning. We ran `./kdbx.sh
 The first line explained why it returned 5.
 
 ```text
-Copy 1, entry 1, password at field 3: went back (check both), only in MERGED history (merged entry 1)
+Copy 1, entry 1, password at field 3: went back (check both), only in MERGED history, version 2 (merged entry 1)
 ```
 
 Bank had the note and the old password. Keep A and B and [recover into a separate copy](docs/lost.md#recover-into-a-separate-copy).

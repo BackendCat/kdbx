@@ -32,7 +32,8 @@ Exit 1: both copies changed a value that MERGED keeps in history, an entry moved
 missing values from source history, repeated sources, a copy holding
 every MERGED version or a value put back in every copy before this merge. Exit 5 takes priority.
 Exit 0: each value is current or in MERGED history after an apparent replacement.
-An earlier merge can look like a later edit. Use --all to check replacements.
+An earlier merge can look like a later edit. If a password named here is the one you use now, take it back from
+history. Use --all to check other replacements.
 Values are checked one by one, not as a pair: a password and its recovery code can end up in different versions.
 A whole earlier version can be gone. Earlier merges can hide a loss.
 Exit 3 for wrong credentials, 2 for other failures. Discard any partial output.";
@@ -40,6 +41,8 @@ Exit 3 for wrong credentials, 2 for other failures. Discard any partial output."
 const REVIEW: u8 = 1;
 const CHECK: u8 = 5;
 const SCOPE: &str = "This covers this merge only. If A or B was merged before, even by autosave, a value can be gone already.";
+// Entries count seconds from year 1, files from 1970.
+const YEAR_1970: u64 = 62135596800;
 const STANDARD: [&[u8]; 5] = [b"Title", b"UserName", b"Password", b"URL", b"Notes"];
 
 struct Input {
@@ -55,6 +58,8 @@ struct CopyView<'a> {
     places: Disposition,
     current: BTreeMap<Vec<u8>, Row>,
     stamps: Vec<Option<u64>>,
+    // No edit in this file can be later: when it was saved, or now.
+    latest: u64,
     bins: Vec<usize>,
 }
 
@@ -67,6 +72,8 @@ struct Summary {
     missing: usize,
     // Kept in history, and the change is seen in another copy.
     replaced: usize,
+    // Those without a line of their own.
+    quiet: usize,
     moved: bool,
     possible_overwrite: bool,
     warned: bool,
@@ -95,10 +102,14 @@ fn check_files(arguments: Vec<OsString>) -> Result<u8, Failure> {
     // Compare identities on the same handles we will read, before prompting.
     let mut handles = Vec::new();
     let mut ids = Vec::new();
+    let mut latest = Vec::new();
+    let now = crate::now()?;
     for (i, input) in files.iter().enumerate() {
         let handle = File::open(&input.path).map_err(|_| at_file(&label(i, last), "cannot open the database".to_string().into()))?;
         let meta = handle.metadata().map_err(|_| at_file(&label(i, last), "cannot identify the database".to_string().into()))?;
         ids.push((meta.dev(), meta.ino()));
+        // Two seconds are the steps of a FAT time and the wait of an edit.
+        latest.push(YEAR_1970 + now.min(meta.mtime().max(0) as u64) + 2);
         handles.push(handle);
     }
     for i in 0..last {
@@ -127,7 +138,7 @@ fn check_files(arguments: Vec<OsString>) -> Result<u8, Failure> {
     let result_label = label(last, last);
     let target = read(&mut handles[last]).map_err(|error| at_file(&result_label, error))?;
     let content = decrypt(&files[last], &readers[last].take(), &target).map_err(|error| at_file(&result_label, error))?;
-    let mut merged = view(&content, &mut summary.warned).map_err(|error| at_file(&result_label, error))?;
+    let mut merged = view(&content, latest[last], &mut summary.warned).map_err(|error| at_file(&result_label, error))?;
     if last == 0 {
         summary.look_back(&merged, &[]);
         if summary.signs.is_empty() {
@@ -146,7 +157,7 @@ fn check_files(arguments: Vec<OsString>) -> Result<u8, Failure> {
     drop(target);
     let mut sources = Vec::new();
     for (i, bytes) in contents.iter().enumerate() {
-        let source = view(bytes, &mut summary.warned).map_err(|error| at_file(&label(i, last), error))?;
+        let source = view(bytes, latest[i], &mut summary.warned).map_err(|error| at_file(&label(i, last), error))?;
         if identical[i] || source.contains_result(&merged) {
             summary.possible_overwrite = true;
             let reason = if identical[i] {
@@ -247,7 +258,7 @@ fn decrypt(file: &Input, answer: &Option<Bytes>, encrypted: &[u8]) -> Result<Byt
     Ok(Bytes(open(encrypted, &secret, &Limits::USUAL)?.content))
 }
 
-fn view<'a>(bytes: &'a Bytes, warned: &mut bool) -> Result<CopyView<'a>, Failure> {
+fn view<'a>(bytes: &'a Bytes, latest: u64, warned: &mut bool) -> Result<CopyView<'a>, Failure> {
     let content = read_content(&bytes.0)?;
     let places = disposition(&content).map_err(|error| match error {
         kdbx::Error::Unsupported(kdbx::Feature::Setting(name)) => format!("cannot tell which entries are in the recycle bin. Check {name}"),
@@ -272,7 +283,7 @@ fn view<'a>(bytes: &'a Bytes, warned: &mut bool) -> Result<CopyView<'a>, Failure
         stamps[index] = if seen[index] { None } else { seconds };
         seen[index] = true;
     }
-    let mut view = CopyView { items, places, current: BTreeMap::new(), stamps, bins };
+    let mut view = CopyView { items, places, current: BTreeMap::new(), stamps, latest, bins };
     for row in rows(&view.items.vault) {
         if let Some(other) = view.current.insert(view.items.ids[row.index].clone(), row) {
             return Err(format!("entries {} and {} share a UUID", other.number, row.number).into());
@@ -383,6 +394,8 @@ struct Value<'a> {
 enum Change {
     // The named copy has this value in history, before the current one.
     Replaced { copy: usize, entry: usize, time: u64 },
+    // The same, with a date that the clock of its device cannot have shown rightly.
+    WrongDate { copy: usize, entry: usize, time: u64 },
     // The source remembers the current value as an older one.
     WentBack,
     // Changed apart. The dates in the files say which edit came last, or do not.
@@ -490,7 +503,12 @@ impl Value<'_> {
                     // Date the start of the winning run, not a later unrelated edit.
                     let start = self.start_of_run(other, row.index, current);
                     if let Some(time) = other.stamps[start] {
-                        return Change::Replaced { copy: number + 1, entry: row.number, time };
+                        let (copy, entry) = (number + 1, row.number);
+                        return if time > other.latest {
+                            Change::WrongDate { copy, entry, time }
+                        } else {
+                            Change::Replaced { copy, entry, time }
+                        };
                     }
                 }
             }
@@ -607,6 +625,7 @@ impl Summary {
             }
 
             let mut item = |kind: &str, slot: usize, value: Value<'_>, verdict: Survival| {
+                let is_secret = kind == "password at field" || kind == "protected field";
                 self.checked += 1;
                 let empty = if value.bytes.is_empty() { " (empty)" } else { "" };
                 let state = match verdict {
@@ -616,8 +635,12 @@ impl Summary {
                         }
                         return;
                     }
-                    Survival::History => "only in MERGED history",
-                    Survival::Missing => "missing from MERGED and its history",
+                    Survival::History => {
+                        let target = found.map(|it| it.index);
+                        let version = target.and_then(|it| merged.history(it).rev().find(|&i| value.at(merged, i) == Some(value.bytes)).map(|i| i - it));
+                        version.map_or("only in MERGED history".to_string(), |n| format!("only in MERGED history, version {n}"))
+                    }
+                    Survival::Missing => "missing from MERGED and its history".to_string(),
                 };
                 let result = found.and_then(|target| value.at(merged, target.index));
                 let change = value.change(source, index, result, copies);
@@ -626,6 +649,10 @@ impl Summary {
                         let date = crate::saving::version_date(time);
                         // A previous merge can produce exactly this history.
                         format!("appears to have been replaced (copy {copy}, entry {entry}, {date})")
+                    }
+                    Change::WrongDate { copy, entry, time } => {
+                        let date = crate::saving::version_date(time);
+                        format!("appears to have been replaced at a date that cannot be right (check both, copy {copy}, entry {entry}, {date})")
                     }
                     Change::WentBack => "went back (check both)".to_string(),
                     Change::OlderWon => "an older edit won by date (check both)".to_string(),
@@ -640,7 +667,8 @@ impl Summary {
                     self.absent.push(line);
                 } else if matches!(change, Change::Replaced { .. }) {
                     self.replaced += 1;
-                    if self.all { self.lines.push(line); }
+                    // A password that is no longer current is never only a number.
+                    if self.all || is_secret { self.lines.push(line); } else { self.quiet += 1; }
                 } else {
                     self.lines.push(line);
                 }
@@ -684,9 +712,9 @@ impl Summary {
             self.urgent.push("Check the recycle bin before emptying it.".to_string());
         }
         if !single {
-            if self.replaced > 0 {
-                let (values, them) = if self.replaced == 1 { ("value appears", "it") } else { ("values appear", "them") };
-                self.urgent.push(format!("{} {values} to have been replaced. An earlier merge can look like a later edit. Use --all to check {them} in MERGED history.", self.replaced));
+            if self.quiet > 0 {
+                let (values, them) = if self.quiet == 1 { ("other value appears", "it") } else { ("other values appear", "them") };
+                self.urgent.push(format!("{} {values} to have been replaced. An earlier merge can look like a later edit. Use --all to check {them} in MERGED history.", self.quiet));
             }
             if self.possible_overwrite {
                 self.urgent.push("This check may be empty. Verify that you have both originals.".to_string());

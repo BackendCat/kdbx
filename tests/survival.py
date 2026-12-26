@@ -74,7 +74,7 @@ ACTION = "Keep the copies. Use show FILE --number N for each reported entry. Rec
 def quiet(count):
     if not count:
         return []
-    values, them = ("value appears", "it") if count == 1 else ("values appear", "them")
+    values, them = ("other value appears", "it") if count == 1 else ("other values appear", "them")
     return [f"{count} {values} to have been replaced. An earlier merge can look like a later edit. Use --all to check {them} in MERGED history."]
 
 
@@ -175,6 +175,7 @@ def timeline(path):
 
 WARNING = "This covers this merge only. If A or B was merged before, even by autosave, a value can be gone already."
 BACK = "went back (check both)"
+WRONG = "appears to have been replaced at a date that cannot be right"
 OLDER = "an older edit won by date (check both)"
 LATER = "the later edit won by date (check both)"
 UNCLEAR = "the files cannot tell which edit is newer (check both)"
@@ -219,16 +220,21 @@ def reason(key, live, own, other):
 
 def judge(program, sources, timelines, counts, changed):
     live, older, rows, merged = read("M")
-    expected, urgent, absent = [], [], []
+    result = timeline("M")
+    expected, urgent, absent, routine = [], [], [], []
     totals = Counter()
     replaced = 0
     for copy, source in enumerate(sources, 1):
         for row, label, key in source:
             state = "current" if key in live else "in history" if key in older else "missing"
             number = rows.get(key[0])
+            is_quiet = False
             place = f"merged entry {number}" if number else "entry UUID absent"
             shown = {"current": "current", "in history": "only in MERGED history",
                      "missing": "missing from MERGED and its history"}[state]
+            if state == "in history":
+                past = [n for n, (_, fields) in enumerate(result[key[0]][:-1], 1) if fields.get(key[1:3]) == key[3]]
+                shown += f", version {past[-1]}"
             why = ""
             if state != "current":
                 why = reason(key, live, timelines[copy - 1], timelines[2 - copy])
@@ -236,10 +242,18 @@ def judge(program, sources, timelines, counts, changed):
                     # Ground truth from the unpruned event log, independent of both readers.
                     assert (copy, key[1:3]) not in changed, (copy, label, changed)
                     winner = list(timelines[2 - copy]).index(key[0]) + 1
-                    why = f"appears to have been replaced (copy {3 - copy}, entry {winner}, {why:%Y-%m-%d %H:%M:%S} UTC)"
-                    replaced += state == "in history"
+                    where = f"copy {3 - copy}, entry {winner}, {why:%Y-%m-%d %H:%M:%S} UTC)"
+                    saved = min(time.time(), Path("AB"[2 - copy]).stat().st_mtime)
+                    if why.timestamp() > saved + 2:
+                        why = f"{WRONG} (check both, {where}"
+                    else:
+                        why = f"appears to have been replaced ({where}"
+                        replaced += state == "in history"
+                        is_quiet = state == "in history" and not label.startswith(("password", "protected"))
                 shown = f"{why}, {shown}"
             lines = absent if state == "missing" else expected
+            if state == "current" or is_quiet:
+                routine.append(len(expected))
             if why in (BACK, OLDER):
                 lines = urgent
             empty = "" if key[3] else " (empty)"
@@ -248,7 +262,6 @@ def judge(program, sources, timelines, counts, changed):
             counts[label.split()[0], {BACK: "went back", OLDER: "older", LATER: "later", UNCLEAR: state}.get(why, "dated" if why else state)] += 1
     missing, history = totals["missing"], totals["in history"]
     warnings = []
-    result = timeline("M")
     signs, known = [], []
     for row, label, (uid, kind, name, value) in merged:
         seen = [fields[kind, name] for _, fields in result[uid][:-1] if (kind, name) in fields]
@@ -295,7 +308,12 @@ def judge(program, sources, timelines, counts, changed):
     if urgent or unclear:
         summary += f" Of those needing a check, {missing} missing, {history - replaced} only in history."
     got = lost(program, "--all", "A", "B", "M", status=status)
-    want = urgent + absent + signs + known + warnings + expected + quiet(replaced) + [summary]
+    want = urgent + absent + signs + known + warnings + expected + [summary]
+    assert want == got, (want, got)
+    # Without --all the same lines, less what is current and routine.
+    named = [line for i, line in enumerate(expected) if i not in routine]
+    want = urgent + absent + signs + known + warnings + named + quiet(len(routine) - totals["current"]) + [summary]
+    got = lost(program, "A", "B", "M", status=status)
     assert want == got, (want, got)
 
 
@@ -336,7 +354,7 @@ def prior_merge(program, source, latest, counts):
                 assert line.startswith(prefix + "current")
                 continue
             assert WARNING in lines[-1]
-            is_quiet = "appears to have been replaced" in line and "only in MERGED history" in line
+            is_quiet = "appears to have been replaced (copy" in line and "only in MERGED history" in line
             assert result.returncode or is_quiet
             wanted = latest.get(key[1:3])
             if wanted == key[3]:
@@ -418,9 +436,9 @@ def signs(program):
         write("M", 1, [old, fresh, kept])
         lines = lost(program, "A", "B", "M", status=1, covered=(1,))
         label = kind + (" at" if kind != "custom" else "") + " field 1"
-        assert lines[0] == quiet(1)[0] and len(lines) == 2 and "0 older again, 1 replaced, 0 unclear." in lines[1], lines
-        line = f"Copy 2, entry 1, {label}: appears to have been replaced (copy 1, entry 1, 1997-05-23 16:01:50 UTC), only in MERGED history (merged entry 1)"
-        assert line not in lines and line in lost(program, "--all", "A", "B", "M", status=1, covered=(1,))
+        line = f"Copy 2, entry 1, {label}: appears to have been replaced (copy 1, entry 1, 1997-05-23 16:01:50 UTC), only in MERGED history, version 1 (merged entry 1)"
+        assert lines[0] == (line if name == "Password" else quiet(1)[0]) and len(lines) == 2, lines
+        assert "0 older again, 1 replaced, 0 unclear." in lines[1] and line in lost(program, "--all", "A", "B", "M", status=1, covered=(1,))
         write("M", 1, [old, fresh, (120, old[1]), (130, old[1])])
         assert alone(5) == [f"Entry 1, {label}: an older value is current again. Check the history."]
         write("B", 1, [old, fresh, (120, old[1]), (130, old[1])])
@@ -466,8 +484,17 @@ def known_limit(program):
     assert LATER in lost(program, "A", "B", "M", status=1)[0]
     counts = Counter()
     prior_merge(program, "A", {("string", "Password"): b"hidden-last"}, counts)
-    assert counts["dated latest displaced"] == 1
-    assert quiet(1)[0] in lost(program, "A", "M", "N", status=1, covered=(2,))
+    assert counts["dated latest displaced"] == 0
+    assert WRONG in lost(program, "A", "M", "N", status=1, covered=(2,))[0]
+    # Ten minutes ahead cannot be told from the truth. The password is still named, and the second merge brings news.
+    for path, versions in (("B", [Version(), Version(710, "hidden-first")]), ("A", [Version(), Version(110, "hidden-last")])):
+        Path(path).write_bytes(database([(1, versions)]))
+    merge("A", "B", "M")
+    assert LATER in lost(program, "A", "B", "M", status=1)[0]
+    Path("A").write_bytes(database([(1, versions), (2, [Version()])]))
+    merge("A", "M", "N")
+    lines = lost(program, "A", "M", "N")
+    assert len(lines) == 2 and "password at field" in lines[0] and "appears to have been replaced (copy 2" in lines[0], lines
 
 
 def ordered_merges(program, rounds, seed):
@@ -610,7 +637,7 @@ def examples(program):
     lines = lost(program, a, b, merged, status=5)
     assert sum("no source has" in s for s in lines) == 2
     lines = [s for s in lines if "no source has" not in s]
-    assert len(lines) == 7 and all("only in MERGED history (merged entry 2)" in s for s in lines[:-1])
+    assert len(lines) == 7 and all("only in MERGED history, version 1 (merged entry 2)" in s for s in lines[:-1])
     merged.write_bytes(database([(1, [changed]), (2, [base])]))
     lines = lost(program, a, b, merged, status=5)
     lines = [s for s in lines if "no source has" not in s]
@@ -749,9 +776,19 @@ def changes(program):
     save("A", [old])
     save("B", [old, fresh])
     lines = lost(program, "A", "A", "B", "M", password=b"pass\n" * 4, status=1, covered=(3,))
-    assert lines == [repeated_source(2), *quiet(6), "6 current, 0 older again, 6 replaced, 0 unclear."]
+    assert lines[0] == repeated_source(2) and lines[-2:] == [*quiet(2), "6 current, 0 older again, 6 replaced, 0 unclear."]
+    assert len(lines) == 7 and all("password" in s or "protected" in s for s in lines[1:5])
     lines = lost(program, "--all", "A", "A", "B", "M", password=b"pass\n" * 4, status=1, covered=(3,))
     assert sum("copy 3, entry 1," in s for s in lines) == 6
+    # A change dated after its file was saved, or after now, proves no order.
+    dated = Path("B").stat()
+    for change in (Version(1400000000, "hidden-new"), fresh):
+        save("B", [old, change])
+        save("M", [old, change])
+        if change == fresh:
+            os.utime("B", (dated.st_atime, 864403300))
+        lines = lost(program, "A", "B", "M", status=1, covered=(2,))
+        assert WRONG in lines[0] and "unclear. Of those" in lines[-1] and " 0 replaced" in lines[-1], lines
 
     for limit in (1, 10):
         # Real order is B's two changes, then A's two changes. A reuses

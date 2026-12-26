@@ -5,9 +5,9 @@
 - Files work in both 0.6.1 and 0.7.0. Keep a checked copy outside sync.
 - **`lost A B MERGED` warns less, and about more.** 5 is for a value that is gone, an older one that is
   current again, or an older edit that won. If the lost value is in history and the files cannot tell which
-  edit is newer, it gives 1. An entry moved into the bin gives 1 too. A value that a later edit replaced
-  gives 0 and one line. In 0.6.1 it gave 1.
-- It names each value from the history of A or B that MERGED no longer has, with 1. In 0.6.1 that gave 0.
+  edit is newer, or a date cannot be right, it gives 1. An entry moved into the bin gives 1 too. A value that a
+  later edit replaced gives 0, where 0.6.1 gave 1. Replaced passwords and protected fields are still named.
+- It names each value from the history of A or B that MERGED no longer has, with 1. Such a loss alone gave 0.
 - [Merging a conflict copy](docs/lost.md) is written out from both file names to a checked repair.
 - Without an exchange of names, the program now syncs the folder before each rename.
   FILE can be missing between them. [Recover from the backup and hidden file](docs/guarantees.md#if-the-file-system-cannot-exchange-names).

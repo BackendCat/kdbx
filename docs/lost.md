@@ -80,6 +80,8 @@ Every current value of your copies is still in MERGED or its history.
   two devices may have changed the same value. One is current, the other
   is in history. Dates come from the clocks of the devices. Check that the
   current one is right.
+- A date that **cannot be right** is later than now, or than the time
+  the file was saved. A clock was wrong, so the older edit may have won.
 - An entry **moved to the recycle bin**: look there before emptying it.
 - An **earlier version** is missing. It can be the only copy of an old
   password. Keep the original.
@@ -91,13 +93,15 @@ recover it. A history limit can account for a missing version.
 If the check may be empty, verify the originals. Two paths may lead
 to the same file, or one copy may already contain the whole result.
 
-**0 - Check any replacements if the copies may have merged before.**
+**0 - Read the passwords it names, if any.**
 All checked current fields and attachments are current in MERGED or
-still in its history. A count of replacements means the dates suggest
-a later edit. An earlier merge can leave the same history, even when
-the last password you typed is no longer current. Keep both copies.
-Run `./kdbx.sh lost --all result/A result/B result/MERGED` to see
-which values changed and the dates in UTC.
+still in its history, and the dates suggest a later edit where one was
+replaced. Each replaced password has a line. **If a password named here
+is the one you use now, take it back from history**: an earlier merge,
+or a clock that is some minutes wrong, can look like a later edit.
+`./kdbx.sh show --history result/MERGED --number 1` shows the versions
+of merged entry 1. Other protected fields are named too. The rest is
+counted, and `--all` shows each with the date in UTC.
 This includes notes, user names, addresses, titles and custom fields.
 Each value from source history also occurs somewhere in the result.
 
