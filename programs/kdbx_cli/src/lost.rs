@@ -379,13 +379,21 @@ impl CopyView<'_> {
         self.history(index).rev().find(|&i| self.items.vault.entries[i].version_of == Some(index))
     }
 
+    // Empty-file warnings need any matching attachment. Dating a change needs a unique one.
+    fn attachments_named<'a, 'n>(&'a self, index: usize, name: &'n [u8]) -> impl Iterator<Item = &'a [u8]> + 'n
+    where 'a: 'n {
+        let vault = &self.items.vault;
+        vault.entries[index].attachments.iter().filter(move |f| f.name == name).map(move |f| vault.binaries[f.binary])
+    }
+
     fn newly_empty(&self, index: usize, previous: usize, value: &Value<'_>) -> bool {
-        let current = &self.items.vault.entries[index];
         if value.attachment {
-            current.attachments.iter().any(|file| file.name == value.name && self.items.vault.binaries[file.binary].is_empty())
-                && value.at(self, previous).is_some_and(|bytes| !bytes.is_empty())
+            self.attachments_named(index, value.name).any(|bytes| bytes.is_empty())
+                && self.attachments_named(previous, value.name).any(|bytes| !bytes.is_empty())
         } else {
-            let old = &self.items.vault.entries[previous];
+            let vault = &self.items.vault;
+            let current = &vault.entries[index];
+            let old = &vault.entries[previous];
             old.fields.iter().any(|field| field.name == value.name && !field.value.is_empty())
                 && !current.fields.iter().any(|field| field.name == value.name && !field.value.is_empty())
         }
@@ -457,14 +465,13 @@ fn field_kind(field: &kdbx::EntryField) -> &'static str {
 impl Value<'_> {
     // A repeated name cannot identify a single value.
     fn at<'a>(&self, copy: &'a CopyView<'_>, index: usize) -> Option<&'a [u8]> {
-        let vault = &copy.items.vault;
-        let entry = &vault.entries[index];
         if self.attachment {
-            let mut matches = entry.attachments.iter().filter(|file| file.name == self.name);
-            let file = matches.next()?;
+            let mut matches = copy.attachments_named(index, self.name);
+            let bytes = matches.next()?;
             if matches.next().is_some() { return None; }
-            Some(vault.binaries[file.binary])
+            Some(bytes)
         } else {
+            let entry = &copy.items.vault.entries[index];
             let mut matches = entry.fields.iter().filter(|field| field.name == self.name);
             let field = matches.next()?;
             if matches.next().is_some() { return None; }

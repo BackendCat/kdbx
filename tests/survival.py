@@ -985,9 +985,9 @@ def edited(program):
 
 
 def repeated(program):
-    def save(path, refs, values, history):
+    def save(path, refs, values, history, *, same_name=False):
         def entry(numbers, old=""):
-            files = "".join(f'<Binary><Key>hidden-{i}</Key><Value Ref="{ref}"/></Binary>' for i, ref in enumerate(numbers))
+            files = "".join(f'<Binary><Key>hidden-{0 if same_name else i}</Key><Value Ref="{ref}"/></Binary>' for i, ref in enumerate(numbers))
             return f"<Entry><UUID>{identity(1)}</UUID>{files}{old}</Entry>"
 
         sub = f"<History>{entry(history)}</History>" if history else ""
@@ -1003,6 +1003,12 @@ def repeated(program):
     assert "attachment 1: current" in lines[1]
     assert "attachment 2: " + UNCLEAR + ", only in MERGED history" in lines[2]
     assert "attachment 3: " + UNCLEAR + ", missing" in lines[0]
+
+    # A nonempty match can be first or last among repeated names.
+    for refs, status in (([0, 0], 0), ([0, 1], 5), ([1, 0], 5), ([1, 1], 5)):
+        save("M", [0], [b"", b"map"], refs, same_name=True)
+        lines = lost(program, "M", single=True, password=b"pass\n", status=status)
+        assert sum("attachment 1 is now empty" in line for line in lines) == int(status == 5)
 
 
 def malformed(program):
