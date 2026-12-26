@@ -1,0 +1,21 @@
+from Prim.Native.Nat use ℕ
+from Rattle.aes.specs.Lemmas.CBC use one-cbc
+from Rattle.aes.specs.Lemmas.Ranges use from-bytes
+from Rattle.container.specs use IsCiphertext, IsPacked
+from Rattle.container.types use settings-Cipher as Cipher
+from std.Bool use Bool, false, true
+from std.List use List
+from std.Option use some-injective
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub one-ciphertext : (cipher : Cipher) (key text a b : List ℕ)
+    → IsCiphertext cipher key a text → IsCiphertext cipher key b text → a ≡ b
+one-ciphertext (Cipher.Aes256 iv) key text a b p q =
+    one-cbc key iv.now a b (from-bytes key p.3) (from-bytes iv.now p.2) p.1
+      (from-bytes a p.4) (from-bytes b q.4) (p.0 ∙ sym q.0)
+one-ciphertext (Cipher.ChaCha20 _) key text a b p q = p ∙ sym q
+
+pub one-packed : (flag : Bool) (packed a b : List ℕ)
+    → IsPacked flag packed a → IsPacked flag packed b → a ≡ b
+one-packed false packed a b p q = sym p ∙ q
+one-packed true packed a b p q = ap (λ it. it.0) (some-injective _ _ (sym p.2 ∙ q.2))

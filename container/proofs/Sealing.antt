@@ -141,7 +141,8 @@ sealing-encrypted-returns known =
     elim known.match-cipher.branch [
       | inl way ↦
           subst (λ cipher. IsCiphertext cipher key plain known.match-cipher.value) (sym way.in-Aes256.is)
-            (sym (way.value-is ∙ way.aes256_cbc_encrypt.ensures.value))
+            (sym (way.value-is ∙ way.aes256_cbc_encrypt.ensures.value), grind lengths,
+              grind with_elements, grind with_elements, grind with_elements)
       | inr way ↦
           subst (λ cipher. IsCiphertext cipher key plain known.match-cipher.value) (sym way.in-ChaCha20.is)
             (sym (ap (chacha20 key way.in-ChaCha20.field-0.now) (way.value-is ∙ way.chacha20.ensures.value)

@@ -19,7 +19,7 @@ from Rattle.gzip.specs use IsMember
 from Rattle.kdf.specs.Hmac use hmac
 from Rattle.sha256.specs use sha256
 from Rattle.sha512.specs use sha512
-from Rattle.xml.specs use Nested, is_space, written_all
+from Rattle.xml.specs use AreFormed, Nested, is_space, written_all
 from Rattle.xml.types use pieces-Attribute as Attribute, pieces-Piece as Piece, pieces-Tag as Tag
 from native.Bool use eqb
 from native.List use drop, get_elem?, length, take
@@ -276,6 +276,7 @@ IsXmlFile file key =
     (pieces : List Piece)
     × ((file ≡ written_all pieces) ⊎ (file ≡ BYTE_ORDER_MARK ++ written_all pieces))
     × Nested false [] pieces
+    × AreFormed pieces
     × IsXmlKey pieces key
 
 abbrev pub without_zeros : List ℕ → List ℕ
@@ -350,7 +351,9 @@ pub data IsSealed (codes : List ℕ) : (number : ℕ) (sealed text : List ℕ) �
 
 -- Decryption with AES is stated by encryption: `text` is what `plain` with its padding encrypts to.
 abbrev pub IsCiphertext : Cipher → (key plain text : List ℕ) → Type 0
-IsCiphertext (Cipher.Aes256 iv) key plain text = cbc key iv.now (plain ++ padding (length plain)) ≡ text
+IsCiphertext (Cipher.Aes256 iv) key plain text =
+    (cbc key iv.now (plain ++ padding (length plain)) ≡ text)
+    × (length iv.now ≡ 16) × AreBytes iv.now × AreBytes key × AreBytes plain
 IsCiphertext (Cipher.ChaCha20 nonce) key plain text = plain ≡ chacha20 key nonce.now text
 
 abbrev pub IsPacked : (is_packed : Bool) (packed content : List ℕ) → Type 0
