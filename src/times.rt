@@ -56,7 +56,7 @@ fn next_time(old: u64, now: u64) -> Result<u64, Error>
     Ok(after - YEAR_1970)
 }
 
-fn read(pieces: &[Piece<'_>], place: Within, name: &[u8]) -> Result<u64, Error>
+pub(crate) fn read(pieces: &[Piece<'_>], place: Within, name: &[u8]) -> Result<u64, Error>
     ensures { (old : _) → result ≡ Ok old → ReadsTime (texts_in place name.now pieces.now) old }
 {
     let Some(text) = text_in_place(pieces, place, name)? else { return Ok(0) };

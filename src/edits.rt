@@ -26,6 +26,7 @@ use super::places::{
 use super::settings::truth;
 use super::sizes::size_of;
 use super::standing::{Placed, Standing, Within, is_open, placed, stands_in, text_in_place};
+use super::times;
 use super::vault::{EntryField, Vault};
 use super::writing;
 use container::{Error, Feature, Place as Damage};
@@ -48,6 +49,7 @@ impl<'a> Document<'a> {
     /// Sets fields, keeping their order and protection. A missing field stays absent for an empty value.
     /// Returns None if the fields already agree. Otherwise the old entry joins the history before the
     /// oldest versions go to meet the limits. Both now and modified count seconds from 1970.
+    /// The clock is an input. If modified is ahead, the caller can wait before sharing the file with other editors.
     pub fn set_fields(
         &self,
         entry: usize,
@@ -62,6 +64,7 @@ impl<'a> Document<'a> {
         let before = self.view()?;
         self.refuse_unknown_inside(entry)?;
         if unchanged(&before, entry, &fields).ok_or(Error::NotThere)? {
+            self.check_unchanged(entry, &fields)?;
             return Ok(None);
         }
 
@@ -245,6 +248,20 @@ impl<'a> Document<'a> {
         let elements = outline(&pieces)?;
         let oldest = *versions(&elements, entry)?.first().ok_or(DAMAGED)?;
         self.with_dropped(&pieces, oldest.start, oldest.end.saturating_add(1), entry)
+    }
+
+    // A match with the first of two fields is ambiguous. Keep the same refusals as a write.
+    fn check_unchanged(&self, entry: usize, fields: &[EntryField]) -> Result<(), Error> {
+        let pieces = self.pieces()?;
+        let elements = outline(&pieces)?;
+        let own = found(&elements, Within::Entry(entry))?;
+        for field in fields {
+            field_named(&pieces, &elements, &own, &field.name)?;
+        }
+        for name in [&MODIFIED as &[u8], &ACCESSED, &MOVED] {
+            times::read(&pieces, Within::Times(entry), name)?;
+        }
+        Ok(())
     }
 
     fn with_fields(&self, entry: usize, fields: &[EntryField]) -> Result<Document<'a>, Error>

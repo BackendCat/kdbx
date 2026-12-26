@@ -154,6 +154,7 @@ def every_refusal():
     for character in "\x00\x01\x1b\ufffe":
         refused(f"the character {ord(character)}", made_up(), "character", ("set", 0, [("Password", character, True)]))
     as_text = f"<Group><Name>g</Name><Entry><Times><LastModificationTime>2020-01-01T00:00:00Z</LastModificationTime></Times>{string('Title', 't')}</Entry></Group>"
+    refused("a time as text with no fields", content(document(as_text), []), "unsupported-text-time", ("set", 0, []))
     refused("a time as text", content(document(as_text), []), "unsupported-text-time", ("set", 0, [("Title", "changed", False)]))
 
 
@@ -224,6 +225,7 @@ def two_fields_of_one_name():
     twice = whole.replace(b"<Entry>", b"<Entry>" + string("Same", "1").encode() + string("Same", "2").encode(), 1)
     payload = content(twice, [b"attached"])
     refused("one of two fields of a name", payload, "unsupported-two-fields", ("set", 0, [("Same", "x", False)]))
+    refused("the first of two matches", payload, "unsupported-two-fields", ("set", 0, [("Same", "1", False)]))
     edited("beside two fields of a name", payload, ("set", 0, [("Title", "x", False)]), by_keepassxc=False)
 
 
