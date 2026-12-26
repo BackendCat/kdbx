@@ -262,11 +262,13 @@ fn or_taken(renamed: Renamed) -> io::Result<()> {
 }
 
 /// Seconds since 1970 as a date and a time of UTC: 20261225-062001.
-fn stamp(seconds: u64) -> String {
+pub fn stamp(seconds: u64) -> String {
     const DAY: u64 = 24 * 60 * 60;
     let (mut days, time) = (seconds / DAY, seconds % DAY);
     let is_leap = |year: u64| (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
-    let mut year = 1970;
+    // An entry can be dated hundreds of billions of years ahead. The Gregorian calendar repeats every 400 years.
+    let mut year = 1970 + (days / 146097) * 400;
+    days %= 146097;
     while days >= if is_leap(year) { 366 } else { 365 } {
         days -= if is_leap(year) { 366 } else { 365 };
         year += 1;

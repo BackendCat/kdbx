@@ -157,8 +157,8 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
             let kept = if edit.replaced_dropped { "removed" } else { "kept" };
             let mut report = format!("{path}\nearlier versions removed: {}. The version just replaced was {kept}.", edit.dropped);
             if edit.modified > clock {
-                let ahead = edit.modified - clock;
-                report.push_str(&format!("\nthe entry is {ahead} s ahead of the clock. Wait longer than that before editing in another program."));
+                let date = saving::stamp(edit.modified);
+                report.push_str(&format!("\nthe entry is ahead of the clock. An edit in another program can be lost in a merge. Wait until after {date} UTC."));
             }
             (edit.document, "the entry was changed", report)
         }

@@ -64,9 +64,12 @@ def rollback():
         shutil.copyfile(A, B)
         output = edit(B, "after")
         check("one second past the old time", versions(B)[0].mtime.timestamp(), FUTURE + 1)
-        check("warning on a clock rollback", "ahead" in output, True)
+        check("warning on a clock rollback", "ahead" in output and "after 20360718-132001 UTC" in output, True)
         for target in both():
             check(f"rollback into {target.name} with {slots} slots", passwords(MERGED), ["after", BASE])
+
+    fixture(FUTURE + 146097 * 86400)
+    check("a full calendar cycle ahead", "after 24360718-132001 UTC" in edit(A, "later"), True)
 
 
 def empty():
