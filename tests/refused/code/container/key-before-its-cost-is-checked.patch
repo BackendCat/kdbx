@@ -20,6 +20,6 @@ Refused: goal transformed-requires-clause-cheap
 +    }
 +}
 +
- fn decrypted(cipher: Cipher, key: &[u8; 32], text: &[u8]) -> Result<Vec<u8>, Error>
-     ensures { (plain : _) → result ≡ Ok plain → specs.IsCiphertext cipher key.now plain text.now }
-     ensures accepts { (e plain : _) → result ≡ Err e → specs.IsCiphertext cipher key.now plain text.now → ⊥ }
+ fn decrypted(cipher: Cipher, key: &[u8; 32], mut text: Vec<u8>) -> Result<Vec<u8>, Error>
+     ensures { (plain : _) → result ≡ Ok plain → specs.IsCiphertext cipher key.now plain text }
+     ensures accepts { (e plain : _) → result ≡ Err e → specs.IsCiphertext cipher key.now plain text → ⊥ }

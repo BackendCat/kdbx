@@ -135,8 +135,7 @@ open_container-returns-in_err-packed-clause-refuses_only_bad known e a content f
         (known.keys-keys.ensures.codes ∙ ap (codes_key s.seed.now) known.transformed-transformed.ensures.value)
         (known.keys-keys.ensures.cipher ∙ ap (cipher_key s.seed.now) known.transformed-transformed.ensures.value) in
     let actual = known.in_ok-text.field-0 in
-    let equal : known.deref-2.result.now ≡ text = (grind with_elements)
-          ∙ one-sealed codes codes 0 0 sealed.now sealed.now actual text
+    let equal : actual ≡ text = one-sealed codes codes 0 0 sealed.now sealed.now actual text
               (known.read_blocks-text.ensures.value actual known.in_ok-text.is) blocks refl in
     let expected = subst (IsCiphertext s.cipher key packed) (sym equal) cipher in
     absurd (known.decrypted-packed.ensures.accepts known.in_err-packed.field-0 packed known.in_err-packed.is expected)
@@ -163,12 +162,11 @@ open_container-returns-in_err-content-clause-refuses_only_bad known e a content 
         (known.keys-keys.ensures.codes ∙ ap (codes_key s.seed.now) known.transformed-transformed.ensures.value)
         (known.keys-keys.ensures.cipher ∙ ap (cipher_key s.seed.now) known.transformed-transformed.ensures.value) in
     let actual = known.in_ok-text.field-0 in
-    let equal : known.deref-2.result.now ≡ text = (grind with_elements)
-          ∙ one-sealed codes codes 0 0 sealed.now sealed.now actual text
+    let equal : actual ≡ text = one-sealed codes codes 0 0 sealed.now sealed.now actual text
               (known.read_blocks-text.ensures.value actual known.in_ok-text.is) blocks refl in
     let expected = subst (IsCiphertext s.cipher key packed) (sym equal) cipher in
     let plain = known.in_ok-packed.field-0 in
-    let same = one-ciphertext s.cipher key known.deref-2.result.now packed plain expected
+    let same = one-ciphertext s.cipher key actual packed plain expected
           (known.decrypted-packed.ensures.value plain known.in_ok-packed.is) in
     absurd (known.unpacked-content.ensures.accepts known.in_err-content.field-0 content known.in_err-content.is
       (subst (λ it. IsPacked s.is_packed it content) same compressed) size)
