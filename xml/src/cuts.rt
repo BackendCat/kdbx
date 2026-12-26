@@ -30,6 +30,7 @@ pub fn is_in(class: Class, byte: u8) -> bool
 
 /// The longest front of `text` that is all of this class, and what is behind it.
 pub fn split_while(text: &[u8], class: Class) -> (&[u8], &[u8])
+    ensures cut { specs.scan class text.now ≡ (result.0.now, result.1.now) }
     ensures all { text.now ≡ result.0.now ++ result.1.now }
     ensures within { specs.AllIn class result.0.now }
     ensures longest { (byte : ℕ) → item_at result.1.now 0 ≡ Some byte → specs.is_in class byte ≡ false }
@@ -52,8 +53,10 @@ pub fn behind<'a>(text: &'a [u8], mark: &[u8]) -> Option<&'a [u8]>
 
 /// What is before the first `mark`, and what is behind it.
 pub fn split_at<'a>(text: &'a [u8], mark: &[u8]) -> Option<(&'a [u8], &'a [u8])>
+    ensures first { (it : _) → result ≡ Some it → specs.First text.now mark.now it.0.now it.1.now }
+    ensures missing { result ≡ None → (a b : _) → specs.First text.now mark.now a b → ⊥ }
     requires { 0 < length mark.now }
-    ensures {
+    ensures value {
         (parts : _) → result ≡ Some parts
             → (text.now ≡ parts.0.now ++ mark.now ++ parts.1.now) × specs.Lacks mark.now parts.0.now
     }

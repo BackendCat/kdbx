@@ -4,6 +4,8 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_drop, at_take, drop_next
 from Rattle.xml.crate.needs use
+    cuts-split_at-returns-clause-missing-goal,
+    cuts-split_while-returns-clause-cut-goal, cuts-split_at-returns-in-Some-clause-first-goal,
     cuts-behind-returns-clause-found-goal, cuts-split_at-returns-in-Some-goal,
     cuts-split_while-returns-clause-all-goal, cuts-split_while-returns-clause-longest-goal,
     cuts-split_while-returns-clause-within-goal, pieces-attribute-returns-clause-all-goal,
@@ -11,13 +13,13 @@ from Rattle.xml.crate.needs use
     pieces-read_within-loop-rest-smaller-goal, pieces-read_within-returns-clause-nested-goal,
     pieces-tag-loop-rest-preserved-goal
 from Rattle.xml.specs use
-    AllIn, AreAttributes, AreFormed, Fits, IsAttribute, IsFormed, IsName, Lacks, Nested, has_started, is_in,
+    scan, AllIn, AreAttributes, AreFormed, Fits, IsAttribute, IsFormed, IsName, Lacks, Nested, has_started, is_in,
     open_after, weight, weight_of_all, written, written_all, written_attribute, written_attributes
-from Rattle.xml.specs.Lemmas.Steps use attribute-is, attributes-next, each-next, get_elem?-map, lacks, pieces-next, sign-is, some-around, weights-next, written-some
+from Rattle.xml.specs.Lemmas.Steps use scanned, attribute-is, attributes-next, each-next, get_elem?-map, lacks, pieces-next, sign-is, some-around, weights-next, written-some
 from Rattle.xml.types use cuts-Class as Class, pieces-Attribute as Attribute, pieces-Piece as Piece
 from native.Bool use eqb
 from native.List use
-    drop, get_elem?, length, length-append, length-map, length-take, lengths, map-take, take, take-append-drop, take_of_length-le
+    drop, drop_left, get_elem?, length, length-append, length-map, length-take, lengths, map-take, take, take-append-drop, take_of_length-le
 from std.Bool use Bool, false, true
 from std.List use List, [], append-nil, append_assoc, map, map-append, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
@@ -289,3 +291,21 @@ pieces-fits-returns known fitting =
             | inr it ↦ subst (Fits started names) (sym it.is) tt
           ]
     ]
+
+pub cuts-split_while-returns-clause-cut {𝓁} : cuts-split_while-returns-clause-cut-goal {𝓁}
+cuts-split_while-returns-clause-cut known =
+    let c = known.args.class in
+    ap (scan c) (cuts-split_while-returns-clause-all known)
+    ∙ scanned c known.split_at.result.0.now known.split_at.result.1.now
+        (cuts-split_while-returns-clause-within known) (cuts-split_while-returns-clause-longest known)
+
+pub cuts-split_at-returns-in-Some-clause-first {𝓁} : cuts-split_at-returns-in-Some-clause-first-goal {𝓁}
+cuts-split_at-returns-in-Some-clause-first known parts found =
+    let whole = (cuts-split_at-returns-in-Some known parts found).0 in
+    (whole ∙ append_assoc parts.0.now known.args.mark.now parts.1.now,
+      λ j small. known.loop-i.invariant j (grind (lengths, small)))
+
+pub cuts-split_at-returns-clause-missing {𝓁} : cuts-split_at-returns-clause-missing-goal {𝓁}
+cuts-split_at-returns-clause-missing known _ a b first =
+    known.loop-i.invariant (length a) (grind (lengths, first.0)) b
+      (ap (drop (length a)) first.0 ∙ drop_left a (known.args.mark.now ++ b))

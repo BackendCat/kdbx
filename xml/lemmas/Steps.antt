@@ -2,13 +2,13 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.xml.specs use
-    AllIn, AreAttributes, AreFormed, Fits, IsAttribute, IsFormed, Lacks, Nested, has_started, is_in,
+    First, scan, AllIn, AreAttributes, AreFormed, Fits, IsAttribute, IsFormed, Lacks, Nested, has_started, is_in,
     open_after, weight, weight_of_all, written, written_all, written_attribute, written_attributes
 from Rattle.xml.types use
     cuts-Class as Class, pieces-Attribute as Attribute, pieces-Piece as Piece
 from native.Bool use eqb
 from native.List use drop, drop_left, elements, get_elem?, length, length-append, length-take_of_le, lengths, take, take_left
-from std.Bool use Bool, false, true
+from std.Bool use Bool, cond, false, true
 from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
 from std.Option use none, some
@@ -118,3 +118,24 @@ pub get_elem?-map {ℓ} : {A : Type ℓ} (name_of : A → List ℕ) (around : Li
 get_elem?-map name_of [] i item is_item = grind only is_item
 get_elem?-map name_of (first ∷ rest) zero item is_item = ap (λ it. elim it [ some x ↦ some (name_of x) | none ↦ none ]) is_item
 get_elem?-map name_of (first ∷ rest) (suc i) item is_item = get_elem?-map name_of rest i item is_item
+
+pub scanned : (c : Class) (xs ys : List ℕ) → AllIn c xs
+    → ((b : ℕ) → get_elem? ys 0 ≡ some b → is_in c b ≡ false)
+    → scan c (xs ++ ys) ≡ (xs, ys)
+scanned c [] [] _ _ = refl
+scanned c [] (b ∷ bs) _ stops =
+    let more = scan c bs in ap (λ it. cond it (b ∷ more.0, more.1) ([], b ∷ bs)) (stops b refl)
+scanned c (x ∷ xs) ys all stops =
+    let more = scan c (xs ++ ys) in
+    ap (λ it. cond it (x ∷ more.0, more.1) ([], x ∷ (xs ++ ys))) (all 0 x refl)
+    ∙ ap (λ it. (x ∷ it.0, it.1)) (scanned c xs ys (λ i. all (suc i)) stops)
+
+pub first-equal : (text mark a b c d : List ℕ) → First text mark a b → First text mark c d → (a ≡ c) × (b ≡ d)
+first-equal text mark a b c d p q =
+    let left = ap (drop (length a)) p.0 ∙ drop_left a (mark ++ b) in
+    let right = ap (drop (length c)) q.0 ∙ drop_left c (mark ++ d) in
+    let size : length a ≡ length c =
+          omega only ((λ (small : length a < length c). q.1 (length a) small b left), (λ (small : length c < length a). p.1 (length c) small d right)) in
+    (sym (take_left a (mark ++ b)) ∙ ap (take (length a)) (sym p.0)
+      ∙ ap (λ n. take n text) size ∙ ap (take (length c)) q.0 ∙ take_left c (mark ++ d),
+     sym (drop_left mark b) ∙ ap (drop (length mark)) (sym left ∙ ap (λ n. drop n text) size ∙ right) ∙ drop_left mark d)

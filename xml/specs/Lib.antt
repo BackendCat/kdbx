@@ -10,10 +10,10 @@ from Rattle.xml.types use
     cuts-Class as Class, pieces-Attribute as Attribute, pieces-Piece as Piece, pieces-Tag as Tag
 from native.Bool use eqb
 from native.List use drop, get_elem?, length, take
-from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌, ◌⊎◌
-from std.Option use some
+from std.Option use some, none
 from std.Path use ◌≡◌
 from RattleGenerated.Prelude use ⊤
 
@@ -203,3 +203,15 @@ pub data Means : (text meant : List ℕ) → Type 0 where
       → IsAllowed code
       → Means text meant
       → Means (38 ∷ (name ++ [ 59 ] ++ text)) (encode code ++ meant)
+
+-- Cuts as made by the reader. In particular the run ends at the first
+-- byte outside its class, and the delimiter is the first one.
+abbrev pub scan : Class → List ℕ → List ℕ × List ℕ
+scan c [] = ([], [])
+scan c (x ∷ xs) =
+    let more = scan c xs in cond (is_in c x) (x ∷ more.0, more.1) ([], x ∷ xs)
+
+abbrev pub First : (text mark before rest : List ℕ) → Type 0
+First text mark before rest =
+    (text ≡ before ++ (mark ++ rest))
+    × ((j : ℕ) → j < length before → (after : List ℕ) → drop j text ≢ mark ++ after)
