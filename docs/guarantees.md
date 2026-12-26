@@ -79,7 +79,7 @@ save of 4 GiB or more now returns an error. The usual content limit stays at 512
 | Two saves by kdbx at once: both changes are there, or one is refused | tests with a held lock | `saving.py: who_else` |
 | FILE changed, or closed to others, while the password was typed or the new file was written: refused, the other change stays | tests | `saving.py: who_else`, `rights` |
 | Whatever another program puts at FILE during a save is still in the folder afterwards | tests | `saving.py: another_save_at_any_moment`, `writers_in_progress` |
-| While KeePassXC has FILE open, or KeePass with its lock file, no save takes place | tests | `saving.py: who_else` |
+| If either known lock file of KeePassXC or KeePass is present at the check, kdbx refuses to save | tests | `saving.py: who_else` |
 | KeePassXC reads a changed file as it reads the same change made by hand | tests | `edits.py: edited` |
 | A file that KeePassXC wrote, with history, attachments and custom data, can be changed here, and KeePassXC gives the attachment back | tests | `whole.py: written_by_keepassxc` |
 | In KeePassXC 2.8.0 a later local edit wins over its own ancestor in either merge order, including two changes within one second and a clock rollback | tests | `revisions.py: linear`, `rollback`, `whole.py: merged` |
@@ -88,11 +88,27 @@ save of 4 GiB or more now returns an error. The usual content limit stays at 512
 
 ## Two computers
 
-**Keep both originals, including any conflict copy, outside sync.** Close other editors and pause sync first. Merge into a third copy.
+**Keep both originals, including any conflict copy, until you have checked each entry changed on either side and its history.**
+Pause sync and put the originals outside sync. Save any outstanding edits separately, then close editors on both computers.
+An editor left open with yesterday's file can overwrite today's changes. A local lock cannot prevent that.
+
+Merge into a third copy.
 A successful merge, even one that reports no changes, can silently omit a password, an earlier version or an attachment.
 Two computers can change the same entry in the same second. Even successive edits in KeePassXC can share a second.
-Different current times do not rule out a tie in history. An edit of a restored copy can pair a new user name with an old password.
-The missing value may be absent from history and every `.bak`, since a backup is the file *before* a save.
+**Even changes to different fields at different times can lose a password.** An edit of a restored copy can pair a new user name
+with an old password. The missing value may be absent from history and every `.bak`, since a backup is the file *before* a save.
+
+For example, start with one entry with no history. On A change its password. A second or more later, on B change only its notes.
+In KeePassXC 2.8.0, merging in either direction gave B's notes with the old password. We reopened the results.
+
+| History limit in entries | Where A's new password was in this example |
+|---|---|
+| Unlimited (`-1`) | Gone, even from history |
+| 1 | Gone, even from history |
+| 2 | In history only |
+| 10 | In history only |
+
+No limit guarantees recovery. Check the actual contents of all three files.
 
 | What to check | Why |
 |---|---|
@@ -129,6 +145,9 @@ cmp B.scan merged.scan
 
 A difference needs a decision about which versions to keep. These commands cannot check historical attachment bytes or
 unknown extensions. Keep the originals until you can account for everything you need from both, including those pieces.
+
+The separate test `tests/year.py` compares the program's current and earlier fields with the contents of each copy.
+It does not assume a merge kept both changes.
 
 ## If a save stops
 
