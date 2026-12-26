@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use bit_and, bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.aes.crate.given use
-    chaining-aes256_cbc_encrypt-given, chaining-all_are-given, chaining-whole_blocks-given, inverse-decrypt_four-given,
+    chaining-aes256_cbc_encrypt-given, chaining-all_are-given, chaining-in_place-given, inverse-decrypt_four-given,
     inverse-undo_affine-given, repeated-aes256_repeated-given, cipher-encrypt_four-given, columns-combined-given, columns-mix_columns-given,
     columns-mix_unshifted_columns-given, counter-aes256_ctr-given, counter-counters-given,
     counter-xor-given, keys-expanded_128-given, keys-expanded_256-given, keys-in_all_lanes-given,
@@ -236,14 +236,15 @@ chaining-aes256_cbc_encrypt = record {
   loop-rest-measure = λ now. length now.rest;
 }
 
-abbrev pub chaining-whole_blocks {𝓁} : chaining-whole_blocks-given {𝓁, _}
-chaining-whole_blocks = record {
+abbrev pub chaining-in_place {𝓁} : chaining-in_place-given {𝓁, _}
+chaining-in_place = record {
   loop-rest = λ now.
-      let done = length now.plain in
+      (plain : List ℕ) × (let done = length plain in
       (done % 16 ≡ 0)
-      × (done + length now.rest.now ≡ length now.text.now)
-      × (now.rest.now ≡ drop done now.text.now)
-      × IsChainedTo now.key.now now.iv.now now.text.now now.plain now.previous;
+      × (done + length now.rest.old ≡ length now.args.text.old)
+      × (now.rest.old ≡ drop done now.args.text.old)
+      × IsChainedTo now.key.now now.iv.now now.args.text.old plain now.previous
+      × (now.args.text.new ≡ plain ++ now.rest.new));
   loop-rest-measure = λ now. length now.rest;
 }
 

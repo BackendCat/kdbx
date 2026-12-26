@@ -11,6 +11,6 @@ allowances = [
   ("chaining::aes256_cbc_encrypt", allocations),
   ("chaining::padded", allocations),
   ("chaining::aes256_cbc_decrypt", allocations),
-  ("chaining::whole_blocks", allocations),
+  ("chaining::aes256_cbc_decrypt_owned", allocations),
   ("counter::aes256_ctr", allocations),
 ]

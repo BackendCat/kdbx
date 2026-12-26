@@ -15,7 +15,7 @@ mod repeated;
 mod sbox;
 mod state;
 
-pub use chaining::{aes256_cbc_decrypt, aes256_cbc_encrypt};
+pub use chaining::{aes256_cbc_decrypt, aes256_cbc_decrypt_owned, aes256_cbc_encrypt};
 pub use cipher::aes128_block;
 pub use counter::aes256_ctr;
 pub use repeated::aes256_repeated;

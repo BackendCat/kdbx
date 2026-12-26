@@ -3,15 +3,15 @@ from RattleGenerated.Prelude use ThisTarget
 mod Chaining ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.aes.crate.needs use
-    chaining-aes256_cbc_decrypt-returns-then-not-all_are-clause-accepts-goal,
-    chaining-aes256_cbc_decrypt-returns-then-count-gt16-clause-accepts-goal,
-    chaining-aes256_cbc_decrypt-returns-then-len-ne0-clause-accepts-goal,
+    chaining-aes256_cbc_decrypt_owned-returns-then-not-all_are-clause-accepts-goal,
+    chaining-aes256_cbc_decrypt_owned-returns-then-count-gt16-clause-accepts-goal,
+    chaining-aes256_cbc_decrypt_owned-returns-then-len-ne0-clause-accepts-goal,
     chaining-all_are-returns-then-byte-wanted-clause-accepts-goal,
-    chaining-aes256_cbc_decrypt-returns-goal, chaining-aes256_cbc_encrypt-loop-rest-init-goal,
+    chaining-aes256_cbc_decrypt_owned-returns-goal, chaining-aes256_cbc_encrypt-loop-rest-init-goal,
     chaining-aes256_cbc_encrypt-loop-rest-preserved-goal, chaining-aes256_cbc_encrypt-returns-goal,
     chaining-encrypted-returns-goal, chaining-padded-returns-goal, chaining-all_are-loop-byte-preserved-goal,
-    chaining-whole_blocks-loop-rest-init-goal, chaining-whole_blocks-loop-rest-preserved-goal,
-    chaining-whole_blocks-returns-goal, repeated-aes256_repeated-loop-done-init-goal,
+    chaining-in_place-loop-rest-init-goal, chaining-in_place-loop-rest-preserved-goal, chaining-in_place-returns-goal,
+    repeated-aes256_repeated-loop-done-init-goal,
     repeated-aes256_repeated-loop-done-preserved-goal, repeated-aes256_repeated-returns-goal
 from Rattle.aes.specs.Aes128 use after_rounds
 from Rattle.aes.specs.Chaining use cbc, chained, padding
@@ -121,33 +121,31 @@ chaining-all_are-loop-byte-preserved known =
     (λ behind. known.loop-byte.invariant.0 (front ∙ ap (λ it. known.args.wanted ∷ it) behind ∙ sym size),
       λ all. tail-eq_of_cons-eq (sym front ∙ known.loop-byte.invariant.1 all ∙ size))
 
-pub chaining-whole_blocks-loop-rest-init {𝓁} : chaining-whole_blocks-loop-rest-init-goal {𝓁}
-chaining-whole_blocks-loop-rest-init known =
-    let none : known.with_capacity-plain.result ≡ [] = known.with_capacity-plain.ensures.value in
-    rw none (refl, omega, refl, λ behind count. ap (chained known.args.key.now known.args.iv.now behind) omega)
+pub chaining-in_place-loop-rest-init {𝓁} : chaining-in_place-loop-rest-init-goal {𝓁}
+chaining-in_place-loop-rest-init known =
+    ([], (refl, omega, refl, (λ behind count. ap (chained known.args.key.now known.args.iv.now behind) omega), refl))
 
-pub chaining-whole_blocks-loop-rest-preserved {𝓁} : chaining-whole_blocks-loop-rest-preserved-goal {𝓁}
-chaining-whole_blocks-loop-rest-preserved known =
+pub chaining-in_place-loop-rest-preserved {𝓁} : chaining-in_place-loop-rest-preserved-goal {𝓁}
+chaining-in_place-loop-rest-preserved known =
     let key = known.args.key.now in
     let iv = known.args.iv.now in
-    let text = known.args.text.now in
-    let plain = known.loop-rest.plain in
+    let text = known.args.text.old in
+    let (plain, (whole, all, rest_is, so_far, split)) = known.loop-rest.invariant in
     let previous = known.loop-rest.previous in
-    let rest = known.loop-rest.rest.now in
-    let chunk = known.in-Some.field-0.0.now in
+    let rest = known.loop-rest.rest.old in
+    let chunk = known.borrow-copy_from_slice.new in
     let decrypted = known.decrypt_four.result in
-    let (whole, all, rest_is, so_far) = known.loop-rest.invariant in
     let enough : 64 ≤ length rest = grind in
     let chunk_is : chunk ≡ take 64 rest = grind in
-    let after_is : known.in-Some.field-0.1.now ≡ drop 64 rest = grind in
+    let after_is : known.split_at_mut-front.result.1.old ≡ drop 64 rest = grind in
     let out : known.xor.result ≡ xor decrypted (previous ++ chunk) =
       known.xor.ensures.value
       ∙ ap (xor decrypted) known.shifted.ensures.value
       ∙ mask-cut 48 decrypted previous chunk omega in
-    let now : known.borrow-extend_from_slice.new ≡ plain ++ xor decrypted (previous ++ chunk) =
-      grind (with_lists, out) in
-    let new_previous : known.borrow-copy_from_slice.new ≡ drop 64 (previous ++ chunk) =
-      let cut : known.borrow-copy_from_slice.new ≡ drop 48 chunk = grind with_elements in
+    let more = known.borrow-copy_from_slice-2.new in
+    let now : more ≡ xor decrypted (previous ++ chunk) = grind (with_elements, out) in
+    let new_previous : known.borrow-copy_from_slice-3.new ≡ drop 64 (previous ++ chunk) =
+      let cut : known.borrow-copy_from_slice-3.new ≡ drop 48 chunk = grind with_elements in
       let left : 64 - length previous ≡ 48 = omega in
       cut
       ∙ sym (drop-append 64 previous chunk
@@ -157,34 +155,36 @@ chaining-whole_blocks-loop-rest-preserved known =
       λ lane inside.
         sym (cipher-is key (part decrypted lane))
         ∙ known.decrypt_four.ensures.value (expanded key) known.expanded_256-keys.ensures.value lane inside in
-    let size : length known.borrow-extend_from_slice.new ≡ length plain + 64 = grind lengths in
-    let whole_now : length known.borrow-extend_from_slice.new % 16 ≡ 0 = omega in
-    let all_now : length known.borrow-extend_from_slice.new + length known.in-Some.field-0.1.now ≡ length text =
+    let size : length (plain ++ more) ≡ length plain + 64 = grind lengths in
+    let whole_now : length (plain ++ more) % 16 ≡ 0 = omega in
+    let all_now : length (plain ++ more) + length known.split_at_mut-front.result.1.old ≡ length text =
       omega (ap length after_is ∙ length-drop 64 rest) in
-    (whole_now, all_now,
+    (plain ++ more, (whole_now, all_now,
       after_is
       ∙ ap (drop 64) rest_is
       ∙ drop-drop 64 (length plain) text
       ∙ ap (λ n. drop n text) (sym size),
       rw (now, new_previous)
         (grown key iv text plain previous decrypted chunk 4 omega whole omega omega
-          (chunk_is ∙ ap (take 64) rest_is) are so_far))
+          (chunk_is ∙ ap (take 64) rest_is) are so_far),
+      split ∙ ap (λ it. plain ++ it) (known.end-rest ∙ known.split_at_mut-front.ensures.writes_back
+        ∙ (λ i. known.end-front i ++ known.end-after i))
+      ∙ sym (append_assoc plain more _)))
 
-pub chaining-whole_blocks-returns {𝓁} : chaining-whole_blocks-returns-goal {𝓁}
-chaining-whole_blocks-returns known =
+pub chaining-in_place-returns {𝓁} : chaining-in_place-returns-goal {𝓁}
+chaining-in_place-returns known =
     let key = known.args.key.now in
     let iv = known.args.iv.now in
-    let text = known.args.text.now in
-    let plain = known.loop-rest.plain in
+    let text = known.args.text.old in
+    let (plain, (whole, all, rest_is, so_far, split)) = known.loop-rest.invariant in
     let previous = known.loop-rest.previous in
-    let rest = known.loop-rest.rest.now in
+    let rest = known.loop-rest.rest.old in
     let last = known.borrow-index.new in
     let decrypted = known.decrypt_four-2.result in
     let behind = drop (length rest) last in
     let count = length rest in
     let n = count / 16 in
     let front = take count decrypted in
-    let (whole, all, rest_is, so_far) = known.loop-rest.invariant in
     let few : count < 64 = grind in
     let multiple : 16 * n ≡ count = omega known.requires in
     let last_is : last ≡ rest ++ behind =
@@ -195,8 +195,8 @@ chaining-whole_blocks-returns known =
         known.xor-last.ensures.value
         ∙ ap (xor decrypted) (known.shifted-2.ensures.value ∙ ap (λ it. previous ++ take 48 it) last_is))
       ∙ front-mask decrypted previous rest behind omega omega in
-    let now : known.borrow-extend_from_slice-2.new ≡ plain ++ xor front (previous ++ rest) =
-      let added : known.borrow-extend_from_slice-2.new ≡ plain ++ take count known.xor-last.result =
+    let now : known.args.text.new ≡ plain ++ xor front (previous ++ rest) =
+      let added : known.args.text.new ≡ plain ++ take count known.xor-last.result =
         grind (with_elements, with_lists) in
       added ∙ ap (λ it. plain ++ it) out in
     let are : AreDecrypted key 4 decrypted (rest ++ behind) =
@@ -206,14 +206,14 @@ chaining-whole_blocks-returns known =
         ∙ ap (λ it. part it lane) last_is in
     let here : rest ≡ take (16 * n) (drop (length plain) text) =
       sym (take_of_length-le rest {i = 16 * n} omega) ∙ ap (take (16 * n)) rest_is in
-    let size : length known.borrow-extend_from_slice-2.new ≡ length text = grind lengths in
-    chained-all key iv text known.borrow-extend_from_slice-2.new (drop (16 * n) (previous ++ rest)) size
+    let size : length known.args.text.new ≡ length text = grind lengths in
+    chained-all key iv text known.args.text.new (drop (16 * n) (previous ++ rest)) size
       (rw now
         (grown key iv text plain previous front rest n omega whole (length-take count decrypted ∙ omega) omega here
           (front-decrypted key n 4 decrypted rest behind omega omega are) so_far))
 
-pub chaining-aes256_cbc_decrypt-returns {𝓁} : chaining-aes256_cbc_decrypt-returns-goal {𝓁}
-chaining-aes256_cbc_decrypt-returns known plain found =
+pub chaining-aes256_cbc_decrypt_owned-returns {𝓁} : chaining-aes256_cbc_decrypt_owned-returns-goal {𝓁}
+chaining-aes256_cbc_decrypt_owned-returns known plain found =
     let all = known.whole_blocks-plain.result in
     let missing = known.element-value.value in
     let end = known.end.result in
@@ -294,15 +294,15 @@ chaining-all_are-returns-then-byte-wanted-clause-accepts known _ same =
     let all = sym first ∙ known.loop-byte.invariant.1 same ∙ ap (λ it. replicate (length it) known.args.wanted) first in
     known.if-byte-wanted.is (head-eq_of_cons-eq all)
 
-pub chaining-aes256_cbc_decrypt-returns-then-len-ne0-clause-accepts {𝓁} : chaining-aes256_cbc_decrypt-returns-then-len-ne0-clause-accepts-goal {𝓁}
-chaining-aes256_cbc_decrypt-returns-then-len-ne0-clause-accepts known _ plain small encrypted =
+pub chaining-aes256_cbc_decrypt_owned-returns-then-len-ne0-clause-accepts {𝓁} : chaining-aes256_cbc_decrypt_owned-returns-then-len-ne0-clause-accepts-goal {𝓁}
+chaining-aes256_cbc_decrypt_owned-returns-then-len-ne0-clause-accepts known _ plain small encrypted =
     let key = known.args.key.now in
     let iv = known.args.iv.now in
     let size = sym (ap length encrypted) ∙ padded-size key iv plain in
     grind (lengths, size)
 
-pub chaining-aes256_cbc_decrypt-returns-then-count-gt16-clause-accepts {𝓁} : chaining-aes256_cbc_decrypt-returns-then-count-gt16-clause-accepts-goal {𝓁}
-chaining-aes256_cbc_decrypt-returns-then-count-gt16-clause-accepts known _ plain small encrypted =
+pub chaining-aes256_cbc_decrypt_owned-returns-then-count-gt16-clause-accepts {𝓁} : chaining-aes256_cbc_decrypt_owned-returns-then-count-gt16-clause-accepts-goal {𝓁}
+chaining-aes256_cbc_decrypt_owned-returns-then-count-gt16-clause-accepts known _ plain small encrypted =
     let key = known.args.key.now in
     let iv = known.args.iv.now in
     let out = known.whole_blocks-plain.result in
@@ -314,8 +314,8 @@ chaining-aes256_cbc_decrypt-returns-then-count-gt16-clause-accepts known _ plain
     let size = last-count plain out count same (grind with_elements) in
     grind size
 
-pub chaining-aes256_cbc_decrypt-returns-then-not-all_are-clause-accepts {𝓁} : chaining-aes256_cbc_decrypt-returns-then-not-all_are-clause-accepts-goal {𝓁}
-chaining-aes256_cbc_decrypt-returns-then-not-all_are-clause-accepts known _ plain small encrypted =
+pub chaining-aes256_cbc_decrypt_owned-returns-then-not-all_are-clause-accepts {𝓁} : chaining-aes256_cbc_decrypt_owned-returns-then-not-all_are-clause-accepts-goal {𝓁}
+chaining-aes256_cbc_decrypt_owned-returns-then-not-all_are-clause-accepts known _ plain small encrypted =
     let key = known.args.key.now in
     let iv = known.args.iv.now in
     let out = known.whole_blocks-plain.result in

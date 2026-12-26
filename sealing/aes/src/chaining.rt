@@ -72,6 +72,20 @@ pub fn aes256_cbc_decrypt(key: &[u8; 32], iv: &[u8; 16], text: &[u8]) -> Option<
             → specs.chaining.cbc key.now iv.now (plain ++ specs.chaining.padding (length plain)) ≡ text.now
     }
 {
+    aes256_cbc_decrypt_owned(key, iv, text.to_vec())
+}
+
+/// As `aes256_cbc_decrypt`, reusing the authenticated ciphertext buffer.
+pub fn aes256_cbc_decrypt_owned(key: &[u8; 32], iv: &[u8; 16], text: Vec<u8>) -> Option<Vec<u8>>
+    ensures accepts {
+        result ≡ None → (plain : List ℕ) → Small plain
+            → specs.chaining.cbc key.now iv.now (plain ++ specs.chaining.padding (length plain)) ≡ text → ⊥
+    }
+    ensures value {
+        (plain : _) → result ≡ Some plain
+            → specs.chaining.cbc key.now iv.now (plain ++ specs.chaining.padding (length plain)) ≡ text
+    }
+{
     if text.is_empty() || text.len() % 16 != 0 {
         return None;
     }
@@ -103,17 +117,27 @@ fn all_are(bytes: &[u8], wanted: u8) -> bool
     true
 }
 
-fn whole_blocks(key: &[u8; 32], iv: &[u8; 16], text: &[u8]) -> Vec<u8>
-    requires { length text.now % 16 ≡ 0 }
-    ensures length { length result ≡ length text.now }
-    ensures value { specs.chaining.cbc key.now iv.now result ≡ text.now }
+fn whole_blocks(key: &[u8; 32], iv: &[u8; 16], mut text: Vec<u8>) -> Vec<u8>
+    requires { length text % 16 ≡ 0 }
+    ensures length { length result ≡ length text }
+    ensures value { specs.chaining.cbc key.now iv.now result ≡ text }
+{
+    in_place(key, iv, &mut text);
+    text
+}
+
+fn in_place(key: &[u8; 32], iv: &[u8; 16], text: &mut [u8])
+    requires { length text.old % 16 ≡ 0 }
+    ensures { specs.chaining.cbc key.now iv.now text.new ≡ text.old }
 {
     let keys = expanded_256(key);
     let mut previous = *iv;
-    let mut plain = Vec::with_capacity(text.len());
     let mut rest = text;
-    while let Some((chunk, after)) = rest.split_first_chunk::<64>() {
-        plain.extend_from_slice(&xor(&decrypt_four(&keys, chunk), &shifted(&previous, chunk)));
+    while rest.len() >= 64 {
+        let (front, after) = rest.split_at_mut(64);
+        let mut chunk = [0; 64];
+        chunk.copy_from_slice(front);
+        front.copy_from_slice(&xor(&decrypt_four(&keys, &chunk), &shifted(&previous, &chunk)));
         previous.copy_from_slice(&chunk[48..]);
         rest = after;
     }
@@ -121,8 +145,7 @@ fn whole_blocks(key: &[u8; 32], iv: &[u8; 16], text: &[u8]) -> Vec<u8>
     let mut last = [0; 64];
     last[..rest.len()].copy_from_slice(rest);
     let last = xor(&decrypt_four(&keys, &last), &shifted(&previous, &last));
-    plain.extend_from_slice(&last[..rest.len()]);
-    plain
+    rest.copy_from_slice(&last[..rest.len()]);
 }
 
 /// What each block was combined with before its encryption: the block before it.
