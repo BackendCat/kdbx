@@ -307,6 +307,12 @@ impl<'t, 'a> Model for Cursor<'t, 'a> {
 }
 
 impl<'a> Tape<'a> {
+    pub fn byte_len(&self) -> usize
+        ensures { result ≡ length (written_all self.now) }
+    {
+        self.text.len()
+    }
+
     pub fn len(&self) -> usize
         ensures { result ≡ length self.now }
     {

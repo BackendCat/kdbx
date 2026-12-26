@@ -9,7 +9,7 @@ ghost { from std.List use map };
 use super::content::{Content, read_content};
 use super::events::{is_protected, only_text, protected, same_events};
 use super::vault::{STREAM_KEY, Vault, binaries, protected_values, read_document, streamed};
-use container::{Error, Field, Fresh, Header, Limits, Place, Secret, seal_container, write_fields};
+use container::{Error, Field, Fresh, Header, Limits, Place, Secret, read_fields, seal_container, write_fields};
 use encoding::{from_base64, to_base64};
 use xml::{Piece, Tape, write_piece};
 
@@ -29,9 +29,28 @@ impl<'a> Document<'a> {
     {
         let sealed = protected(&content.pieces)?;
         let opened = protected_values(content, &sealed)?;
-        let text = with_values(&content.pieces, &opened)?;
+        let text = with_values(&content.pieces, &opened, Vec::with_capacity(content.pieces.byte_len()))?;
         check(&content.pieces, &sealed, &xml::tape(&text).ok_or(DAMAGED)?, &opened)?;
         Ok(Document { fields: content.fields.clone(), mark: content.mark, text })
+    }
+
+    /// The inner header, attachments and optional byte order mark, apart from the XML.
+    pub fn prefix(&self) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        write_fields(&self.fields, &mut bytes);
+        bytes.extend_from_slice(self.mark);
+        bytes
+    }
+
+    /// Borrow only the prefix, so the original decrypted XML can be released.
+    pub fn on_prefix<'b>(self, bytes: &'b [u8]) -> Result<Document<'b>, Error>
+        ensures { (it : _) → result ≡ Ok it → it ≡ self }
+    {
+        let (fields, mark) = read_fields(bytes).ok_or(DAMAGED)?;
+        if fields != self.fields || mark != self.mark {
+            return Err(DAMAGED);
+        }
+        Ok(Document { fields, mark, text: self.text })
     }
 
     /// Groups, entries and attachments, as `read_vault` gives them for a content.
@@ -71,10 +90,10 @@ impl<'a> Document<'a> {
         let sealed = streamed(fresh.stream_key(), &opened);
         let fields = with_key(&self.fields, fresh.stream_key());
 
-        let mut text = Vec::new();
+        let mut text = Vec::with_capacity(pieces.byte_len());
         write_fields(&fields, &mut text);
         text.extend_from_slice(self.mark);
-        text.extend_from_slice(&with_values(&pieces, &sealed)?);
+        let text = with_values(&pieces, &sealed, text)?;
 
         let content = read_content(&text)?;
         check(&pieces, &opened, &content.pieces, &sealed)?;
@@ -91,8 +110,7 @@ impl<'a> Document<'a> {
 
 /// The pieces as text, with `values` in the place of what the protected values hold, one after another.
 /// Whoever calls this looks at the result with `check`.
-fn with_values(pieces: &Tape<'_>, values: &[u8]) -> Result<Vec<u8>, Error> {
-    let mut text = Vec::new();
+fn with_values(pieces: &Tape<'_>, values: &[u8], mut text: Vec<u8>) -> Result<Vec<u8>, Error> {
     let mut left = values;
     let mut rest = pieces.cursor();
     while let Some((first, after)) = rest.split_first() {
