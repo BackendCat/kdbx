@@ -16,5 +16,5 @@ bazel_dep(name = "passhash")
 git_override(
     module_name = "passhash",
     remote = "https://github.com/BackendCat/passhash.git",
-    tag = "v0.1.0",
+    commit = "33358e78c43f5d8078a21b1bb1c8e493dcbf65b1",  # v0.1.0
 )
