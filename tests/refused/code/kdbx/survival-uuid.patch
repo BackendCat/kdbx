@@ -1,0 +1,12 @@
+Refused: `survival-found` has goals that its tactic doesn't prove
+--- a/src/survival.rt
++++ b/src/survival.rt
+@@ -93,7 +93,7 @@
+ fn found(merged: &Inventory<'_>, value: Value<'_>, live: bool, i: usize, entry: &Entry) -> bool
+     ensures { result ≡ matches merged.now value live i entry.now }
+ {
+-    if !has_id(&merged.ids, i, value.id) || entry.version_of.is_none() != live {
++    if has_id(&merged.ids, i, value.id) || entry.version_of.is_none() != live {
+         return false;
+     }
+     if value.attachment {

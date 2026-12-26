@@ -1,0 +1,10 @@
+Refused: `survival-classify` has goals that its tactic doesn't prove
+--- a/src/survival.rt
++++ b/src/survival.rt
+@@ -76,5 +76,5 @@
+     if occurs_in(merged, value, true) {
+         return Survival::Current;
+     }
+-    if occurs_in(merged, value, false) { Survival::History } else { Survival::Missing }
++    if occurs_in(merged, value, false) { Survival::Missing } else { Survival::Missing }
+ }

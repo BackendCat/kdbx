@@ -1,5 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.kdbx.crate.given use survival-compare-given, survival-fields_in-given, survival-files_in-given
+from Rattle.kdbx.specs.Survival use Checked, file_class, string_class
+from Rattle.kdbx.crate.given use survival-identities-given, survival-has_field-given, survival-has_attachment-given, survival-occurs_in-given
+from Rattle.kdbx.specs.Survival use Numbered, has_file, has_string, occurs
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.kdbx.crate.given use
     edits-impl-Document-a-with_dropped_versions-given, edits-impl-Document-a-with_fields-given,
@@ -200,6 +204,47 @@ edits-impl-Document-a-with_fields = record {
 abbrev pub expected-copied_fields {𝓁} : expected-copied_fields-given {𝓁, _}
 expected-copied_fields = record {
   loop-field = λ now. now.fields ++ now.field-iterator ≡ now.source.now;
+}
+
+abbrev pub survival-identities {𝓁} : survival-identities-given {𝓁, _}
+survival-identities = record {
+  loop-index = λ now. Numbered now.locations.now now.index now.ids;
+}
+
+abbrev pub survival-has_field {𝓁} : survival-has_field-given {𝓁, _}
+survival-has_field = record {
+  loop-field = λ now. has_string now.value now.field-iterator ≡ has_string now.value now.fields.now;
+}
+
+abbrev pub survival-has_attachment {𝓁} : survival-has_attachment-given {𝓁, _}
+survival-has_attachment = record {
+  loop-file = λ now. has_file now.value now.pool.now now.file-iterator ≡ has_file now.value now.pool.now now.files.now;
+}
+
+abbrev pub survival-occurs_in {𝓁} : survival-occurs_in-given {𝓁, _}
+survival-occurs_in = record {
+  loop-i = λ now.
+      let entries = now.merged.now.vault.entries in
+      occurs now.merged.now now.value now.live now.i (drop now.i entries) ≡ occurs now.merged.now now.value now.live 0 entries;
+}
+
+abbrev pub survival-compare {𝓁} : survival-compare-given {𝓁, _}
+survival-compare = record {
+  loop-i = λ now. Checked now.source.now now.merged.now now.i now.rows;
+}
+
+abbrev pub survival-fields_in {𝓁} : survival-fields_in-given {𝓁, _}
+survival-fields_in = record {
+  loop-field = λ now.
+      let check = string_class now.merged.now now.id.now in
+      now.checks ++ map check now.field-iterator ≡ map check now.fields.now;
+}
+
+abbrev pub survival-files_in {𝓁} : survival-files_in-given {𝓁, _}
+survival-files_in = record {
+  loop-file = λ now.
+      let check = file_class now.merged.now now.id.now now.pool.now in
+      now.checks ++ map check now.file-iterator ≡ map check now.files.now;
 }
 
 abbrev pub SeenSoFar : List Piece → List Piece → EventList → List ℕ → Type 0

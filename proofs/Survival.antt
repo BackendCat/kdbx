@@ -1,0 +1,163 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Survival ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use zero, suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, drop_next, has_some
+from Rattle.kdbx.crate.needs use
+    survival-compare-loop-i-preserved-goal, survival-check_file-returns-then-binary-len-goal,
+    survival-has_id-returns-then-i-len-goal, survival-has_bytes-returns-then-index-len-goal,
+    survival-identities-loop-index-preserved-goal, survival-occurs_in-returns-then-found-goal, survival-occurs_in-loop-i-preserved-goal
+from Rattle.kdbx.specs.Survival use Checked, Identifies, class_of, matches, occurs, file_class, per_entry, string_class
+from Rattle.kdbx.types use survival-Inventory as Inventory, survival-Report as Report, survival-Survival as Survival,
+    survival-Value as Value, vault-Entry as Entry, vault-EntryField as EntryField, vault-Attachment as Attachment
+from native.List use length, get_or, get_elem?, get_elem?-eq-none
+from std.List use List, map, [], ◌++◌, ◌∷◌
+from std.Bool use Bool, cond, false, true
+from std.Logic use ◌↔◌, inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+extended : {A : Type 0} (P : ℕ → A → Type 0) (xs : List A) (x : A)
+    → ((i : ℕ) (y : A) → get_elem? xs i ≡ some y → P i y)
+    → P (length xs) x
+    → (i : ℕ) (y : A) → get_elem? (xs ++ [ x ]) i ≡ some y → P i y
+extended P xs x earlier last i y found =
+    let bound = at_bound (xs ++ [ x ]) i found in
+    let cases : (i < length xs) ⊎ (i ≡ length xs) = grind with_lists in
+    elim cases [
+      inl below ↦ earlier i y (sym (at_front xs [ x ] i below) ∙ found)
+    | inr end ↦
+        let equal : some x ≡ some y = sym (at_back xs [ x ] i 0 (omega end)) ∙ found in
+        grind (last, end, equal)
+    ]
+
+pub survival-identities-loop-index-preserved {𝓁} : survival-identities-loop-index-preserved-goal {𝓁}
+survival-identities-loop-index-preserved known =
+    let before = known.loop-index.invariant in
+    let id = known.in_ok-identity.field-0 in
+    let here = known.identity.ensures.value id known.in_ok-identity.is in
+    (grind (with_lists, before.0), rw known.push.ensures.value
+        (extended (Identifies known.args.locations.now) known.loop-index.ids id before.1 (rw before.0 here)))
+
+pub survival-occurs_in-returns-then-found {𝓁} : survival-occurs_in-returns-then-found-goal {𝓁}
+survival-occurs_in-returns-then-found known =
+    let next = drop_next known.deref.result.now known.loop-i.i known.element-value.is in
+    grind (with_elements, next, known.loop-i.invariant)
+
+pub survival-occurs_in-loop-i-preserved {𝓁} : survival-occurs_in-loop-i-preserved-goal {𝓁}
+survival-occurs_in-loop-i-preserved known =
+    let next = drop_next known.deref.result.now known.loop-i.i known.element-value.is in
+    grind (with_elements, next, known.loop-i.invariant)
+
+pub survival-has_id-returns-then-i-len {𝓁} : survival-has_id-returns-then-i-len-goal {𝓁}
+survival-has_id-returns-then-i-len known =
+    rw (get_elem?-eq-none known.args.ids.now {n = known.args.i} (grind with_lists)) refl
+
+pub survival-has_bytes-returns-then-index-len {𝓁} : survival-has_bytes-returns-then-index-len-goal {𝓁}
+survival-has_bytes-returns-then-index-len known =
+    rw (get_elem?-eq-none known.args.pool.now {n = known.args.index} (grind with_lists)) refl
+
+pub survival-check_file-returns-then-binary-len {𝓁} : survival-check_file-returns-then-binary-len-goal {𝓁}
+survival-check_file-returns-then-binary-len known =
+    rw (get_elem?-eq-none known.args.pool.now {n = known.args.file.now.binary} (grind with_lists)) refl
+
+pub survival-compare-loop-i-preserved {𝓁} : survival-compare-loop-i-preserved-goal {𝓁}
+survival-compare-loop-i-preserved known =
+    let source = known.args.source.now in
+    let merged = known.args.merged.now in
+    let before = known.loop-i.invariant in
+    let P = λ (i : ℕ) (row : Option Report).
+          (entry : Entry) → get_elem? source.vault.entries i ≡ some entry → row ≡ per_entry source merged i entry in
+    let here : P known.loop-i.i known.report.result = λ entry at. grind with_elements in
+    (grind (with_lists, before.0), rw known.push.ensures.value
+        (extended P known.loop-i.rows known.report.result before.1 (rw before.0 here)))
+
+-- An input position always has a result. Its value is fixed even when the
+-- same field occurs twice or the same bytes are in several versions.
+pub every_entry : (source merged : Inventory) (rows : List (Option Report))
+    → Checked source merged (length source.vault.entries) rows
+    → (i : ℕ) (entry : Entry) → get_elem? source.vault.entries i ≡ some entry
+    → get_elem? rows i ≡ some (per_entry source merged i entry)
+every_entry source merged rows checked i entry found =
+    let below = at_bound source.vault.entries i found in
+    let row = has_some rows i (rw checked.0 below) in
+    let exact = checked.1 i row.0 row.1 entry found in
+    grind (exact, row.1)
+
+abbrev pub Verdict : Bool → Bool → Survival → Type 0
+Verdict live older verdict =
+    ((verdict ≡ Survival.Current) ↔ (live ≡ true))
+    × ((verdict ≡ Survival.History) ↔ ((live ≡ false) × (older ≡ true)))
+    × ((verdict ≡ Survival.Missing) ↔ ((live ≡ false) × (older ≡ false)))
+
+cases_of : (live older : Bool)
+    → Verdict live older (cond live Survival.Current (cond older Survival.History Survival.Missing))
+cases_of true older = grind
+cases_of false true = grind
+cases_of false false = grind
+
+pub partition : (merged : Inventory) (value : Value)
+    → Verdict (occurs merged value true 0 merged.vault.entries)
+        (occurs merged value false 0 merged.vault.entries) (class_of merged value)
+partition merged value =
+    cases_of (occurs merged value true 0 merged.vault.entries) (occurs merged value false 0 merged.vault.entries)
+
+mapped : {A B : Type 0} (f : A → B) (items : List A) (j : ℕ) (x : A)
+    → get_elem? items j ≡ some x → get_elem? (map f items) j ≡ some (f x)
+mapped f [] j x found = grind
+mapped f (y ∷ rest) zero x found = ap (λ v. elim v [ some z ↦ some (f z) | none ↦ none ]) found
+mapped f (y ∷ rest) (suc j) x found = mapped f rest j x found
+
+-- Look up the verdict by the two input positions. No distinctness of names,
+-- UUIDs, bytes or versions is needed for coverage.
+pub every_slot : (source merged : Inventory) (rows : List (Option Report))
+    → Checked source merged (length source.vault.entries) rows
+    → (i : ℕ) (entry : Entry) → get_elem? source.vault.entries i ≡ some entry → entry.version_of ≡ none
+    → (row : Report) × (get_elem? rows i ≡ some (some row))
+      × ((j : ℕ) (field : EntryField) → get_elem? entry.fields j ≡ some field →
+            get_elem? row.fields j ≡ some (string_class merged (get_or source.ids i []) field))
+      × ((j : ℕ) (file : Attachment) → get_elem? entry.attachments j ≡ some file →
+            get_elem? row.attachments j ≡ some (file_class merged (get_or source.ids i []) source.vault.binaries file))
+every_slot source merged rows checked i entry found live =
+    let at = every_entry source merged rows checked i entry found in
+    let check = string_class merged (get_or source.ids i []) in
+    let binary = file_class merged (get_or source.ids i []) source.vault.binaries in
+    let row : Report = record { fields = map check entry.fields; attachments = map binary entry.attachments } in
+    (row, grind (at, live), mapped check entry.fields, mapped binary entry.attachments)
+
+-- A positive search has a matching version at a concrete position, and
+-- each matching position suffices, regardless of the order of versions.
+abbrev pub Witness : Inventory → Value → Bool → ℕ → List Entry → Type 0
+Witness merged value live start entries =
+    (j : ℕ) × (entry : Entry) × (get_elem? entries j ≡ some entry)
+        × (matches merged value live (start + j) entry ≡ true)
+
+split_bool : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+split_bool true = inl refl
+split_bool false = inr refl
+
+witness : (merged : Inventory) (value : Value) (live : Bool) (start : ℕ) (entries : List Entry)
+    → occurs merged value live start entries ≡ true → Witness merged value live start entries
+witness merged value live start [] positive = absurd (grind positive)
+witness merged value live start (entry ∷ rest) positive =
+    elim (split_bool (matches merged value live start entry)) [
+      inl here ↦ (0, entry, refl, grind here)
+    | inr later ↦
+        let (j, e, at, found) = witness merged value live (start + 1) rest (grind (later, positive)) in
+        (suc j, e, at, rw (let eq : start + suc j ≡ (start + 1) + j = omega in eq) found)
+    ]
+
+included : (merged : Inventory) (value : Value) (live : Bool) (start : ℕ) (entries : List Entry)
+    → Witness merged value live start entries → occurs merged value live start entries ≡ true
+included merged value live start [] (j, e, at, found) = absurd (grind at)
+included merged value live start (entry ∷ rest) (zero, e, at, found) = grind (at, found)
+included merged value live start (entry ∷ rest) (suc j, e, at, found) =
+    let eq : (start + 1) + j ≡ start + suc j = omega in
+    let later = included merged value live (start + 1) rest (j, e, at, rw eq found) in
+    grind later
+
+pub matching_version : (merged : Inventory) (value : Value) (live : Bool)
+    → (occurs merged value live 0 merged.vault.entries ≡ true)
+      ↔ Witness merged value live 0 merged.vault.entries
+matching_version merged value live =
+    (witness merged value live 0 merged.vault.entries, included merged value live 0 merged.vault.entries)

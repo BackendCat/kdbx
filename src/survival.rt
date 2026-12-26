@@ -1,0 +1,286 @@
+//! The entry numbers of two files are unrelated. Use the UUID in each entry, including earlier versions.
+
+ghost { from Rattle.kdbx.specs.Steps use outside, placed_from };
+ghost { from Rattle.kdbx.specs.Survival use Identifies, Numbered };
+ghost { from Rattle.kdbx.specs.Survival use Checked, file_class, per_entry, string_class };
+ghost { from std.List use map };
+ghost { from Rattle.kdbx.specs.Survival use class_of, equal_binary, has_file, has_string, matches, occurs, same_id };
+ghost { from native.List use get_elem?, get_or };
+
+use super::edits::{group_with, has_no_other, id_in, id_of, is_bin_wanted};
+use super::outline::{outline, text_in};
+use super::places::{BIN, ID, MODIFIED, NO_ID, same};
+use encoding::from_base64;
+use super::standing::{Placed, Standing, Within, placed, text_there};
+use super::{Attachment, Content, Entry, EntryField, Error, Place, Vault, read_vault};
+
+const DAMAGED: Error = Error::Damaged(Place::Document);
+
+#[derive(Drop)]
+pub struct Inventory<'a> {
+    pub vault: Vault<'a>,
+    pub ids: Vec<Vec<u8>>,
+}
+
+pub fn inventory<'a>(content: &Content<'a>) -> Result<Inventory<'a>, Error>
+    ensures view { (it : _) → result ≡ Ok it → specs.IsVault content.now it.vault }
+    ensures ids {
+        (it : _) → result ≡ Ok it
+            → Numbered (placed_from types.places-ID outside content.now.pieces) (length it.vault.entries) it.ids
+    }
+{
+    let vault = read_vault(content)?;
+    let locations = placed(Standing::new(), &content.pieces.cursor(), &ID).ok_or(DAMAGED)?;
+    let ids = identities(&locations, vault.entries.len())?;
+    Ok(Inventory { vault, ids })
+}
+
+fn identities(locations: &[Placed<'_>], count: usize) -> Result<Vec<Vec<u8>>, Error>
+    ensures { (ids : _) → result ≡ Ok ids → Numbered locations.now count ids }
+{
+    let mut ids = Vec::new();
+    for index in 0..count {
+        ids.push(identity(locations, index)?);
+    }
+    Ok(ids)
+}
+
+fn identity(locations: &[Placed<'_>], index: usize) -> Result<Vec<u8>, Error>
+    ensures { (id : _) → result ≡ Ok id → Identifies locations.now index id }
+{
+    let text = text_there(locations, Within::Entry(index))?.ok_or(DAMAGED)?.ok_or(DAMAGED)?;
+    let id = id_of(text).ok_or(DAMAGED)?;
+    if same(&id, &NO_ID) {
+        return Err(DAMAGED);
+    }
+    Ok(id)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Survival {
+    Current,
+    History,
+    Missing,
+}
+
+#[derive(Clone, Copy)]
+struct Value<'a> {
+    id: &'a [u8],
+    name: &'a [u8],
+    bytes: &'a [u8],
+    attachment: bool,
+}
+
+fn classify(merged: &Inventory<'_>, value: Value<'_>) -> Survival
+    ensures { result ≡ class_of merged.now value }
+{
+    if occurs_in(merged, value, true) {
+        return Survival::Current;
+    }
+    if occurs_in(merged, value, false) { Survival::History } else { Survival::Missing }
+}
+
+fn occurs_in(merged: &Inventory<'_>, value: Value<'_>, live: bool) -> bool
+    ensures { result ≡ occurs merged.now value live 0 merged.now.vault.entries }
+{
+    for i in 0..merged.vault.entries.len() {
+        if found(merged, value, live, i, &merged.vault.entries[i]) {
+            return true;
+        }
+    }
+    false
+}
+
+fn found(merged: &Inventory<'_>, value: Value<'_>, live: bool, i: usize, entry: &Entry) -> bool
+    ensures { result ≡ matches merged.now value live i entry.now }
+{
+    if !has_id(&merged.ids, i, value.id) || entry.version_of.is_none() != live {
+        return false;
+    }
+    if value.attachment {
+        has_attachment(value, &merged.vault.binaries, &entry.attachments)
+    } else {
+        has_field(value, &entry.fields)
+    }
+}
+
+fn has_id(ids: &[Vec<u8>], i: usize, id: &[u8]) -> bool
+    ensures { result ≡ same_id (get_elem? ids.now i) id.now }
+{
+    if i >= ids.len() { return false }
+    same(&ids[i], id)
+}
+
+fn has_field(value: Value<'_>, fields: &[EntryField]) -> bool
+    ensures { result ≡ has_string value fields.now }
+{
+    for field in fields {
+        if same(&field.name, value.name) && same(&field.value, value.bytes) {
+            return true;
+        }
+    }
+    false
+}
+
+fn has_attachment(value: Value<'_>, pool: &[&[u8]], files: &[Attachment]) -> bool
+    ensures { result ≡ has_file value pool.now files.now }
+{
+    for file in files {
+        if same(&file.name, value.name) && has_bytes(pool, file.binary, value.bytes) {
+            return true;
+        }
+    }
+    false
+}
+
+fn has_bytes(pool: &[&[u8]], index: usize, bytes: &[u8]) -> bool
+    ensures { result ≡ equal_binary (get_elem? pool.now index) bytes.now }
+{
+    if index >= pool.len() { return false }
+    same(pool[index], bytes)
+}
+
+/// One slot per field and attachment. Unprotected strings other than Password have no verdict.
+#[derive(Drop)]
+pub struct Report {
+    pub fields: Vec<Option<Survival>>,
+    pub attachments: Vec<Survival>,
+}
+
+/// The reports in source order. Earlier versions of the source have no report.
+pub fn compare(source: &Inventory<'_>, merged: &Inventory<'_>) -> Vec<Option<Report>>
+    ensures { Checked source.now merged.now (length source.now.vault.entries) result }
+{
+    let mut rows = Vec::new();
+    for i in 0..source.vault.entries.len() {
+        rows.push(report(source, merged, i, &source.vault.entries[i]));
+    }
+    rows
+}
+
+fn report(source: &Inventory<'_>, merged: &Inventory<'_>, i: usize, entry: &Entry) -> Option<Report>
+    ensures { result ≡ per_entry source.now merged.now i entry.now }
+{
+    if entry.version_of.is_some() {
+        return None;
+    }
+    let id = id_at(&source.ids, i);
+    let fields = fields_in(merged, id, &entry.fields);
+    let attachments = files_in(merged, id, &source.vault.binaries, &entry.attachments);
+    Some(Report { fields, attachments })
+}
+
+// The empty slice cannot match an ID from inventory.
+fn id_at(ids: &[Vec<u8>], i: usize) -> &[u8]
+    ensures { result.now ≡ get_or ids.now i [] }
+{
+    if i >= ids.len() { return &[] }
+    &ids[i]
+}
+
+fn fields_in(merged: &Inventory<'_>, id: &[u8], fields: &[EntryField]) -> Vec<Option<Survival>>
+    ensures { result ≡ map (string_class merged.now id.now) fields.now }
+{
+    let mut checks = Vec::new();
+    for field in fields {
+        checks.push(check_field(merged, id, field));
+    }
+    checks
+}
+
+fn check_field(merged: &Inventory<'_>, id: &[u8], field: &EntryField) -> Option<Survival>
+    ensures { result ≡ string_class merged.now id.now field.now }
+{
+    if !field.is_protected && !same(&field.name, b"Password") {
+        return None;
+    }
+    Some(classify(merged, Value { id, name: &field.name, bytes: &field.value, attachment: false }))
+}
+
+fn files_in(merged: &Inventory<'_>, id: &[u8], pool: &[&[u8]], files: &[Attachment]) -> Vec<Survival>
+    ensures { result ≡ map (file_class merged.now id.now pool.now) files.now }
+{
+    let mut checks = Vec::new();
+    for file in files {
+        checks.push(check_file(merged, id, pool, file));
+    }
+    checks
+}
+
+fn check_file(merged: &Inventory<'_>, id: &[u8], pool: &[&[u8]], file: &Attachment) -> Survival
+    ensures { result ≡ file_class merged.now id.now pool.now file.now }
+{
+    if file.binary >= pool.len() {
+        return Survival::Missing;
+    }
+    classify(merged, Value { id, name: &file.name, bytes: pool[file.binary], attachment: true })
+}
+
+/// Hints for a person inspecting the comparison. A tombstone cannot stand in for an entry.
+#[derive(Drop)]
+pub struct Disposition {
+    pub bin: Option<usize>,
+    pub deleted: Vec<Vec<u8>>,
+    /// Group numbers with their UUIDs, for recognizing another copy's bin.
+    pub groups: Vec<(usize, Vec<u8>)>,
+    /// Entry indices (including history) and modification seconds, if readable.
+    pub stamps: Vec<(usize, Option<u64>)>,
+    pub current: usize,
+}
+
+pub fn disposition(content: &Content<'_>) -> Result<Disposition, Error> {
+    let bin = recycle_bin(content)?;
+    let mut deleted = Vec::new();
+    let mut groups = Vec::new();
+    // The edit outline skips the children of unselected entries.
+    let mut stamps = Vec::new();
+    for stamp in &placed(Standing::new(), &content.pieces.cursor(), &MODIFIED).ok_or(DAMAGED)? {
+        if let Within::Times(index) = stamp.within {
+            stamps.push((index, stamp.text.and_then(xml::meaning).and_then(|text| seconds(&text))));
+        }
+    }
+    let mut current: usize = 0;
+    let elements = outline(&content.pieces, Within::Root)?;
+    for element in &elements {
+        let Some(object) = element.parent.and_then(|i| elements.get(i)) else { continue };
+        if let Within::Group(group) = object.place {
+            if let Within::Entry(_) = element.place {
+                current = current.saturating_add(1);
+            }
+            if same(element.name, &ID) {
+                groups.push((group, id_of(&text_in(&content.pieces, element)?).ok_or(DAMAGED)?));
+            }
+        }
+        if !same(element.name, &ID) {
+            continue;
+        }
+        let Some(list) = object.parent.and_then(|i| elements.get(i)) else { continue };
+        let Some(root) = list.parent.and_then(|i| elements.get(i)) else { continue };
+        if root.place == Within::Root && same(list.name, b"DeletedObjects") && same(object.name, b"DeletedObject") {
+            let text = text_in(&content.pieces, element)?;
+            deleted.push(id_of(&text).ok_or(DAMAGED)?);
+        }
+    }
+    Ok(Disposition { bin, deleted, groups, stamps, current })
+}
+
+fn seconds(text: &[u8]) -> Option<u64> {
+    let bytes = from_base64(text)?;
+    Some(u64::from_le_bytes(*bytes.as_array()?))
+}
+
+fn recycle_bin(content: &Content<'_>) -> Result<Option<usize>, Error> {
+    let pieces = &content.pieces;
+    if !is_bin_wanted(pieces)? {
+        return Ok(None);
+    }
+    let Some(id) = id_in(pieces, Within::Meta, &BIN, DAMAGED)? else { return Ok(None) };
+    if same(&id, &NO_ID) {
+        return Ok(None);
+    }
+    let Some(group) = group_with(pieces, &id)? else { return Ok(None) };
+    if !has_no_other(pieces, &id, Some(group))? || id_in(pieces, Within::Group(group), &ID, DAMAGED)? != Some(id) {
+        return Err(DAMAGED);
+    }
+    Ok(Some(group))
+}

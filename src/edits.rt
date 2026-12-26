@@ -617,7 +617,7 @@ fn versions<'a>(elements: &[Element<'a>], entry: usize) -> Result<Vec<Element<'a
 
 /// The bytes of an id. `None` if they are not 16 bytes in Base64, with nothing else but white space, as KeePass allows it.
 /// KeePassXC takes more than that, and nobody writes it.
-fn id_of(text: &[u8]) -> Option<Vec<u8>>
+pub(crate) fn id_of(text: &[u8]) -> Option<Vec<u8>>
     ensures { (id : _) → result ≡ Some id → IsId text.now id }
 {
     let id = from_base64(&spaceless(&meaning(text)?))?;
@@ -637,7 +637,7 @@ fn spaceless(text: &[u8]) -> Vec<u8>
 }
 
 /// The id that the only element of this name holds. `None` if it is not there or empty, and `unclear` if it can't be read.
-fn id_in(pieces: &Tape<'_>, within: Within, name: &[u8], unclear: Error) -> Result<Option<Vec<u8>>, Error>
+pub(crate) fn id_in(pieces: &Tape<'_>, within: Within, name: &[u8], unclear: Error) -> Result<Option<Vec<u8>>, Error>
     ensures some {
         (id : _) → result ≡ Ok (Some id)
             → (text : _) × (texts_in within name.now pieces.now ≡ [ some text ]) × IsId text id
@@ -652,7 +652,7 @@ fn id_in(pieces: &Tape<'_>, within: Within, name: &[u8], unclear: Error) -> Resu
     Ok(Some(id_of(text).ok_or(unclear)?))
 }
 
-fn is_bin_wanted(pieces: &Tape<'_>) -> Result<bool, Error>
+pub(crate) fn is_bin_wanted(pieces: &Tape<'_>) -> Result<bool, Error>
     ensures { result ≡ Ok true → IsBinWanted pieces.now }
 {
     let unclear = Error::Unsupported(Feature::Setting("RecycleBinEnabled"));
@@ -661,7 +661,7 @@ fn is_bin_wanted(pieces: &Tape<'_>) -> Result<bool, Error>
 }
 
 /// The first group with this id.
-fn group_with(pieces: &Tape<'_>, id: &[u8]) -> Result<Option<usize>, Error> {
+pub(crate) fn group_with(pieces: &Tape<'_>, id: &[u8]) -> Result<Option<usize>, Error> {
     let wanted = to_base64(id);
     for it in &placed(Standing::new(), &pieces.cursor(), &ID).ok_or(DAMAGED)? {
         if let Within::Group(group) = it.within {
@@ -674,7 +674,7 @@ fn group_with(pieces: &Tape<'_>, id: &[u8]) -> Result<Option<usize>, Error> {
 }
 
 /// Whether no group has this id, but for this one.
-fn has_no_other(pieces: &Tape<'_>, id: &[u8], group: Option<usize>) -> Result<bool, Error>
+pub(crate) fn has_no_other(pieces: &Tape<'_>, id: &[u8], group: Option<usize>) -> Result<bool, Error>
     ensures { result ≡ Ok true → HasNoOther id.now group pieces.now }
 {
     let wanted = to_base64(id);

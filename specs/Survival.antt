@@ -1,0 +1,96 @@
+-- UUIDs stand directly in entries, in the same numbering as the view.
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.kdbx.specs use same
+from Rattle.kdbx.specs.Edits use IsId
+from Rattle.kdbx.specs.Steps use outside, placed_from, texts_there
+from Rattle.kdbx.types use
+    places-ID as ID, standing-Placed as Placed, standing-Within as Within,
+    survival-Inventory as Inventory, survival-Report as Report, survival-Survival as Survival, survival-Value as Value,
+    vault-Attachment as Attachment, vault-Entry as Entry, vault-EntryField as EntryField
+from RattleOwnership.References use RefValue
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from native.List use get_elem?, get_or, length
+from std.List use List, [], map, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub Identifies : List Placed → ℕ → List ℕ → Type 0
+Identifies locations index id =
+    (text : _) × (texts_there (Within.Entry index) locations ≡ [ some text ]) × IsId text id
+
+abbrev pub Numbered : List Placed → ℕ → List (List ℕ) → Type 0
+Numbered locations count ids =
+    (length ids ≡ count) × ((i : ℕ) (id : List ℕ) → get_elem? ids i ≡ some id → Identifies locations i id)
+
+-- A match needs the same name, kind and bytes on the same UUID.
+-- A writer can change protection or reorder the attachment pool.
+abbrev pub has_string : Value → List EntryField → Bool
+has_string value [] = false
+has_string value (f ∷ rest) =
+    (same f.name value.name.now && same f.value value.bytes.now) || has_string value rest
+
+abbrev pub equal_binary : Option (RefValue (List ℕ)) → List ℕ → Bool
+equal_binary none bytes = false
+equal_binary (some ref) bytes = same ref.now bytes
+
+abbrev pub has_file : Value → List (RefValue (List ℕ)) → List Attachment → Bool
+has_file value pool [] = false
+has_file value pool (a ∷ rest) =
+    (same a.name value.name.now && equal_binary (get_elem? pool a.binary) value.bytes.now) || has_file value pool rest
+
+abbrev pub current : Option ℕ → Bool
+current none = true
+current (some _) = false
+
+abbrev pub same_id : Option (List ℕ) → List ℕ → Bool
+same_id none id = false
+same_id (some actual) id = same actual id
+
+abbrev pub matches : Inventory → Value → Bool → ℕ → Entry → Bool
+matches merged value live i entry =
+    same_id (get_elem? merged.ids i) value.id.now
+    && cond (current entry.version_of) live (cond live false true)
+    && cond value.attachment (has_file value merged.vault.binaries entry.attachments) (has_string value entry.fields)
+
+abbrev pub occurs : Inventory → Value → Bool → ℕ → List Entry → Bool
+occurs merged value live i [] = false
+occurs merged value live i (entry ∷ rest) =
+    matches merged value live i entry || occurs merged value live (i + 1) rest
+
+abbrev pub class_of : Inventory → Value → Survival
+class_of merged value =
+    cond (occurs merged value true 0 merged.vault.entries) Survival.Current
+        (cond (occurs merged value false 0 merged.vault.entries) Survival.History Survival.Missing)
+
+-- Password is included even in files which do not protect it.
+abbrev pub string_class : Inventory → List ℕ → EntryField → Option Survival
+string_class merged id field =
+    cond (field.is_protected || same field.name [ 80, 97, 115, 115, 119, 111, 114, 100 ])
+        (some (class_of merged (record {
+            id = record { now = id }; name = record { now = field.name };
+            bytes = record { now = field.value }; attachment = false;
+        }))) none
+
+abbrev pub file_class : Inventory → List ℕ → List (RefValue (List ℕ)) → Attachment → Survival
+file_class merged id pool file =
+    elim (get_elem? pool file.binary) [
+      none ↦ Survival.Missing
+    | some bytes ↦ class_of merged (record {
+        id = record { now = id }; name = record { now = file.name }; bytes = bytes; attachment = true;
+      })
+    ]
+
+abbrev pub per_entry : Inventory → Inventory → ℕ → Entry → Option Report
+per_entry source merged i entry =
+    let id = get_or source.ids i [] in
+    cond (current entry.version_of) (some (record {
+        fields = map (string_class merged id) entry.fields;
+        attachments = map (file_class merged id source.vault.binaries) entry.attachments;
+    })) none
+
+-- A row for every index. The lists in a current row retain every position,
+-- even if names or complete values repeat.
+abbrev pub Checked : Inventory → Inventory → ℕ → List (Option Report) → Type 0
+Checked source merged count rows =
+    (length rows ≡ count) × ((i : ℕ) (row : Option Report) → get_elem? rows i ≡ some row →
+        (entry : Entry) → get_elem? source.vault.entries i ≡ some entry → row ≡ per_entry source merged i entry)

@@ -24,6 +24,7 @@ mod places;
 mod settings;
 mod sizes;
 mod standing;
+mod survival;
 mod steps;
 mod times;
 mod vault;
@@ -37,6 +38,7 @@ pub use content::{Content, MOST_PIECES, read_content};
 pub use document::Document;
 pub use edits::{Edit, Viewed};
 pub use expected::HistoryLimits;
+pub use survival::{Disposition, Inventory, Report, Survival, compare, disposition, inventory};
 pub use vault::{Attachment, Entry, EntryField, Group, Vault, read_vault};
 
 // A proof over arbitrary calls. This helper runs no additional checks on a user's save.

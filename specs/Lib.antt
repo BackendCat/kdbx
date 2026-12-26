@@ -33,6 +33,7 @@ pub mod Document
 pub mod Steps
 pub mod Elements
 pub mod Edits
+pub mod Survival
 -- What the steps of the reader promise each other. The theorems about the whole do not need it, so a reader can skip it.
 pub mod Reading
 -- Theorems about the definitions below. AnTT checks them, so a reader can skip their proofs.

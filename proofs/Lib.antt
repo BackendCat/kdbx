@@ -9,6 +9,7 @@ pub mod Document
 pub mod Edits
 pub mod Events
 pub mod Steps
+pub mod Survival
 pub mod Vault
 pub mod Writing
 
