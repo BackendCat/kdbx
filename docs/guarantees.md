@@ -296,7 +296,8 @@ Each successful change leaves the previous file as a full backup.
 - **Safety from a program with the user's rights that is meant to harm**, or from one with more rights. Even after `lost` clears its own buffers, other copies can remain in memory or swap.
 - **That no time depends on the password.** Argon2 reads memory at places that depend on it, as RFC 9106 prescribes: Argon2d in all passes, Argon2id from the middle of the first
   on. For the rest it is not proved. We ran `list` as in `tests/secret_time.txt` with the password and the keys marked. In the machine code, built by Rattle at 3237c14 for x86-64 with AVX2, no other jump,
-  address or division depended on them up to the right codes. Behind those, times depend on the content.
+  address or division depended on them up to the right codes. Behind those, times depend on the content. With two random keys in a key file, the program took the same steps at
+  the same addresses until Argon2 began, in XML and as 64 digits. A key file of 32 raw bytes shows where it has a zero or a `<`.
 - **That a program on top of the library leaves no core file.** Only the program can switch them off: `prctl_set_dumpable(4, 0)` before it asks for a password.
 - **Other attributes than the access list of Linux** after a save. Set them again.
 - **That an entry in the bin or an expired one is marked.** Another group can have the name of the bin. For both use KeePassXC.

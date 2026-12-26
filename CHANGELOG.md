@@ -2,7 +2,7 @@
 
 ## Not released yet
 
-- Reading a key file no longer depends on its characters by a table or a branch, and the codes of a file are compared over all their 32 bytes.
+- Reading a key file in XML or of 64 digits no longer depends on the key by a table or a branch, and the codes of a file are compared over all their 32 bytes.
   Before, a program on the same processor that watched the cache could learn something about the key in the file.
 
 ## 0.6.1
