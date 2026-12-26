@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0
+
+- [`lost A B MERGED`](docs/lost.md) checks one merge against both originals.
+  It compares every current field and attachment, including unprotected notes.
+  Status 5 calls for attention now. Status 1 lists probable replacements or warns
+  about the choice of originals. Even status 0 can miss an earlier loss.
+- With only one file, `lost FILE` looks for a value that returned after a different one.
+- The library adds `inventory` and `compare` for UUID and value comparisons.
+
 ## 0.5.0
 
 - Moving one entry to the recycle bin in a 2 MiB file took 2,433 MiB of peak memory

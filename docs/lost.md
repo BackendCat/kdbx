@@ -48,7 +48,8 @@ The check does not follow references or test whether a login works.
 **This covers one merge only.** An earlier merge, even by autosave,
 may already have lost a password. With zero or one history slot all
 copies can agree on the old password and leave no trace of the new one.
-Check each merge with its own originals.
+This happened when only one device got the first merge and when
+three devices merged in stages. Check each merge with its own originals.
 
 **2, 3 or interrupted** - The check failed. Ignore partial output.
 Check file choices and passwords. Status 3 means a file did not unlock.
@@ -74,8 +75,9 @@ private terminal. Give WORK's file password, then the desired password
 twice. Use another editor for an empty or multiline password.
 
 Reopen WORK and verify each change. A comparison with the originals
-can now give 5 because your repair made a new version. Do not undo a
-repair just to clear a warning.
+can now give 5 because your repair made a new version. Later checks
+can still flag a deliberate return to an old value. Do not undo a
+verified repair just to clear a warning.
 
 **Put the verified WORK on every device before anybody edits.**
 Replace the working copies without merging again. Otherwise another

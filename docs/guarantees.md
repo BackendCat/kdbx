@@ -1,6 +1,6 @@
 # What kdbx promises
 
-The rows are about version 0.5.0. *Proof*: AnTT checked the contract of the function that is named, for every input. Most contracts say what holds
+The rows are about version 0.6.0. *Proof*: AnTT checked the contract of the function that is named, for every input. Most contracts say what holds
 **if** something comes out. That `open` and `read_content` refuse no file that fits the definitions in `specs` is proved too, given enough memory. That
 `Document::from_content`, `view` and `read_vault` then take it is only tested, also for what `seal` wrote. Of the terminal program two small
 decisions are proved, and the rest of what it does with files, screen and input rests on tests. **Nothing**: we mean it, and no check of ours holds it.
@@ -23,6 +23,8 @@ Tests are in `tests/`, named as `file: function`.
 | A unique matching path goes before a title. If more than one entry still matches, the program lists them and refuses to choose | tests | `program.py: names`, `printed_paths` |
 | `show` tells on the standard error if a value only refers to another entry (`{REF:...}`) | tests | `program.py: references` |
 | If a write of the result of `generate` or a lookup returns an error, the program returns 2 | tests | `program.py: output` |
+| Every current field and attachment in the supplied source inventory has a verdict by entry UUID, kind, name and bytes. A current match takes priority over history, then absence | proof | [Survival](../specs/Survival.antt), [every_entry, every_slot, partition, matching_version](../proofs/Survival.antt) |
+| [`lost`](lost.md) assigns history to its enclosing entry, flags suspect changes and reports their location without printing values | tests | `survival.py` including `signs`, `autosave`, `metadata`, `random_merges` and `known_limit` |
 | Looking changes no file | tests | `program.py: looking` |
 | A crash leaves no core file with passwords, and other programs of the user can't read the memory of this one. If the system does not allow that, the program says so | tests, by what the kernel lets others see | `program.py: no_core_file` |
 | After Ctrl+C at the password, the terminal shows again what is typed. Not after Ctrl+Z | tests | `program.py: stopped_in_a_terminal` |
@@ -43,7 +45,7 @@ Tests are in `tests/`, named as `file: function`.
 | Each save draws new random values, and never uses those of a save that failed | proof that they are used, tests that they differ | `IsRenewed`; `whole.py: is_fresh`, `after_an_error` |
 | A generated password has only the 64 characters, each as likely as the others | tests | `saving.py: generating` |
 | A new password that is empty or has no newline behind it is refused, as a program that broke off looks the same. Spaces stay. At a terminal it is typed twice, and both have to be the same | proof that only a line with a newline at its end gives one, tests for the rest | `before_lf`; `saving.py: password_lines`, `program.py: new_password_in_a_terminal` |
-| Outside a terminal, `add`, `edit` and `remove` wait for EOF after the last password and refuse even one extra byte with status 2. With no password to read they leave input alone. An extra line can still take the place of a missing one | tests | `saving.py: more_input` |
+| Outside a terminal, `lost`, `add`, `edit` and `remove` wait for EOF after the last password and refuse even one extra byte with status 2. With no password to read they leave input alone. An extra line can still take the place of a missing one | tests | `saving.py: more_input`, `survival.py: examples` |
 
 **Keep the file**
 
@@ -102,7 +104,7 @@ This is what KeePassXC 2.8.0 did in our tests (`revisions.py`: `different_fields
 | A still has the 2040 password. KeePassXC changed it in B today. With 2040 in B's history, `edit` sets a new password in B and warns | A wins. The new password from B is gone with one slot and in history with ten. Using `edit --password` here in the merged file makes it current one second after the 2040 entry |
 | Both copies agree. Only history has a date in 2040. After `edit` in A, copy A to B and change the password in B with KeePassXC in a later second | B's latest password wins with one slot and with ten |
 
-**If history is ahead**, keep both originals and merge into a third file as below. Waiting leaves the dates in both files unchanged.
+**If history is ahead**, keep both originals and merge into a third file as in [the recovery guide](lost.md). Waiting leaves the dates in both files unchanged.
 If the old password won, set the desired password again on a fresh copy of the result with KeePassXC. This dates the change by the clock.
 Check the result and replace all working copies with it without another merge. With one and ten slots, the next KeePassXC
 password change in a later second then won in both merge orders. A copy you missed can still bring the old password back.
@@ -117,22 +119,35 @@ Keep copies outside sync before changing or copying a file. Check which password
 A password or an attachment that is changed twice in one second, the second time by KeePassXC, can go the same way though only one copy was changed:
 if the other copy was made between the two.
 
-**To compare,** close the editors on both computers and pause the sync. Put both copies where no sync reaches them, and merge into a new third file. Stop on failure. Then
-look at each of the three. This prints passwords, and the exported file is not encrypted:
+### What a merge check covers
 
-```sh
-cp A.kdbx merged.kdbx
-keepassxc-cli merge merged.kdbx B.kdbx    # asks for both passwords
-./kdbx.sh list A.kdbx
-./kdbx.sh show --history --reveal A.kdbx Bank
-keepassxc-cli attachment-export A.kdbx Bank scan A.scan    # then: cmp A.scan merged.scan
-```
+[Keep both originals and check one merge](lost.md). Give the sources in order, then MERGED.
+File options apply to the next path. For example, if B needs only a key file and MERGED needs both,
+run `./kdbx.sh lost --all A --no-password --key-file KEY_B B --key-file KEY_M MERGED`.
+Supply one password per line for A and MERGED. A concurrent save can invalidate the check.
 
-- The merged file opens with the password of the copy merged into, and each other copy with its own.
-- Look at every entry that was changed, moved or removed on either side, and at its earlier versions. Its number can differ from copy to copy.
-- Attachments of the same name and size can differ. These commands show none of an earlier version, and nothing that neither program knows.
-- If both copies made a recycle bin, there are two groups of that name afterwards, and only one is the bin.
-- Delete a copy only when all that you need from it is in the merged file.
+- Each current string counts, even empty or unprotected. Attachments use the bytes behind each file's
+  own references. Protection and group paths do not affect a match. The command refuses duplicate
+  current UUIDs. It assigns each earlier version to its enclosing entry. Check older source versions,
+  reference targets and clock settings separately.
+- A bin entry can still match. A move into the result's bin or a source bin, including subgroups,
+  gives 5. Check both bins if two groups have that name. A deletion record cannot replace a value.
+- For a probable replacement the winning source must have the displaced value in history, dated to
+  the second when its last uninterrupted run began in the other source. Dates must increase and
+  shared seconds must agree for that value. The displayed UTC date starts the winning run visible
+  in that source. Later changes to other fields leave it alone. Conflicting histories call for a check.
+  Independent edits can coincide. An earlier merge can make a loss look like a replacement.
+- Tests check both signs of trouble. **No proof says what caused them.** A current value can precede a
+  different one in its own history, even after an intentional restore. This is the only check with
+  one file. With originals, a current or historical version in MERGED may have no match in any source.
+  Version checks compare UUID, modification time, fields and attachments in any order. A missing
+  Title, UserName, Password, URL or Notes counts as empty only in version checks. KeePassXC can
+  fill these in on save.
+- A source containing every result version or two sources naming the same file can mean the check
+  is empty. A source naming MERGED itself stops the check. Files cannot establish which merges ran.
+
+`lost` holds the opened files together in memory. It clears its own password, key, content and
+field buffers on normal exit. Other copies can remain in memory or swap.
 
 ## How much memory
 

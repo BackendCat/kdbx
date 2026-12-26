@@ -19,14 +19,14 @@ Start in an empty folder on x86-64 Linux with AVX2. The archive includes `exampl
 <!-- script -->
 ```sh
 (
-if test -e kdbx-0.5.0-linux-x86_64; then
-  echo "kdbx-0.5.0-linux-x86_64 already exists. Start in an empty folder." >&2
+if test -e kdbx-0.6.0-linux-x86_64; then
+  echo "kdbx-0.6.0-linux-x86_64 already exists. Start in an empty folder." >&2
   exit 1
 fi
-curl -fLO --fail-early "https://github.com/BackendCat/kdbx/releases/download/v0.5.0/kdbx-0.5.0-linux-x86_64.tar.gz{,.sha256}" &&
-sha256sum --quiet -c kdbx-0.5.0-linux-x86_64.tar.gz.sha256 &&
-tar -xf kdbx-0.5.0-linux-x86_64.tar.gz &&
-cd kdbx-0.5.0-linux-x86_64 &&
+curl -fLO --fail-early "https://github.com/BackendCat/kdbx/releases/download/v0.6.0/kdbx-0.6.0-linux-x86_64.tar.gz{,.sha256}" &&
+sha256sum --quiet -c kdbx-0.6.0-linux-x86_64.tar.gz.sha256 &&
+tar -xf kdbx-0.6.0-linux-x86_64.tar.gz &&
+cd kdbx-0.6.0-linux-x86_64 &&
 printf 'demo-only\n' | ./kdbx_cli list example.kdbx &&
 printf 'demo-only\n' | ./kdbx_cli show example.kdbx Work/Mail
 )
@@ -43,11 +43,13 @@ Work/Mail
 earlier versions: 1, which `--history` prints
 ```
 
-After the example, run `cd kdbx-0.5.0-linux-x86_64` to use `./kdbx.sh` from that folder.
+After the example, run `cd kdbx-0.6.0-linux-x86_64` to use `./kdbx.sh` from that folder.
 
 | Call | |
 |---|---|
 | `list FILE`, `find FILE TEXT` | Number and path of each entry, or of those that show this text. |
+| [`lost A B MERGED`](docs/lost.md) | Checks the fields and attachments of both originals after one merge. |
+| `lost FILE` | Looks for a value that returned after a different one in history. |
 | `show FILE ENTRY` | One entry. `--reveal` prints hidden values too, `--history` the earlier versions. |
 | `add FILE TITLE` | A new entry, in `--group PATH`, with `--user-name TEXT` and `--url TEXT`. |
 | `edit FILE ENTRY` | Changes `--title`, `--user-name`, `--url` or the `--password`. |
@@ -58,7 +60,7 @@ ENTRY is a title or path as `list` prints it, `--number N`, or both, which must 
 
 Passwords come from standard input. To set an entry password, give it on its own line after the file password. If that is empty or has no newline at its end, it is refused, as a program that broke off looks the same. [kdbx.sh](programs/kdbx_cli/kdbx.sh) hides what is typed.
 
-In scripts, `add`, `edit` and `remove` wait for EOF after the last password and refuse extra input. With no password to read, they leave input alone. Take only the first line of `pass show` so a note cannot become the new password. Keep both `&&` checks.
+In scripts, `lost`, `add`, `edit` and `remove` wait for EOF after the last password and refuse extra input. With no password to read, they leave input alone. Take only the first line of `pass show` so a note cannot become the new password. Keep both `&&` checks.
 
 ```sh
 file_password=$(pass show NAME | head -n 1) &&
@@ -72,7 +74,7 @@ file_password=$(pass show NAME | head -n 1) &&
 
 1. **Another editor or a sync at the same time.** Close and pause them first. Two simultaneous saves can go unseen, even with status 0.
 2. **A `.bak` deleted too early.** `edit` says how many earlier versions the limits of the file removed, and if the one just replaced is among them. Then only the `.bak` has the old password. With an attachment above the limit in bytes, usually 6 MiB, that is so at every edit of the entry.
-3. **A merge of copies from two computers.** Even with correct clocks, KeePassXC can silently lose a password. Keep both originals outside sync. In KeePassXC use **Save As** before merging so autosave leaves both originals alone. [Compare every changed entry and its history in all three files](docs/guarantees.md#two-computers).
+3. **A merge of copies from two computers.** Even with correct clocks, KeePassXC can silently lose a password. Keep both originals outside sync. Use **Save As** before merging. [Run `./kdbx.sh lost A B MERGED`](docs/lost.md) before editing the result. Status 5 means check now, 1 lists probable changes or warns about the originals, and 0 means no warning. An earlier merge, even by autosave, can already have lost a value.
 
 If an entry is ahead of the clock, wait as directed before changing it elsewhere. A **date in history** is different. Another copy with that version current can bring the old password back. If it wins, [recover on a separate copy](docs/guarantees.md#two-computers) with KeePassXC. Check it, then replace all working copies without merging again.
 
@@ -120,7 +122,7 @@ fn with_password(file: &[u8], secret: &Secret, title: &[u8], new: &[u8], now: u6
 
 ## Install
 
-The [example](#the-program) checks the download against the supplied checksum. This alone cannot tell who built it. To check [the build](.github/workflows/release.yml) before unpacking, use [gh](https://cli.github.com) 2.68 or later with `gh auth login` and `gh attestation verify kdbx-0.5.0-linux-x86_64.tar.gz --repo BackendCat/kdbx --signer-workflow BackendCat/kdbx/.github/workflows/release.yml --source-ref refs/tags/v0.5.0`.
+The [example](#the-program) checks the download against the supplied checksum. This alone cannot tell who built it. To check [the build](.github/workflows/release.yml) before unpacking, use [gh](https://cli.github.com) 2.68 or later with `gh auth login` and `gh attestation verify kdbx-0.6.0-linux-x86_64.tar.gz --repo BackendCat/kdbx --signer-workflow BackendCat/kdbx/.github/workflows/release.yml --source-ref refs/tags/v0.6.0`.
 
 Or build and prove it:
 
@@ -135,7 +137,7 @@ bazel_dep(name = "kdbx")
 git_override(
     module_name = "kdbx",
     remote = "https://github.com/BackendCat/kdbx.git",
-    tag = "v0.5.0",
+    tag = "v0.6.0",
 )
 
 bazel_dep(name = "passhash")
