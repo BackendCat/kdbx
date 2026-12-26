@@ -8,7 +8,7 @@ ghost { from Rattle.kdbx.specs.Document use IsDocument, IsViewOf };
 ghost { from Rattle.kdbx.specs.Edits use AreDropped, AreWritten, HasNewFields, HasNewName, HasNoOther, IsBin, IsId };
 ghost { from Rattle.kdbx.specs.Edits use IsBinWanted, IsLeafSet, IsMoved, MovesEntry, RecycledAt, IsNewEntry, IsNewGroup, IsOpen, IsOtherId };
 ghost { from Rattle.kdbx.specs.Edits use IsOutside, IsRecycled, IsSameView, IsTimed, IsVersionKept, IsWritten, LacksBin };
-ghost { from Rattle.kdbx.specs.Edits use SameFields, SaysOrigin, Views, spaceless };
+ghost { from Rattle.kdbx.specs.Edits use Compared, SaysOrigin, Views, spaceless };
 ghost { from Rattle.kdbx.specs.Steps use Action, Performs, now_of, texts_in };
 ghost { from Rattle.xml.specs use Means };
 ghost { from std.Option use some };
@@ -56,7 +56,8 @@ impl<'a> Document<'a> {
         now: u64,
     ) -> Result<Option<Edit<'a>>, Error>
         ensures changed { (edit : _) → result ≡ Ok (Some edit) → HasNewFields entry fields limits.now now self.now edit }
-        ensures same { result ≡ Ok None → (view : _) × IsViewOf self.now view × SameFields entry fields view }
+        ensures same { result ≡ Ok None → (view : _) × IsViewOf self.now view × Compared entry fields view true }
+        ensures different { (edit : _) → result ≡ Ok (Some edit) → (view : _) × IsViewOf self.now view × Compared entry fields view false }
     {
         let before = self.view()?;
         self.refuse_unknown_inside(entry)?;

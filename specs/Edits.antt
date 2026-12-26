@@ -264,10 +264,11 @@ IsTimed entry moves now before after =
     × IsLeafSet (Within.Times entry) ACCESSED (time_text now) changed seen
     × (((moves ≡ false) × (after ≡ seen)) ⊎ ((moves ≡ true) × IsLeafSet (Within.Times entry) MOVED (time_text now) seen after))
 
-abbrev pub SameFields : ℕ → List EntryField → Vault → Type 0
-SameFields index new view =
+abbrev pub Compared : ℕ → List EntryField → Vault → Bool → Type 0
+Compared index new view same =
     (it : Entry) × (get_elem? view.entries index ≡ some it) × (it.version_of ≡ none)
-      × (with_values new it.fields ≡ it.fields)
+      × (same ≡ true → with_values new it.fields ≡ it.fields)
+      × (with_values new it.fields ≡ it.fields → same ≡ true)
 
 abbrev pub HasNewFields : (entry : ℕ) → List EntryField → HistoryLimits → (now : ℕ) → Document → Edit → Type 0
 HasNewFields entry fields limits now before edit =

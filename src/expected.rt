@@ -1,7 +1,7 @@
 //! What the view has to be after an edit, made out of the view before it. So an edit can be compared with it.
 
 
-ghost { from Rattle.kdbx.specs.Edits use AreFieldsSet, AreLeft, AreVersions, IsAdded, IsAt, IsFiled, IsGroupAdded, IsRenamed, SameFields, StartsAnew, all_moved, behind_new, below_new, filed, in_new, with_value, with_values };
+ghost { from Rattle.kdbx.specs.Edits use AreFieldsSet, AreLeft, AreVersions, Compared, IsAdded, IsAt, IsFiled, IsGroupAdded, IsRenamed, StartsAnew, all_moved, behind_new, below_new, filed, in_new, with_value, with_values };
 ghost { from Rattle.kdbx.specs.Reading use change, renamed };
 ghost { from native.List use drop, length, take };
 ghost { from std.List use map };
@@ -26,7 +26,7 @@ pub fn is_same(a: &Vault<'_>, b: &Vault<'_>) -> bool
 
 /// Compare the final values, including protection, before making room in the history.
 pub fn unchanged(view: &Vault<'_>, index: usize, new: &[EntryField]) -> Option<bool>
-    ensures { result ≡ Some true → SameFields index new.now view.now }
+    ensures { (same : _) → result ≡ Some same → Compared index new.now view.now same }
 {
     let it = view.entries.get(index)?;
     if it.version_of.is_some() {
