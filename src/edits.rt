@@ -186,8 +186,10 @@ impl<'a> Document<'a> {
             None => {
                 let stamp = self.later(Within::Meta, &BIN_CHANGED, now)?;
                 let (grown, expected) = self.with_new_group(0, name, true, bin_id, now)?;
+                std::alloc::release_kept();
                 let named = grown.with_leaf(Within::Meta, &BIN, &to_base64(bin_id))?;
                 drop(grown);
+                std::alloc::release_kept();
                 let ready = named.with_leaf(Within::Meta, &BIN_CHANGED, &writing::time(stamp)?)?;
                 drop(named);
                 let ready = checked(ready, &expected)?;
@@ -245,7 +247,11 @@ impl<'a> Document<'a> {
         drop(pieces);
         drop(self);
         std::alloc::release_kept();
-        Ok((checked(edited, &expected)?, expected))
+        let actual = edited.view()?;
+        if !is_same(&actual, &expected) {
+            return Err(Error::Unwritable);
+        }
+        Ok((edited, actual))
     }
 
     // ---- Parts of edits
@@ -523,6 +529,7 @@ impl<'a> Viewed<'a> {
     {
         self.document.refuse_unknown_at(Within::Group(group))?;
         self.document.refuse_unknown_inside(entry)?;
+        std::alloc::release_kept();
         let (said, before) = self.with_origin(entry, minor)?;
         if before.entries.get(entry).is_none_or(|it| it.version_of.is_some()) {
             return Err(Error::NotThere);
