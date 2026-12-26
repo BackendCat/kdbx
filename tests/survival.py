@@ -68,7 +68,7 @@ def run(*args, password=b"pass\n", output=subprocess.PIPE):
     return subprocess.run(args, input=password, stdout=output, stderr=subprocess.PIPE, timeout=45)
 
 
-ACTION = "Keep the copies. Use list on each file. Recover into a separate copy of MERGED if needed."
+ACTION = "Keep the copies. Use show FILE --number N for each reported entry. Recover into a separate copy of MERGED if needed."
 
 
 def repeated_source(i):

@@ -178,6 +178,12 @@ def long_paths():
     merged.write_bytes(FILE.read_bytes())
     status, printed, error = program("lost", "--all", FILE, FILE, merged, typed=b"pass\n" * 3)
     check("a merge uses numbers alone", (status, name in printed + error, "1023" in printed), (1, False, True))
+    other = WORK / "other.kdbx"
+    other.write_bytes(seal(content(wide("z").encode())))
+    status, printed, _ = program("lost", FILE, other, merged, typed=b"pass\n" * 3)
+    check("a warning points to a working command", (status, "show FILE --number N" in printed), (5, True))
+    prints("check the other copy", ["show", other, "--number", "1023"],
+           ["entry 1023 (paths over 64 MiB omitted)", "  Title: ttz"])
     status, printed, _ = program("edit", "--title", "last", FILE, "--number", "1023")
     check("edit by number", (status, "entry 1023 (paths over 64 MiB omitted)" in printed), (DONE, True))
     status, printed, _ = program("show", FILE, "--number", "1023")

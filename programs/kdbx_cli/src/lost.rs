@@ -621,7 +621,7 @@ impl Summary {
                 self.urgent.push("This check may be empty. Verify that you have both originals.".to_string());
             }
             if status == CHECK {
-                self.urgent.push("Keep the copies. Use list on each file. Recover into a separate copy of MERGED if needed.".to_string());
+                self.urgent.push("Keep the copies. Use show FILE --number N for each reported entry. Recover into a separate copy of MERGED if needed.".to_string());
             }
             if self.checked == 0 {
                 self.urgent.push("No current fields or attachments to check.".to_string());

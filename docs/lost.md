@@ -27,9 +27,10 @@ See `./kdbx.sh lost --help` for key files.
 
 ## Read the result
 
-**5 - Check now. Keep every copy.** Use `./kdbx.sh list A`, then
-list B and MERGED. Entry numbers can differ. Inspect the named
-entries and their histories in a trusted editor.
+**5 - Check now. Keep every copy.** Entry numbers can differ between files.
+For entry 2 in copy 1, run `./kdbx.sh show A --number 2`. Use the number
+reported for each unchanged file. Inspect the entries and their histories
+in a trusted editor.
 
 - **Went back** means MERGED uses a value the named copy remembers
   as old. Look in that copy for the newer value.
@@ -79,8 +80,10 @@ restore the needed values from the originals or history. Preserve
 other changes too. If the entry is dated in the future, see
 [clock recovery](guarantees.md#two-computers).
 
-For a single password, check the number with `./kdbx.sh list WORK`.
-For entry 2, run `./kdbx.sh edit --password WORK --number 2` at a
+For a single password, check the entry on WORK before editing it.
+For entry 2, run `./kdbx.sh show WORK --number 2`. If the path is
+omitted and you cannot tell entries apart, use KeePassXC on WORK.
+To change entry 2, run `./kdbx.sh edit --password WORK --number 2` at a
 private terminal. Give WORK's file password, then the desired password
 twice. Use another editor for an empty or multiline password.
 
