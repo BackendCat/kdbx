@@ -458,6 +458,8 @@ def wrapper():
     (others / "kdbx").symlink_to("../a program/kdbx.sh")
     for name, way in [("itself", folder / "kdbx.sh"), ("a link", others / "kdbx")]:
         check(f"the wrapper by {name}", run(way, "list", FILE, typed=b"pass\n"), (DONE, "1  alpha\n", ""))
+        check(f"numbered entry by {name}", run(way, "show", FILE, "--number", "1", typed=b"pass\n"),
+              (DONE, "alpha\n  Title: alpha\n", ""))
         check(f"missing entry by {name}", run(way, "show", FILE, "missing", typed=b"pass\n"),
               (NOT_FOUND, "", NO_ENTRY + "\n"))
 
