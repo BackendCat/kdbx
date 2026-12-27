@@ -313,6 +313,7 @@ impl<'a> Document<'a> {
             return Err(DAMAGED);
         }
         let Some(bin) = group else { return Ok(None) };
+        self.refuse_unknown_at(Within::Group(bin), &[&ID as &[u8]])?;
         let own_id = id_in(&pieces, Within::Group(bin), &ID, DAMAGED)?.ok_or(DAMAGED)?;
         if same(&own_id, &id) { Ok(Some(bin)) } else { Err(DAMAGED) }
     }
@@ -629,6 +630,7 @@ impl<'a> Viewed<'a> {
             return Ok((document, view));
         }
         let home = view.entries.get(entry).ok_or(Error::NotThere)?.group;
+        document.refuse_unknown_at(Within::Group(home), &[&ID as &[u8]])?;
         let id = id_in(&document.pieces()?, Within::Group(home), &ID, Error::Unsupported(Feature::GroupId(home)))?.ok_or(DAMAGED)?;
         Ok((document.with_leaf(Within::Entry(entry), &ORIGIN, &to_base64(&id))?, view))
     }

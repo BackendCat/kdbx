@@ -223,6 +223,13 @@ def namespaces():
     refused("a foreign history limit", content(limit, [b"attached"]), "unsupported-namespace",
             ("set", 0, [("Title", "new", False)]))
 
+    for group_id in (10, 30):
+        start = b"<Group><UUID>" + identity(group_id).encode()
+        foreign = whole.replace(start, start.replace(b"<UUID>", b'<UUID xmlns="urn:kept">'))
+        assert foreign != whole
+        refused(f"a foreign UUID in group {group_id}", content(foreign, [b"attached"]), "unsupported-namespace",
+                ("recycle", 0))
+
     # There is another Name in a custom icon before the first group.
     for start, edit in [(b"<Name>Root", ("rename", 0, "new")), (b"<Times>", ("rename", 0, "new")),
                         (b"<RecycleBinUUID>", ("recycle", 0))]:
