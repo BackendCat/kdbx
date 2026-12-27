@@ -568,10 +568,12 @@ impl Value<'_> {
             }
         }
         if unclear { return Change::Unclear; }
-        if let Some(change) = replacement { return change; }
-        match (self.since(source, index, self.bytes), winner) {
-            (Some((lost, true)), Some((won, _))) if won < lost => Change::OlderWon,
-            (Some((lost, _)), Some((won, true))) if won > lost => Change::LaterWon,
+        match (self.since(source, index, self.bytes), winner, replacement) {
+            (Some((lost, true)), Some((won, _)), _) if won < lost => Change::OlderWon,
+            // Another original already had the winning value at or before the purported change.
+            (Some((lost, _)), Some((won, _)), _) if won <= lost => Change::Unclear,
+            (_, _, Some(change)) => change,
+            (Some((lost, _)), Some((won, true)), _) if won > lost => Change::LaterWon,
             _ => Change::Unclear,
         }
     }

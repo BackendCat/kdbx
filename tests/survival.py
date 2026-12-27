@@ -822,6 +822,21 @@ def source_order(program):
             assert (why or "appears to have been replaced (copy") in lines[0], lines
 
 
+def competing_dates(program):
+    red = Version()
+    green = replace(red, time=90, password="hidden-green")
+    blue = replace(red, time=200, password="hidden-blue")
+    second = (2, [red])
+    Path("A").write_bytes(database([(1, [green, red]), second]))
+    Path("B").write_bytes(database([(1, [red, blue])]))
+    Path("M").write_bytes(database([(1, [green, red, blue]), second]))
+    for date, status, reason in [(95, 5, OLDER), (100, 1, UNCLEAR), (150, 0, "appears to have been replaced")]:
+        Path("C").write_bytes(database([(1, [replace(blue, time=date), blue])]))
+        for first, last in [("B", "C"), ("C", "B")]:
+            lines = lost(program, "A", first, last, "M", password=b"pass\n" * 4, status=status)
+            assert reason in lines[0], lines
+
+
 def changes(program):
     old = Version()
     fresh = Version(110, "hidden-first", "hidden-first", b"hidden-first")
@@ -1156,6 +1171,7 @@ def main():
         duplicate_versions(program)
         protected_replacement(program)
         source_order(program)
+        competing_dates(program)
         changes(program)
         signs(program)
         check_warnings(program)
