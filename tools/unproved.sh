@@ -5,6 +5,7 @@
 # The compiler's checkout is `.cache/upstream`, where `bazel build --output_groups=code //library/...` has built the library.
 # RATTLE_COMPILER and RATTLE_LIBRARY name them elsewhere.
 set -euo pipefail
+unset CDPATH
 
 cd "$(dirname "$0")/.."
 upstream=.cache/upstream/rattle

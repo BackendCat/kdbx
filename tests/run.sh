@@ -4,6 +4,7 @@
 # KDBX_PROGRAM names a built program to test, such as that of a release. Without it, one is built without proofs.
 # PYTHON has to have pykeepass, whose packages argon2 and Cryptodome are used too.
 set -euo pipefail
+unset CDPATH
 
 cd "$(dirname "$0")/.."
 # A proved build can supply all three executables in one directory.
@@ -21,7 +22,7 @@ else
     tools/unproved.sh programs/kdbx_cli
   fi
 fi
-for script in expected writing edits program names saving whole revisions; do
+for script in scripts expected writing edits program names saving whole revisions; do
   "${PYTHON:-python3}" -B "tests/$script.py"
 done
 "${PYTHON:-python3}" -B tests/compare.py "$@"

@@ -5,6 +5,7 @@
 # PROGRAM is what a build with all proofs made. Without it, that build is done first. What `tools/unproved.sh` makes is not
 # for a release, and this script can't tell the two apart. PASSHASH names the folder of that library.
 set -euo pipefail
+unset CDPATH
 
 cd "$(dirname "$0")/.."
 version=$1

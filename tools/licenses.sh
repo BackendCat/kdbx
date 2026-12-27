@@ -4,6 +4,7 @@
 # Rattle's library is linked into each program. Not every part of it is in this one, but all its licences are given, since
 # that is simpler to keep true than a choice.
 set -euo pipefail
+unset CDPATH
 
 cd "$(dirname "$0")/.."
 passhash=$1
