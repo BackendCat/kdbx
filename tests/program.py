@@ -481,6 +481,23 @@ def output():
                   (done.returncode, done.stderr.startswith(b"the output can't be written")), (NOT_DONE, True))
 
 
+def terminal_setup():
+    # If the terminal settings cannot be saved or echo cannot be turned off, do not read a password.
+    stty = WORK / "stty"
+    stty.write_text('#!/bin/sh\n[ "$1" != "$FAIL" ] || exit 1\nexec /usr/bin/stty "$@"\n')
+    stty.chmod(0o700)
+    for fail in ("-g", "-echo"):
+        master, slave = pty.openpty()
+        try:
+            before = termios.tcgetattr(slave)
+            env = ENVIRONMENT | {"PATH": f"{WORK}:/usr/bin:/bin", "FAIL": fail, "KDBX_CLI": "/bin/true"}
+            done = subprocess.run([WRAPPER], stdin=slave, capture_output=True, env=env, timeout=5)
+            check(f"failed stty {fail}", (done.returncode, termios.tcgetattr(slave) == before), (NOT_DONE, True))
+        finally:
+            os.close(slave)
+            os.close(master)
+
+
 def stopped_in_a_terminal():
     """Ctrl+C must stop a calling Bash script even without set -e."""
     script = WORK / "caller.sh"
@@ -601,6 +618,7 @@ arguments()
 messages()
 wrapper()
 output()
+terminal_setup()
 stopped_in_a_terminal()
 terminal()
 new_password_in_a_terminal()
