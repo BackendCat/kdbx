@@ -785,6 +785,15 @@ def duplicate_versions(program):
         lines = lost(program, "M", single=True, password=b"pass\n", status=status)
         assert ("an older value is current again" in lines[0]) == (status == 5)
 
+    history = version(100, ["red"]) + version(110, ["blue", "blue"])
+    for current, status in [(["red"], 1), (["red", "red"], 1), (["red", "green"], 5)]:
+        now = version(120, current, f"<History>{history}</History>")
+        for name, extras in [("A", [2]), ("B", [3]), ("M", [2, 3])]:
+            body = now + "".join(version(130, ["unique"]).replace(identity(1), identity(i)) for i in extras)
+            doc = document(f"<Group><UUID>{identity(10)}</UUID>{body}</Group>")
+            Path(name).write_bytes(seal(content(doc)))
+        lost(program, "A", "B", "M", status=status)
+
 
 def protected_replacement(program):
     def save(path, updated, extra):

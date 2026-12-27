@@ -666,7 +666,11 @@ impl Summary {
                 if !value.put_back(merged, row.index) { continue; }
                 let label = format!("{place} {}, {kind} {slot}", row.number);
                 let shows = |source: &CopyView<'_>| source.current.get(&merged.items.ids[row.index])
-                    .is_some_and(|it| value.unique_at(source, it.index) == Some(value.bytes) && value.put_back(source, it.index));
+                    .is_some_and(|it| {
+                        let mut values = value.matches_at(source, it.index);
+                        values.next() == Some(value.bytes) && values.all(|bytes| bytes == value.bytes)
+                            && value.put_back(source, it.index)
+                    });
                 if !sources.is_empty() && sources.iter().all(shows) {
                     self.known.push(format!("{label}: an older value was current again in every copy before this merge. Check the history once."));
                 } else {
