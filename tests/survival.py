@@ -764,6 +764,22 @@ def examples(program):
     print("directed checks passed")
 
 
+def source_order(program):
+    old = Version()
+    new = replace(old, time=200, password="hidden-new")
+    Path("A").write_bytes(database([(1, [old]), (2, [old])]))
+    Path("B").write_bytes(database([(1, [old, new])]))
+    Path("M").write_bytes(database([(1, [old, new]), (2, [old])]))
+    for why in (None, WRONG, UNCLEAR):
+        earlier = replace(new, time=300) if why == UNCLEAR else old
+        Path("C").write_bytes(database([(1, [earlier, new])], spare=[b"unused"]))
+        if why == WRONG:
+            os.utime("C", (1, 1))
+        for left, right in (("B", "C"), ("C", "B")):
+            lines = lost(program, "A", left, right, "M", password=b"pass\n" * 4, status=1 if why else 0)
+            assert (why or "appears to have been replaced (copy") in lines[0], lines
+
+
 def changes(program):
     old = Version()
     fresh = Version(110, "hidden-first", "hidden-first", b"hidden-first")
@@ -1088,6 +1104,7 @@ def main():
         assert any(v in version.stdout + version.stderr for v in (b"2.7.", b"2.8."))
         print((version.stdout + version.stderr).decode().strip())
         examples(program)
+        source_order(program)
         changes(program)
         signs(program)
         check_warnings(program)

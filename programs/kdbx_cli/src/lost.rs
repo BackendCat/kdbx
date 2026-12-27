@@ -537,6 +537,9 @@ impl Value<'_> {
         // that version. Changing away and back starts a different one.
         let first = self.start_of_run(source, index, self.bytes);
         let mut winner: Option<(u64, bool)> = None;
+        // Another original may contradict a plausible replacement.
+        let mut replacement = None;
+        let mut unclear = false;
         for (number, other) in copies.iter().enumerate() {
             let Some(row) = other.current.get(&source.items.ids[index]) else { continue };
             if self.unique_at(other, row.index) != Some(current) { continue; }
@@ -547,17 +550,24 @@ impl Value<'_> {
                     let start = self.start_of_run(other, row.index, current);
                     if let Some(time) = other.stamps[start] {
                         let (copy, entry) = (number + 1, row.number);
-                        return if time > other.latest {
-                            Change::WrongDate { copy, entry, time }
-                        } else {
-                            Change::Replaced { copy, entry, time }
-                        };
+                        if time > other.latest {
+                            return Change::WrongDate { copy, entry, time };
+                        }
+                        if replacement.is_none() {
+                            replacement = Some(Change::Replaced { copy, entry, time });
+                        }
+                        break;
                     }
                 }
             }
-            let Some(since) = self.since(other, row.index, current) else { return Change::Unclear };
-            winner = Some(winner.map_or(since, |it| it.min(since)));
+            if let Some(since) = self.since(other, row.index, current) {
+                winner = Some(winner.map_or(since, |it| it.min(since)));
+            } else {
+                unclear = true;
+            }
         }
+        if unclear { return Change::Unclear; }
+        if let Some(change) = replacement { return change; }
         match (self.since(source, index, self.bytes), winner) {
             (Some((lost, true)), Some((won, _))) if won < lost => Change::OlderWon,
             (Some((lost, _)), Some((won, true))) if won > lost => Change::LaterWon,
