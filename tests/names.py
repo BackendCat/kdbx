@@ -88,6 +88,18 @@ out, _ = call("lost", FILE, status=5)
 check("earlier key in a warning", "protected field is now empty or absent" in out, True)
 check("no standard label in the warning", "password is now empty" in out, False)
 
+# A protected Key can name the same field, even for a would-be no-op.
+for reverse in (False, True):
+    stream = Stream(b"i" * 64)
+    fields = [string("Title", "one"), field("Title", "two")]
+    body = "".join(reversed(fields) if reverse else fields)
+    before = seal(content(document(f"<Group><Entry>{body}</Entry></Group>")))
+    for wanted in ("one", "changed"):
+        FILE.write_bytes(before)
+        _, error = call("edit", FILE, "--number", 1, "--title", wanted, status=2)
+        check("ambiguous title", "two fields" in error, True)
+        check("neither title changed", FILE.read_bytes() == before, True)
+
 # A saved path that is now hidden must not pick another entry by title.
 stream = Stream(b"i" * 64)
 group = hidden("Work", "Name")

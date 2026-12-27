@@ -214,11 +214,22 @@ impl<'a> Document<'a> {
     }
 
     /// Two fields of a name that is to change, or times that can't be read. Also if nothing would change, as that can't be told then.
-    fn refuse_unclear(&self, entry: usize, fields: &[EntryField]) -> Result<(), Error> {
+    fn refuse_unclear(&self, view: &Vault<'_>, entry: usize, fields: &[EntryField]) -> Result<(), Error> {
         let pieces = self.pieces()?;
         let elements = outline(&pieces, Within::Entry(entry))?;
         let own = found(&elements, Within::Entry(entry))?;
+        let current = view.entries.get(entry).ok_or(Error::NotThere)?;
         for field in fields {
+            // The view also knows the names of protected Key elements.
+            let mut seen = false;
+            for existing in &current.fields {
+                if same(&existing.name, &field.name) {
+                    if seen {
+                        return Err(Error::Unsupported(Feature::TwoFields));
+                    }
+                    seen = true;
+                }
+            }
             field_named(&elements, &own, &field.name)?;
         }
         for name in [&MODIFIED as &[u8], &ACCESSED, &MOVED] {
@@ -457,7 +468,7 @@ impl<'a> Viewed<'a> {
     {
         let (document, before) = self.parts();
         document.refuse_unknown_inside(entry)?;
-        document.refuse_unclear(entry, &fields)?;
+        document.refuse_unclear(&before, entry, &fields)?;
         if unchanged(&before, entry, &fields).ok_or(Error::NotThere)? {
             return Ok(None);
         }
