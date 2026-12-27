@@ -211,7 +211,7 @@ def text_of(tree):
     for element in tree.iter():
         if element.text == "":
             element.text = None
-    return etree.tostring(tree, method="c14n").decode().replace("><", ">\n<").splitlines()
+    return etree.tostring(tree, method="c14n").decode().replace("><", ">\n<").split("\n")
 
 
 def difference(found, expected):

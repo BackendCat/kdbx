@@ -92,6 +92,9 @@ def every_edit():
     new_values = [("Password", "нов & <ый>", True), ("Title", "T", False), ("Own", "", False), ("More", " x\n\ty ", False), ("Pin", "1", True)]
     edited("fields", made_up(), ("set", 0, new_values))
     edited("a first version", made_up(), ("set", 3, new_values))
+    for separator in ("\u0085", "\u2028"):
+        edited(f"line break {ascii(separator)}", made_up(), ("set", 3, [("Notes", "a\nb", False)]),
+               ("set", 3, [("Notes", f"a{separator}b", False)]), by_keepassxc=False)
     edited("an empty history", made_up(), ("set", 4, new_values))
     edited("no field at all", made_up(), ("set", 0, []))
     edited("an absent empty field stays absent", made_up(), ("set", 3, [("URL", "", True), ("Title", "new", False)]))
