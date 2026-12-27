@@ -205,11 +205,17 @@ fn change(task: &Task, target: &Target, secret: &Secret) -> Result<(), Failure> 
             let path = save_label(row, path);
             let has = &vault.entries[row.index].fields;
             let fields = new_fields(document, has, title.as_ref(), values)?;
+            let protected_name = has.iter().enumerate().any(|(slot, field)|
+                marks.fields.contains(&(row.index, slot)) && fields.iter().any(|new| new.name == field.name && new.value != field.value));
             let clock = now()?;
             let history = document.future_history(vault, row.index, clock);
             let limits = document.history_limits()?;
             std::alloc::release_kept();
-            let Some(edit) = viewed.setting_fields(row.index, fields, &limits, clock)? else {
+            let result = viewed.setting_fields(row.index, fields, &limits, clock);
+            if protected_name && matches!(result, Err(Error::Unwritable)) {
+                return Err("a field with a protected name could not be changed, so nothing was written".to_string().into());
+            }
+            let Some(edit) = result? else {
                 return report::report(format!("already so, so nothing was written: {path}"), None, None, target.unchanged()?);
             };
             let kept = if edit.replaced_dropped { "removed" } else { "kept" };

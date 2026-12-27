@@ -88,6 +88,15 @@ out, _ = call("lost", FILE, status=5)
 check("earlier key in a warning", "protected field is now empty or absent" in out, True)
 check("no standard label in the warning", "password is now empty" in out, False)
 
+# A protected name can be read, but the writer cannot replace its value.
+stream = Stream(b"i" * 64)
+before = seal(content(document(f"<Group><Entry>{field('Title', 'one')}</Entry></Group>")))
+FILE.write_bytes(before)
+call("edit", FILE, "--number", 1, "--title", "one")
+_, error = call("edit", FILE, "--number", 1, "--title", "changed", status=2)
+check("protected name", "protected name" in error and "bug" not in error, True)
+check("neither edit changed the entry", FILE.read_bytes() == before, True)
+
 # A protected Key can name the same field, even for a would-be no-op.
 for reverse in (False, True):
     stream = Stream(b"i" * 64)
