@@ -7,7 +7,10 @@ import subprocess
 import sys
 
 root = pathlib.Path(__file__).parent.parent
-blocks = re.findall(r"<!-- example: (\S+) (\d+)-(\d+) -->\n```\w*\n(.*?)```\n", (root / "README.md").read_text(), re.DOTALL)
+readme = (root / "README.md").read_text()
+blocks = re.findall(r"<!-- example: (\S+) (\d+)-(\d+) -->\n```\w*\n(.*?)```\n", readme, re.DOTALL)
+if len(blocks) != readme.count("<!-- example:"):
+    sys.exit("An example marker has no matching code block")
 if len(blocks) != 1:
     sys.exit(f"README.md has {len(blocks)} blocks from files, and 1 is expected")
 for name, first, last, shown in blocks:
@@ -19,7 +22,6 @@ print("README.md shows its example as it is")
 # With an extracted release, compare the two calls and all their output.
 if len(sys.argv) == 2:
     program = pathlib.Path(sys.argv[1]).resolve()
-    readme = (root / "README.md").read_text()
     expected = readme.split("<!-- output -->\n```text\n")[1].split("```")[0]
     def demo(*args):
         call = subprocess.run([program, *args], input=b"demo-only\n", cwd=program.parent,
