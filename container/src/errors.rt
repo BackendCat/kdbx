@@ -32,7 +32,7 @@ pub enum Feature {
     Compression,
     /// A dictionary of another major version than 1.
     Dictionary,
-    /// A gzip header with flags.
+    /// A gzip header with flags or a method other than deflate.
     Gzip,
     /// Another cipher than ChaCha20 for the protected values.
     Stream,

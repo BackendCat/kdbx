@@ -28,7 +28,7 @@ pub fn in_words(error: Error) -> String {
                 Feature::Argon2 => "it uses Argon2 of another version than 0x13, or with a secret or associated data",
                 Feature::Compression => "it is packed in an unknown way",
                 Feature::Dictionary => "the parameters of its key are in a dictionary of another version than 1",
-                Feature::Gzip => "its gzip header has flags, such as for a file name, which KeePass does not write",
+                Feature::Gzip => "its gzip header has flags or names a compression method other than deflate",
                 Feature::Stream => "its protected values are encrypted with another cipher than ChaCha20",
                 Feature::MixedText => "its document has CDATA, or a text beside elements or comments, which KeePass does not write",
                 Feature::Entity => "its document has an entity in an attribute or in an encrypted value, which KeePass does not write",

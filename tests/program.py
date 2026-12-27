@@ -415,11 +415,13 @@ def messages():
     damaged = "the file is damaged, so nothing of it is shown: "
     fields = damaged + "the fields of the content don't fit together"
     argon2_message = unread + "it uses Argon2 of another version than 0x13, or with a secret or associated data"
-    gzip_message = unread + "its gzip header has flags, such as for a file name, which KeePass does not write"
+    gzip_message = unread + "its gzip header has flags or names a compression method other than deflate"
     for name, payload, more, message in [
         ("associated data", whole, {"items": argon2 + [(0x42, b"A", b"")]}, argon2_message),
         ("a gzip member with a name", whole, {"pack": flags(8, b"payload\0")}, gzip_message),
         ("a gzip member that says it is text", whole, {"pack": flags(1)}, gzip_message),
+        ("another gzip method without flags", whole,
+         {"pack": lambda text: b"\x1f\x8b\x09\x00" + sealing.gzip.compress(text, mtime=0)[4:]}, gzip_message),
         ("no stream", whole[9:], {}, fields),
         ("a stream twice", sealing.field(1, b"\3\0\0\0") + whole, {}, fields),
         ("no key of the stream", whole[:9] + whole[78:], {}, fields),
