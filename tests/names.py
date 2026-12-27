@@ -100,6 +100,16 @@ for reverse in (False, True):
         check("ambiguous title", "two fields" in error, True)
         check("neither title changed", FILE.read_bytes() == before, True)
 
+# A foreign setting must not decide whether the previous title survives.
+xml = document(f"<Group><Entry>{string('Title', 'one')}</Entry></Group>")
+for setting in ('<HistoryMaxItems xmlns="urn:kept">0</HistoryMaxItems>',
+                '<MemoryProtection xmlns="urn:kept"><ProtectUserName>True</ProtectUserName></MemoryProtection>'):
+    before = seal(content(xml.replace(b"</Meta>", setting.encode() + b"</Meta>")))
+    FILE.write_bytes(before)
+    _, error = call("edit", FILE, "--number", 1, "--title", "new", "--user-name", "me", status=2)
+    check("foreign setting", "namespace" in error, True)
+    check("history intact", FILE.read_bytes() == before, True)
+
 # A saved path that is now hidden must not pick another entry by title.
 stream = Stream(b"i" * 64)
 group = hidden("Work", "Name")

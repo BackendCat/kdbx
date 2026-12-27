@@ -216,6 +216,10 @@ def namespaces():
         for edit in every:
             refused(f"{declaration} at the top: {edit[0]}", content(document, [b"attached"]), "unsupported-namespace", edit)
 
+    limit = whole.replace(b"<HistoryMaxItems>", b'<HistoryMaxItems xmlns="urn:kept">')
+    refused("a foreign history limit", content(limit, [b"attached"]), "unsupported-namespace",
+            ("set", 0, [("Title", "new", False)]))
+
     in_group = content(whole.replace(group, group.replace(b"<Group>", b'<Group xmlns:kept="urn:kept">')), [b"attached"])
     model = Model(sealed_at(in_group))
     inside = next(i for i, it in enumerate(model.entries()) if it.getparent() is model.group(1))
