@@ -764,6 +764,21 @@ def examples(program):
     print("directed checks passed")
 
 
+def duplicate_versions(program):
+    def version(date, values, extra=""):
+        fields = "".join(string("Code", v) for v in values)
+        return f"<Entry><UUID>{identity(1)}</UUID>{times(date)}{fields}{extra}</Entry>"
+
+    for middle, status in [(("blue",), 5), (("blue", "blue"), 5), (("green", "blue"), 5),
+                           (("red", "blue"), 0), (("blue", "red"), 0), ((), 0)]:
+        history = version(100, ["red"]) + version(110, middle)
+        now = version(120, ["red"], f"<History>{history}</History>")
+        doc = document(f"<Group><UUID>{identity(10)}</UUID>{now}</Group>")
+        Path("M").write_bytes(seal(content(doc)))
+        lines = lost(program, "M", single=True, password=b"pass\n", status=status)
+        assert ("an older value is current again" in lines[0]) == (status == 5)
+
+
 def source_order(program):
     old = Version()
     new = replace(old, time=200, password="hidden-new")
@@ -1111,6 +1126,7 @@ def main():
         assert any(v in version.stdout + version.stderr for v in (b"2.7.", b"2.8."))
         print((version.stdout + version.stderr).decode().strip())
         examples(program)
+        duplicate_versions(program)
         source_order(program)
         changes(program)
         signs(program)

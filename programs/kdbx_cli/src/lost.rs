@@ -481,12 +481,13 @@ impl Value<'_> {
     fn put_back(&self, copy: &CopyView<'_>, index: usize) -> bool {
         let mut different = false;
         for i in copy.history(index).rev() {
-            if let Some(bytes) = self.unique_at(copy, i) {
-                if bytes != self.bytes {
-                    different = true;
-                } else if different {
-                    return true;
-                }
+            // A repeated name is evidence of a change only if every value differs.
+            let mut values = self.matches_at(copy, i);
+            let Some(first) = values.next() else { continue };
+            if first != self.bytes && !values.any(|bytes| bytes == self.bytes) {
+                different = true;
+            } else if different {
+                return true;
             }
         }
         false
