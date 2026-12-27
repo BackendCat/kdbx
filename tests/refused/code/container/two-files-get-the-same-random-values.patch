@@ -1,8 +1,9 @@
 Refused: this value may have been moved
 --- a/src/sealing.rt
 +++ b/src/sealing.rt
-@@ -81,3 +81,8 @@
-         Cipher::ChaCha20(nonce) => chacha20(key, nonce, plain),
+@@ -143,4 +143,9 @@
+             plain
+         }
      }
  }
 +

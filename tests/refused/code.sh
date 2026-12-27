@@ -45,7 +45,7 @@ for folder in tests/refused/code/*/; do
     echo "checking $patch"
     count=$((count + 1))
     copy "$package"
-    patch --quiet -d "$work" -p1 < "$patch"
+    patch --quiet --fuzz=0 -d "$work" -p1 < "$patch"
     if builds "$package"; then
       echo "accepted: $patch" >&2
       failed=1
