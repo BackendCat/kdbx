@@ -263,6 +263,23 @@ def in_usual(payload):
     return dump(path)[0]
 
 
+def padded_limit():
+    # One byte of padding makes the last four bytes look like a smaller size.
+    data = bytes(20 << 20)
+    packed = gzip.compress(data, mtime=0)
+    # Each empty deflate block adds five bytes. 13 is the inverse of 5 modulo 16.
+    count = (15 - len(packed)) * 13 % 16
+    member = packed[:10] + bytes.fromhex("000000ffff") * count + packed[10:]
+    assert len(member) % 16 == 15 and gzip.decompress(member) == data
+    path = WORK / "limited.kdbx"
+    for padding in (b"", b"\x01"):
+        path.write_bytes(seal(data, cipher=CHACHA20, pack=lambda _: member + padding))
+        for limit in (18 << 20, len(data) - 1, len(data)):
+            want = is_refused("too-costly-content") if limit < len(data) else is_read([str(len(data))])
+            check(f"content limit {limit}, padding {len(padding)}",
+                  run(BUILT / "driver", f"size={limit}", path, b"pass".hex(), "-"), want)
+
+
 def go_files():
     """The suffix and the gzip padding may occur together or separately."""
     path = WORK / "padding.kdbx"
@@ -403,6 +420,7 @@ key_files()
 by_keepassxc()
 by_keepass_rs()
 most_pieces()
+padded_limit()
 go_files()
 wrong_files()
 damaged_files()

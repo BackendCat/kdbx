@@ -1,5 +1,6 @@
 //! For tests: prints all that the library reads from a file, and tries damaged copies of a file.
 //!
+//! size=LIMIT FILE PASSWORD KEY_FILE    report content length under the given byte limit
 //! dump FILE PASSWORD KEY_FILE    the vault, one fact a line, texts in hexadecimal digits
 //! count FILE PASSWORD KEY_FILE   counts copies of the bytes of FILE.span in the decrypted content
 //! save FILE PASSWORD KEY_FILE    makes the edits that FILE.edits has, one a line, and writes the document to FILE.new:
@@ -19,7 +20,7 @@ use std::process::ExitCode;
 fn main() -> ExitCode {
     let arguments: Vec<String> = env::args().skip(1).collect();
     let [command, path, password, key_path] = arguments.as_slice() else {
-        eprintln!("usage: driver dump|count|save|damage FILE PASSWORD KEY_FILE");
+        eprintln!("usage: driver dump|count|save|damage|size=LIMIT FILE PASSWORD KEY_FILE");
         return ExitCode::from(2);
     };
     let file = std::fs::read(path).unwrap();
@@ -30,7 +31,16 @@ fn main() -> ExitCode {
         damage(&file, &secret);
         return ExitCode::SUCCESS;
     }
-    let done = open(&file, &secret, &Limits::USUAL).and_then(|opened| {
+    let mut limits = Limits::USUAL;
+    let size = command.strip_prefix("size=");
+    if let Some(value) = size {
+        limits.content = value.parse().unwrap();
+    }
+    let done = open(&file, &secret, &limits).and_then(|opened| {
+        if size.is_some() {
+            println!("{}", opened.content.len());
+            return Ok(());
+        }
         match command.as_str() {
             "count" => {
                 let span = std::fs::read(format!("{path}.span")).unwrap();

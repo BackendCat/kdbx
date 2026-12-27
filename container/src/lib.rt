@@ -96,18 +96,21 @@ fn unpacked(cipher: Cipher, is_packed: bool, packed: Vec<u8>, most: usize) -> Re
         return if packed.len() <= most { Ok(packed) } else { Err(Error::TooCostly(Excess::Content)) };
     }
     // Try the padded form first. Its final four bytes may otherwise look like a large gzip size.
-    if let Some(content) = padded_gzip(cipher, &packed, most) {
+    let mut padded_too_large = false;
+    if let Some(content) = padded_gzip(cipher, &packed, most, &mut padded_too_large) {
         return Ok(content);
     }
     match gzip::unpack(&packed, most) {
         Ok(content) => Ok(content),
+        // An ordinary member wins if valid. Otherwise its apparent size may just be padding.
+        Err(GzipError::Damaged) if padded_too_large => Err(Error::TooCostly(Excess::Content)),
         Err(GzipError::Damaged) => Err(Error::Damaged(Place::Packing)),
         Err(GzipError::Unsupported) => Err(Error::Unsupported(Feature::Gzip)),
         Err(GzipError::TooLarge) => Err(Error::TooCostly(Excess::Content)),
     }
 }
 
-fn padded_gzip(cipher: Cipher, packed: &[u8], most: usize) -> Option<Vec<u8>>
+fn padded_gzip(cipher: Cipher, packed: &[u8], most: usize, too_large: &mut bool) -> Option<Vec<u8>>
     ensures value {
         (content : _) → result ≡ Some content → specs.Padded cipher packed.now content × (length content ≤ most)
     }
@@ -123,6 +126,9 @@ fn padded_gzip(cipher: Cipher, packed: &[u8], most: usize) -> Option<Vec<u8>>
     };
     match gzip::unpack_with_tail(member, packed, tail, most) {
         Ok(content) => Some(content),
-        Err(_) => None,
+        Err(error) => {
+            *too_large = matches!(error, GzipError::TooLarge);
+            None
+        }
     }
 }
