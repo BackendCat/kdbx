@@ -429,7 +429,7 @@ enum Change {
     // The named copy has this value in history, before the current one.
     Replaced { copy: usize, entry: usize, time: u64 },
     // The same, with a date that the clock of its device cannot have shown rightly.
-    WrongDate { copy: usize, entry: usize, time: u64 },
+    WrongDate { copy: usize, entry: usize, time: u64, older_won: bool },
     // The source remembers the current value as an older one.
     WentBack,
     // Changed apart. The dates in the files say which edit came last, or do not.
@@ -540,6 +540,7 @@ impl Value<'_> {
         let mut winner: Option<(u64, bool)> = None;
         // Another original may contradict a plausible replacement.
         let mut replacement = None;
+        let mut wrong_date = None;
         let mut unclear = false;
         for (number, other) in copies.iter().enumerate() {
             let Some(row) = other.current.get(&source.items.ids[index]) else { continue };
@@ -552,9 +553,8 @@ impl Value<'_> {
                     if let Some(time) = other.stamps[start] {
                         let (copy, entry) = (number + 1, row.number);
                         if time > other.latest {
-                            return Change::WrongDate { copy, entry, time };
-                        }
-                        if replacement.is_none() {
+                            wrong_date.get_or_insert((copy, entry, time));
+                        } else if replacement.is_none() {
                             replacement = Some(Change::Replaced { copy, entry, time });
                         }
                         break;
@@ -567,9 +567,15 @@ impl Value<'_> {
                 unclear = true;
             }
         }
+        // One ordered copy can show the older edit won even if another has bad dates.
+        let start = self.since(source, index, self.bytes);
+        let older_won = matches!((start, winner), (Some((lost, true)), Some((won, _))) if won < lost);
+        if let Some((copy, entry, time)) = wrong_date {
+            return Change::WrongDate { copy, entry, time, older_won };
+        }
+        if older_won { return Change::OlderWon; }
         if unclear { return Change::Unclear; }
-        match (self.since(source, index, self.bytes), winner, replacement) {
-            (Some((lost, true)), Some((won, _)), _) if won < lost => Change::OlderWon,
+        match (start, winner, replacement) {
             // Another original already had the winning value at or before the purported change.
             (Some((lost, _)), Some((won, _)), _) if won <= lost => Change::Unclear,
             (_, _, Some(change)) => change,
@@ -789,24 +795,26 @@ impl Summary {
                 };
                 let result = found.and_then(|target| value.unique_at(merged, target.index));
                 let change = value.change(source, index, result, copies);
+                let older = "an older edit won by date (check both)";
                 let why = match change {
                     Change::Replaced { copy, entry, time } => {
                         let date = crate::saving::version_date(time);
                         // A previous merge can produce exactly this history.
                         format!("appears to have been replaced (copy {copy}, entry {entry}, {date})")
                     }
-                    Change::WrongDate { copy, entry, time } => {
+                    Change::WrongDate { copy, entry, time, older_won } => {
                         let date = crate::saving::version_date(time);
-                        format!("appears to have been replaced at a date that cannot be right (check both, copy {copy}, entry {entry}, {date})")
+                        let warning = format!("appears to have been replaced at a date that cannot be right (check both, copy {copy}, entry {entry}, {date})");
+                        if older_won { format!("{older}. In another copy the value {warning}") } else { warning }
                     }
                     Change::WentBack => "went back (check both)".to_string(),
-                    Change::OlderWon => "an older edit won by date (check both)".to_string(),
+                    Change::OlderWon => older.to_string(),
                     Change::LaterWon => "the later edit won by date (check both)".to_string(),
                     Change::Unclear => "the files cannot tell which edit is newer (check both)".to_string(),
                 };
                 let line = format!("{label}, {kind} {slot}{empty}: {why}, {state}{context}");
                 if verdict == Survival::Missing { self.missing += 1; } else { self.history += 1; }
-                if matches!(change, Change::WentBack | Change::OlderWon) {
+                if matches!(change, Change::WentBack | Change::OlderWon | Change::WrongDate { older_won: true, .. }) {
                     self.urgent.push(line);
                 } else if verdict == Survival::Missing {
                     self.absent.push(line);

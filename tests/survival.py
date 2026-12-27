@@ -845,6 +845,16 @@ def competing_dates(program):
             lines = lost(program, "A", first, last, "M", password=b"pass\n" * 4, status=status)
             assert reason in lines[0], lines
 
+    # C already had blue before A changed to red. A fourth copy with
+    # scrambled dates or a bad clock cannot undo that evidence.
+    Path("C").write_bytes(database([(1, [replace(blue, time=95), blue])]))
+    Path("D").write_bytes(database([(1, [replace(blue, time=300), blue])]))
+    os.utime("B", (1, 1))
+    for other in ("D", "B"):
+        for first, last in [(other, "C"), ("C", other)]:
+            lines = lost(program, "A", first, last, "M", password=b"pass\n" * 4, status=5)
+            assert OLDER in lines[0] and (WRONG in lines[0]) == (other == "B"), lines
+
 
 def changes(program):
     old = Version()
