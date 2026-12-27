@@ -368,7 +368,7 @@ impl<'a> Document<'a> {
         Document { fields: self.fields.clone(), mark: self.mark, text: self.text.clone() }
     }
 
-    // ---- What an edit looks at. Whether it is right is seen from the result, so nothing from here on has to be trusted.
+    // ---- Checks before an edit. The final comparison uses the number of versions chosen here.
 
     /// An error if a new text next to this element could mean something else than it says.
     fn refuse_unknown(&self, pieces: &Tape<'_>, elements: &[Element<'_>], element: &Element<'_>) -> Result<(), Error> {

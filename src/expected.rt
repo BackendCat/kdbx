@@ -117,7 +117,7 @@ pub fn with_filed<'a>(before: Vault<'a>, index: usize, group: usize, at: usize) 
     Some(Vault { groups, entries, binaries })
 }
 
-/// The view with another name of a group, which has to have one.
+/// The view after naming or renaming a group.
 pub fn with_renamed<'a>(before: Vault<'a>, index: usize, name: Vec<u8>) -> Option<Vault<'a>>
     ensures { (after : _) → result ≡ Some after → IsRenamed index name before after }
 {
