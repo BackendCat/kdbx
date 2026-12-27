@@ -413,6 +413,14 @@ def arguments():
     fails("no input", ["list", FILE], NOT_DONE, "the password can't be read: the input is empty", typed=b"")
 
 
+def key_file_marker():
+    raw = b"a" * 12 + b"<KeyFile" + b"b" * 12
+    KEY_FILE.write_bytes(raw)
+    save(one(title("alpha")), key=raw)
+    fails("ambiguous key file", ["list", "--key-file", KEY_FILE, FILE], NOT_DONE,
+          "the key file contains <KeyFile when zero bytes are ignored. It could not be read as a KeePass XML key file")
+
+
 def messages():
     whole = content(one(title("alpha")).encode())
     argon2 = sealing.argon2_items(sealing.ARGON2D)
@@ -616,6 +624,7 @@ references()
 no_core_file()
 arguments()
 messages()
+key_file_marker()
 wrapper()
 output()
 terminal_setup()

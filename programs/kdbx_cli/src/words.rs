@@ -15,7 +15,7 @@ pub fn in_words(error: Error) -> String {
              (Or somebody changed the start of the file so that it looks whole.)"
         }
         Error::KeyFile => {
-            "the key file is XML, but it is damaged, of an unknown version, or written in a way that KeePass does not use"
+            "the key file contains <KeyFile when zero bytes are ignored. It could not be read as a KeePass XML key file"
         },
         Error::Damaged(place) => {
             return format!("the file is damaged, so nothing of it is shown: {}", place_in_words(place));
