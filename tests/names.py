@@ -117,6 +117,15 @@ _, error = call("remove", FILE, "--number", 1, status=2)
 check("foreign bin", "namespace" in error, True)
 check("no bin created", FILE.read_bytes() == before, True)
 
+# A missing Meta stops removal even when the entry has no history.
+without_meta = xml.replace(b"<Meta><Generator>made up</Generator></Meta>", b"")
+assert without_meta != xml
+before = seal(content(without_meta), minor=0)
+FILE.write_bytes(before)
+_, error = call("remove", FILE, "--number", 1, status=2)
+check("missing settings", "missing element" in error and "Meta" in error, True)
+check("no change without settings", FILE.read_bytes() == before, True)
+
 # A saved path that is now hidden must not pick another entry by title.
 stream = Stream(b"i" * 64)
 group = hidden("Work", "Name")

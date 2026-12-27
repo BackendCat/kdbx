@@ -59,7 +59,7 @@ pub fn in_words(error: Error) -> String {
             return format!("this file can't be read: {what}");
         }
         Error::Unwritable => "the changed file did not pass its own check, so nothing was written. This is a bug",
-        Error::NotThere => "this entry can't be changed: its earlier versions have earlier versions themselves",
+        Error::NotThere => "this entry can't be changed. Check for a missing element such as Meta or for earlier versions with histories of their own",
         Error::Character => "a new text has a character that the file can't hold, such as a control character, or is not UTF-8",
         Error::TooCostly(excess) => {
             let what = match excess {
