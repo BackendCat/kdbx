@@ -328,6 +328,13 @@ def references():
     check("a hidden reference", program("show", FILE, "mail")[2], both)
     check("one of an earlier version", program("show", "--history", FILE, "mail")[2], both + says("earlier version 1: Password"))
     check("no reference", program("show", FILE, "plain")[2], "")
+    with open("/dev/null", "rb") as read_only:
+        done = subprocess.run([PROGRAM, "show", FILE, "mail"], input=b"pass\n", stdout=subprocess.PIPE,
+                              stderr=read_only, env=ENVIRONMENT, timeout=30)
+        check("undelivered reference notice", done.returncode, NOT_DONE)
+    for fragment in ("{REF:U@T:", "{REF:U@T:}", "{REF:U@T:other"):
+        save(one(title("mail") + string("Notes", fragment)))
+        check("unfinished reference", program("show", FILE, "mail")[2], "")
 
 
 def no_core_file():

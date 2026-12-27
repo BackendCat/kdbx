@@ -213,9 +213,10 @@ pub fn references(vault: &Vault, marks: &ProtectedNames, index: usize, with_hist
 /// Whether the value has a reference of KeePass in it: `{REF:P@I:...}` with the field that it stands for, and the field to
 /// look for the text in.
 fn refers(value: &[u8]) -> bool {
-    value.windows(9).any(|it| {
+    let Some(end) = value.iter().rposition(|&byte| byte == b'}') else { return false };
+    value[..end].windows(10).any(|it| {
         it[0] == b'{' && it[..5].eq_ignore_ascii_case(b"{ref:") && b"tupani".contains(&it[5].to_ascii_lowercase())
-            && it[6] == b'@' && b"tupanio".contains(&it[7].to_ascii_lowercase()) && it[8] == b':'
+            && it[6] == b'@' && b"tupanio".contains(&it[7].to_ascii_lowercase()) && it[8] == b':' && it[9] != b'}'
     })
 }
 

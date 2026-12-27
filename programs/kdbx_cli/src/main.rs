@@ -142,7 +142,7 @@ fn look(task: &Task, file: Vec<u8>, secret: &Secret) -> Result<(), Failure> {
             let (row, label) = the_row(&vault, &marks, rows, entry, *reveals)?;
             details(&vault, &marks, row.index, label, *reveals, *with_history)?;
             for line in references(&vault, &marks, row.index, *with_history) {
-                let _ = note(&line);
+                note(&line).map_err(|error| format!("the reference notice cannot be written: {error}"))?;
             }
             Ok(())
         }
