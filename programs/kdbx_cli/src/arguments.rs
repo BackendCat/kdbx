@@ -230,6 +230,7 @@ pub fn request(arguments: Vec<OsString>) -> Result<Request, String> {
             b"--number" if options.number.is_some() => return Err("give `--number` only once".to_string()),
             b"--number" => options.number = Some(count(value()?)?),
             b"--length" => options.length = Some(count(value()?)?),
+            b"--group" if options.group.is_some() => return Err("give `--group` only once".to_string()),
             b"--group" => options.group = Some(bytes(value()?)),
             b"--title" => options.title = Some(bytes(value()?)),
             b"--user-name" => options.user_name = Some(bytes(value()?)),

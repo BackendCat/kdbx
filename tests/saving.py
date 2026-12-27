@@ -136,6 +136,8 @@ def commands():
         skip("KeePassXC opens it", "keepassxc-cli is not here")
 
     refused("no such entry", ["remove", FILE, "Nobody"], "there is no such entry", status=1)
+    refused("two group paths", ["add", "--group", "Работа", FILE, "--group", "Работа/Deep", "x"],
+            "give `--group` only once", typed=b"pass\nnew\n")
     refused("no such group", ["add", "--group", "Nowhere", FILE, "x"], "there is no such group", status=1)
     refused("in the bin already", ["remove", FILE, "Почта"], "the entry is in the recycle bin already")
     refused("a character", ["add", FILE, "a\x1bb"], "a character that the file can't hold")
