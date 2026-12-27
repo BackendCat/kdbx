@@ -65,6 +65,10 @@ def names():
     prints("a number and its title", ["show", "--number", "2", FILE, "Mail"], ["Mail", "  Title: Mail", "  Notes: second"])
     fails("a number and another title", ["show", "--number", "3", FILE, "Mail"], NOT_FOUND, "the entry with the number 3 is another one: 1")
     fails("no number for a title", ["show", "--number", "9", FILE, "Mail"], NOT_FOUND, NO_ENTRY)
+    before = FILE.read_bytes()
+    fails("two entry numbers", ["edit", FILE, "--number", "1", "--title", "changed", "--number", "2"],
+          NOT_DONE, "give `--number` only once. `--help` has all calls")
+    check("neither entry changed", FILE.read_bytes() == before, True)
     prints("a title that is a number", ["show", FILE, "1"], ["1", "  Title: 1", "  Notes: third"])
     fails("a number that is no title", ["show", FILE, "3"], NOT_FOUND, NO_ENTRY)
     for number in ("0", "5", "18446744073709551615"):

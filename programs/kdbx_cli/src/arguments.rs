@@ -227,6 +227,7 @@ pub fn request(arguments: Vec<OsString>) -> Result<Request, String> {
             b"--key-file" => key_file = Some(PathBuf::from(value()?)),
             b"--no-password" => has_password = false,
             b"--numbers" => options.numbers = true,
+            b"--number" if options.number.is_some() => return Err("give `--number` only once".to_string()),
             b"--number" => options.number = Some(count(value()?)?),
             b"--length" => options.length = Some(count(value()?)?),
             b"--group" => options.group = Some(bytes(value()?)),
