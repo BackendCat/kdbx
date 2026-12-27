@@ -101,7 +101,9 @@ def check():
 
 
 if __name__ == "__main__":
-    assert __debug__ and len(sys.argv) == 3 and all(Path(s).is_absolute() for s in sys.argv[1:])
+    if not __debug__:
+        raise RuntimeError("enable assertions")
+    assert len(sys.argv) == 3 and all(Path(s).is_absolute() for s in sys.argv[1:])
     with tempfile.TemporaryDirectory() as work:
         os.environ.update(HOME=work, KDBX_CLI=sys.argv[1], PATH="/usr/bin:/bin", LC_ALL="C")
         os.chdir(work)

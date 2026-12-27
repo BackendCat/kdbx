@@ -95,7 +95,9 @@ def check(program, xc):
 
 
 if __name__ == "__main__":
-    assert __debug__ and len(sys.argv) == 3 and all(Path(s).is_absolute() for s in sys.argv[1:])
+    if not __debug__:
+        raise RuntimeError("enable assertions")
+    assert len(sys.argv) == 3 and all(Path(s).is_absolute() for s in sys.argv[1:])
     with tempfile.TemporaryDirectory() as work:
         os.environ["HOME"] = work
         os.chdir(work)

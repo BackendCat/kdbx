@@ -3,6 +3,7 @@
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -25,6 +26,14 @@ class Scripts(unittest.TestCase):
 
     def call(self, *args):
         return subprocess.run(["/bin/bash", *args], cwd=self.here, env=self.env, capture_output=True, timeout=10)
+
+    def test_assertions(self):
+        for name in ["conflict.py", "earlier.py"]:
+            with self.subTest(script=name):
+                result = subprocess.run([sys.executable, "-O", ROOT / "tests" / name],
+                                        cwd=self.here, capture_output=True, timeout=10)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(b"enable assertions", result.stderr)
 
     def test_checkout(self):
         other = self.here / "other"
