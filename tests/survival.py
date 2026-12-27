@@ -127,7 +127,7 @@ def lost(program, *args, covered=(), password=b"pass\n" * 3, status=0, output=su
     return lines
 
 
-def read(path, earlier=None):
+def read(path, earlier=None, protected=None):
     db = PyKeePass(path, password="pass")
     binaries = db.binaries
 
@@ -149,6 +149,10 @@ def read(path, earlier=None):
     for row, entry in enumerate(db.entries, 1):
         node = entry._element
         rows[node.findtext("UUID")] = row
+        if protected is not None:
+            for slot, pair in enumerate(node.findall("String"), 1):
+                if pair.findtext("Key") == "Password" or any(it.get("Protected") == "True" for it in pair):
+                    protected.add((row, slot))
         for label, key in values(node):
             current.add(key)
             inputs.append((row, label, key))
@@ -232,6 +236,8 @@ def judge(program, sources, timelines, counts, changed):
     totals = Counter()
     replaced = 0
     for copy, source in enumerate(sources, 1):
+        protected = set()
+        read("AB"[copy - 1], protected=protected)
         for row, label, key in source:
             state = "current" if key in live else "in history" if key in older else "missing"
             number = rows.get(key[0])
@@ -256,7 +262,8 @@ def judge(program, sources, timelines, counts, changed):
                     else:
                         why = f"appears to have been replaced ({where}"
                         replaced += state == "in history"
-                        is_quiet = state == "in history" and not label.startswith(("password", "protected"))
+                        private = key[1] == "string" and (row, int(label.split()[-1])) in protected
+                        is_quiet = state == "in history" and not private
                 shown = f"{why}, {shown}"
             lines = absent if state == "missing" else expected
             if state == "current" or is_quiet:
@@ -779,6 +786,26 @@ def duplicate_versions(program):
         assert ("an older value is current again" in lines[0]) == (status == 5)
 
 
+def protected_replacement(program):
+    def save(path, updated, extra):
+        stream = Stream(b"i" * 64)
+        def entry(date, value, past=False):
+            fields = string("Notes", value, stream)
+            old = "<History>" + entry(100, "hidden-red") + "</History>" if past else ""
+            return f"<Entry><UUID>{identity(1)}</UUID>{times(date)}{fields}{old}</Entry>"
+        body = entry(110, "hidden-blue", True) if updated else entry(100, "hidden-red")
+        if extra:
+            body += f"<Entry><UUID>{identity(2)}</UUID>{times(100)}{string('Title', 'Other')}</Entry>"
+        doc = document(f"<Group><UUID>{identity(10)}</UUID>{body}</Group>")
+        Path(path).write_bytes(seal(content(doc)))
+
+    save("A", False, True)
+    save("B", True, False)
+    save("M", True, True)
+    lines = lost(program, "A", "B", "M")
+    assert lines[0].startswith("Copy 1, entry 1, notes at field 1: appears to have been replaced"), lines
+
+
 def source_order(program):
     old = Version()
     new = replace(old, time=200, password="hidden-new")
@@ -1127,6 +1154,7 @@ def main():
         print((version.stdout + version.stderr).decode().strip())
         examples(program)
         duplicate_versions(program)
+        protected_replacement(program)
         source_order(program)
         changes(program)
         signs(program)

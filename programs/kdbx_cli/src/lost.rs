@@ -762,7 +762,9 @@ impl Summary {
             }
 
             let mut item = |kind: &str, slot: usize, value: Value<'_>, verdict: Survival| {
-                let is_secret = kind == "password at field" || kind == "protected field";
+                let is_secret = !value.attachment && (value.name == b"Password"
+                    || source.names.fields.contains(&(index, slot - 1))
+                    || source.items.vault.entries[index].fields[slot - 1].is_protected);
                 self.checked += 1;
                 let empty = if value.bytes.is_empty() { " (empty)" } else { "" };
                 let state = match verdict {
