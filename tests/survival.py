@@ -947,6 +947,13 @@ def metadata(program):
     lost(program, "A", "B", "M", status=2, error=b"RecycleBinEnabled")
     save("B", old, deleted="<DeletedObjects><DeletedObject><UUID/></DeletedObject></DeletedObjects>")
     lost(program, "A", "B", "M", status=2, error=b"deletion record")
+    # A numeric reference means A. Escaping its ampersand makes it literal.
+    for prefix, status in (("&#65;", 5), ("&amp;#65;", 2)):
+        uid = prefix + identity(1)[1:]
+        save("B", old, deleted=f"<DeletedObjects><DeletedObject><UUID>{uid}</UUID></DeletedObject></DeletedObjects>")
+        lines = lost(program, "B", single=True, password=b"pass\n", status=status, error=b"deletion record")
+        if status == 5:
+            assert "Entry 1 also has a deletion record" in lines[0]
 
     def group(uid, body):
         return f"<Group><UUID>{identity(uid)}</UUID><Name>Bin</Name>{body}</Group>"

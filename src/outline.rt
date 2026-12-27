@@ -180,12 +180,17 @@ pub fn index_of(elements: &[Element<'_>], wanted: &Element<'_>) -> Option<usize>
 
 /// What the text of an element means. An error if it holds anything else.
 pub fn text_in(element: &Element<'_>) -> Result<Vec<u8>, Error> {
+    meaning(raw_text_in(element)?).ok_or(DAMAGED)
+}
+
+/// The same single text before XML references are expanded.
+pub fn raw_text_in<'a>(element: &Element<'a>) -> Result<&'a [u8], Error> {
     let from = element.start.saturating_add(1);
     if from >= element.end {
-        return Ok(Vec::new());
+        return Ok(&[]);
     }
     match element.text {
-        Some(text) if from + 1 == element.end => meaning(text).ok_or(DAMAGED),
+        Some(text) if from + 1 == element.end => Ok(text),
         _ => Err(DAMAGED),
     }
 }
