@@ -220,6 +220,13 @@ def namespaces():
     refused("a foreign history limit", content(limit, [b"attached"]), "unsupported-namespace",
             ("set", 0, [("Title", "new", False)]))
 
+    # There is another Name in a custom icon before the first group.
+    for start, edit in [(b"<Name>Root", ("rename", 0, "new")), (b"<Times>", ("rename", 0, "new")),
+                        (b"<RecycleBinUUID>", ("recycle", 0))]:
+        foreign = whole.replace(start, start.replace(b">", b' xmlns="urn:kept">'), 1)
+        assert foreign != whole
+        refused(f"a foreign {start}", content(foreign, [b"attached"]), "unsupported-namespace", edit)
+
     in_group = content(whole.replace(group, group.replace(b"<Group>", b'<Group xmlns:kept="urn:kept">')), [b"attached"])
     model = Model(sealed_at(in_group))
     inside = next(i for i, it in enumerate(model.entries()) if it.getparent() is model.group(1))

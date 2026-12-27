@@ -125,7 +125,7 @@ impl<'a> Document<'a> {
         ensures { (edited : _) → result ≡ Ok edited → HasNewName group name.now now self edited }
     {
         let before = self.view()?;
-        self.refuse_unknown_at(Within::Group(group))?;
+        self.refuse_unknown_at(Within::Group(group), &[&NAME as &[u8], &TIMES])?;
         let times = Within::GroupTimes(group);
         let next = self.later(times, &MODIFIED, now)?;
         self.time_at(times, &ACCESSED)?;
@@ -377,10 +377,18 @@ impl<'a> Document<'a> {
         refuse_around(pieces, elements, element)
     }
 
-    fn refuse_unknown_at(&self, place: Within) -> Result<(), Error> {
+    fn refuse_unknown_at(&self, place: Within, names: &[&[u8]]) -> Result<(), Error> {
         let pieces = self.pieces()?;
         let elements = outline(&pieces, place)?;
-        self.refuse_unknown(&pieces, &elements, &found(&elements, place)?)
+        let own = found(&elements, place)?;
+        self.refuse_unknown(&pieces, &elements, &own)?;
+        let index = index_of(&elements, &own).ok_or(DAMAGED)?;
+        for &name in names {
+            for child in children(&elements, index, name) {
+                refuse_inside(&pieces, &child)?;
+            }
+        }
+        Ok(())
     }
 
     /// The same for an entry that is to be copied or moved as a whole.
@@ -529,7 +537,7 @@ impl<'a> Viewed<'a> {
             (it : _) → result ≡ Ok it → RecycledAt entry name.now bin_id.now minor now next self it
         }
     {
-        self.document.refuse_unknown_at(Within::Meta)?;
+        self.document.refuse_unknown_at(Within::Meta, &[&BIN_ENABLED as &[u8], &BIN, &BIN_CHANGED])?;
         match self.document.bin()? {
             Some(bin) => self.move_to_bin(entry, bin, minor, next),
             None => {
@@ -583,7 +591,7 @@ impl<'a> Viewed<'a> {
     fn move_at(self, entry: usize, group: usize, minor: u16, now: u64) -> Result<Document<'a>, Error>
         ensures { (moved : _) → result ≡ Ok moved → IsMoved entry group minor now self moved }
     {
-        self.document.refuse_unknown_at(Within::Group(group))?;
+        self.document.refuse_unknown_at(Within::Group(group), &[])?;
         self.document.refuse_unknown_inside(entry)?;
         std::alloc::release_kept();
         let (said, before) = self.with_origin(entry, minor)?;

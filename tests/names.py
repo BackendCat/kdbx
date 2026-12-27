@@ -110,6 +110,13 @@ for setting in ('<HistoryMaxItems xmlns="urn:kept">0</HistoryMaxItems>',
     check("foreign setting", "namespace" in error, True)
     check("history intact", FILE.read_bytes() == before, True)
 
+foreign = xml.replace(b"</Meta>", b'<RecycleBinUUID xmlns="urn:kept"/></Meta>')
+before = seal(content(foreign), minor=0)
+FILE.write_bytes(before)
+_, error = call("remove", FILE, "--number", 1, status=2)
+check("foreign bin", "namespace" in error, True)
+check("no bin created", FILE.read_bytes() == before, True)
+
 # A saved path that is now hidden must not pick another entry by title.
 stream = Stream(b"i" * 64)
 group = hidden("Work", "Name")
