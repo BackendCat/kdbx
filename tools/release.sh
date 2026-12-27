@@ -9,7 +9,8 @@ unset CDPATH
 
 cd "$(dirname "$0")/.."
 version=$1
-if [[ -n $(git status --porcelain) ]]; then
+changes=$(git status --porcelain)
+if [[ -n $changes ]]; then
   echo "there are changes without a commit, so nobody could make the same release" >&2
   exit 1
 fi

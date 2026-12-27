@@ -39,5 +39,14 @@ class Scripts(unittest.TestCase):
                 script.write_text("\n".join(lines[:end + 1] + ["pwd", ""]))
                 self.assertEqual(self.call(name).stdout.decode().strip(), str(self.here))
 
+    def test_status(self):
+        (self.here / "tools").mkdir()
+        shutil.copy(ROOT / "tools/release.sh", self.here / "tools")
+        self.executable("git", "exit 128\n")
+        self.executable("file", "touch reached\nexit 1\n")
+        result = self.call("tools/release.sh", "example", "/bin/false")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.here / "reached").exists())
+
 if __name__ == "__main__":
     unittest.main()
