@@ -13,6 +13,7 @@ if [[ -n ${KDBX_BUILT:-} ]]; then
   done
 else
   tools/unproved.sh examples/new_password
+  tools/unproved.sh examples/titles
   tools/unproved.sh tests/driver
   if [[ -n ${KDBX_PROGRAM:-} ]]; then
     install -m 755 "$KDBX_PROGRAM" .scratch/unproved/kdbx_cli

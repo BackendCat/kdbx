@@ -233,6 +233,13 @@ def example():
     def passwords(path):
         return [(it.title, it.password, [old.password for old in it.history]) for it in opened(path).entries]
 
+    # A directory of prebuilt programs may only have the new_password example.
+    titles = BUILT / "titles"
+    if titles.is_file():
+        for ending in (b"\n", b"\r\n"):
+            status, out, err = run(titles, path, typed=b"pass" + ending)
+            check(f"titles with {ending!r}", (status, '"Bank"' in out.splitlines(), err), (0, True, ""))
+
     before = passwords(path)
     place = [title for title, _, _ in before].index("Bank")
     check("an entry with earlier versions comes first", any(history for _, _, history in before[:place]), True)

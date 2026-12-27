@@ -30,7 +30,8 @@ fn main() -> ExitCode {
         eprintln!("the file can't be read");
         return ExitCode::FAILURE;
     };
-    match titles(&file, line.trim_end_matches('\n').as_bytes()) {
+    let password = line.strip_suffix("\r\n").or_else(|| line.strip_suffix('\n')).unwrap_or(&line);
+    match titles(&file, password.as_bytes()) {
         Ok(titles) => {
             for title in titles {
                 println!("{:?}", String::from_utf8_lossy(&title));
