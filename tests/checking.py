@@ -101,4 +101,4 @@ def exported(path, password, key_file):
     for custom in root.iter("CustomData"):
         items = [item for item in custom if item.findtext("Key") != "_LAST_MODIFIED"]
         custom[:] = sorted(items, key=lambda item: item.findtext("Key"))
-    return etree.tostring(root, encoding="unicode", pretty_print=True).splitlines()
+    return etree.tostring(root, encoding="unicode", pretty_print=True).split("\n")

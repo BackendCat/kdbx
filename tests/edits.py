@@ -6,6 +6,7 @@ Usage: edits.py
 
 import random
 import shutil
+from unittest.mock import patch
 
 from checking import BUILT, WORK, check, dump, exported, opened, report, run, saved_by_keepassxc, skip
 from model import Model, difference, text_of, time
@@ -88,6 +89,16 @@ def made_up(**options):
 
 # Entries of `complete`: 0 with the versions 1 and 2, 3 and 4 beside it, 5 in a deeper group, 6 in the bin.
 # Its groups: 0 the root, 1 with 2 inside, 3 the bin.
+def exported_lines():
+    def lines(separator):
+        xml = f"<Value>a{separator}b</Value>"
+        with patch("checking.run", return_value=(0, xml, "")):
+            return exported("example", b"pass", None)
+
+    for character in ("\u0085", "\u2028", "\u2029"):
+        check(f"export keeps U+{ord(character):04X}", lines(character) == lines("\n"), False)
+
+
 def every_edit():
     new_values = [("Password", "нов & <ый>", True), ("Title", "T", False), ("Own", "", False), ("More", " x\n\ty ", False), ("Pin", "1", True)]
     edited("fields", made_up(), ("set", 0, new_values))
@@ -427,6 +438,7 @@ def random_edits():
 
 if not shutil.which("keepassxc-cli"):
     skip("KeePassXC reads what is edited", "keepassxc-cli is not here")
+exported_lines()
 every_edit()
 clocks()
 every_refusal()
