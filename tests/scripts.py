@@ -39,6 +39,18 @@ class Scripts(unittest.TestCase):
                 script.write_text("\n".join(lines[:end + 1] + ["pwd", ""]))
                 self.assertEqual(self.call(name).stdout.decode().strip(), str(self.here))
 
+    def test_authors(self):
+        # Only the file selection needs the upstream folders.
+        selector = (ROOT / "tools/licenses.sh").read_text().split("files=$(find ", 1)[1].split("while IFS=", 1)[0]
+        third_party = self.here / "third_party"
+        third_party.mkdir()
+        for name in ("LICENSE", "AUTHORS", "author.rs"):
+            (third_party / name).touch()
+        script = self.executable("collect", 'set -eo pipefail\nfolders=(./third_party)\nfiles=$(find ' + selector + 'echo "$files"\n')
+        result = self.call(script)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout.splitlines(), [b"./third_party/AUTHORS", b"./third_party/LICENSE"])
+
     def test_status(self):
         (self.here / "tools").mkdir()
         shutil.copy(ROOT / "tools/release.sh", self.here / "tools")

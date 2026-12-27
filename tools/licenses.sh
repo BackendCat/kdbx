@@ -40,7 +40,7 @@ print "Rattle: rattle/NOTICE" $upstream/rattle/NOTICE
 others=(bumpalo crossbeam fdlibm flume rustix fdeflate image-webp libdeflate miniz_oxide zlib zlib-ng zlib-rs zstd)
 folders=("$upstream/rattle/library" "$upstream/rattle/examples/zlib/blocks" "${others[@]/#/$upstream/rattle/third_party/}")
 files=$(find "${folders[@]}" -type f -path '*/third_party/*' ! -name '*.rt' \
-  \( -iname '*license' -o -iname 'license*' -o -iname 'copying*' -o -iname 'copyright*' -o -iname 'notice*' -o -iname 'unlicense' \) | LC_ALL=C sort)
+  \( -iname '*license' -o -iname 'license*' -o -iname 'copying*' -o -iname 'copyright*' -o -iname 'notice*' -o -iname 'unlicense' -o -iname 'authors' \) | LC_ALL=C sort)
 while IFS= read -r file; do
   print "Rattle: ${file#"$upstream/"}" "$file"
 done <<< "$files"
