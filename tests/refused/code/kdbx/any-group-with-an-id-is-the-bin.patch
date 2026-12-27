@@ -1,9 +1,9 @@
 Refused: let is_other : known.deref-5.result.now ≡ id
 --- a/src/edits.rt
 +++ b/src/edits.rt
-@@ -387,7 +387,7 @@
-         }
+@@ -315,7 +315,7 @@
          let Some(bin) = group else { return Ok(None) };
+         self.refuse_unknown_at(Within::Group(bin), &[&ID as &[u8]])?;
          let own_id = id_in(&pieces, Within::Group(bin), &ID, DAMAGED)?.ok_or(DAMAGED)?;
 -        if same(&own_id, &id) { Ok(Some(bin)) } else { Err(DAMAGED) }
 +        if same(&own_id, &own_id) { Ok(Some(bin)) } else { Err(DAMAGED) }
