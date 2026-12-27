@@ -7,9 +7,11 @@ unset CDPATH
 cd "$(dirname "$0")/../.."
 
 build=${RATTLE_BUILD:-bazel build --noshow_progress}
-work=tests/refused/work
-log=$(mktemp)
-trap 'rm -rf "$log" "${work:?}"' EXIT
+mkdir -p tests/refused/work
+run=$(mktemp -d tests/refused/work/run.XXXXXXXX)
+trap 'rm -rf "${run:?}"' EXIT
+work=$run/package
+log=$run/build.log
 
 copy() {
   rm -rf "${work:?}"
@@ -46,15 +48,20 @@ for folder in tests/refused/code/*/; do
     echo "checking $patch"
     count=$((count + 1))
     copy "$package"
-    patch --quiet -d "$work" -p1 < "$patch"
+    patch --quiet --fuzz=0 -d "$work" -p1 < "$patch"
     if builds "$package"; then
       echo "accepted: $patch" >&2
       failed=1
       continue
     fi
-    while read -r text; do
+    expected=$(grep '^Refused:' "$patch") || { echo "$patch: missing Refused: message" >&2; exit 1; }
+    while read -r tag text; do
+      if [[ $tag != Refused: || -z $text ]]; then
+        echo "$patch: expected a message after Refused:" >&2
+        exit 1
+      fi
       grep -qF -- "$text" "$log" || { cat "$log" >&2; echo "$patch: refused, but not with: $text" >&2; failed=1; }
-    done < <(sed -n 's/^Refused: //p' "$patch")
+    done <<< "$expected"
   done
 done
 [ "$count" -gt 0 ] || exit 1

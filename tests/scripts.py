@@ -48,5 +48,34 @@ class Scripts(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.here / "reached").exists())
 
+    def test_refusals(self):
+        base = self.here / "tests/refused"
+        patch = base / "code/sample/one.patch"
+        patch.parent.mkdir(parents=True)
+        shutil.copy(ROOT / "tests/refused/code.sh", base)
+        (self.here / "sample").mkdir()
+        (self.here / "sample/item").write_text("before\n")
+        self.env["RATTLE_BUILD"] = self.executable("check", r"""
+path=${1#//}
+item=${path%:*}/item
+if grep -qx before "$item"; then
+    if [[ ${nested:-0} == 0 ]]; then
+        nested=1 /bin/bash tests/refused/code.sh || exit 1
+    fi
+    test -f "$item"
+    exit
+fi
+echo 'wrong item'
+exit 1
+""")
+        for header, good in [("Refused: wrong item", True), ("", False), ("Refused:  ", False),
+                             ("Refused: wrong item\nRefused: missing", False)]:
+            with self.subTest(header=header):
+                patch.write_text(header + "\n--- a/item\n+++ b/item\n@@ -1 +1 @@\n-before\n+after\n")
+                self.env["nested"] = "0" if good else "1"
+                result = self.call("tests/refused/code.sh")
+                self.assertEqual(result.returncode == 0, good, result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
