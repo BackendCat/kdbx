@@ -11,11 +11,16 @@ readme = (root / "README.md").read_text()
 blocks = re.findall(r"<!-- example: (\S+) (\d+)-(\d+) -->\n```\w*\n(.*?)```\n", readme, re.DOTALL)
 if len(blocks) != readme.count("<!-- example:"):
     sys.exit("An example marker has no matching code block")
-if len(blocks) != 1:
-    sys.exit(f"README.md has {len(blocks)} blocks from files, and 1 is expected")
+if not blocks:
+    sys.exit("README.md needs a source example")
+if len(set(blocks)) != len(blocks):
+    sys.exit("A source example is repeated")
 for name, first, last, shown in blocks:
     lines = (root / name).read_text().splitlines(keepends=True)
-    if "".join(lines[int(first) - 1 : int(last)]) != shown:
+    start, end = int(first), int(last)
+    if not 1 <= start <= end <= len(lines):
+        sys.exit(f"No such lines in {name}: {first}-{last}")
+    if "".join(lines[start - 1 : end]) != shown:
         sys.exit(f"README.md does not show {name} as it is")
 print("README.md shows its example as it is")
 
