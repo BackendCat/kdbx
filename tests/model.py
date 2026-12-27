@@ -189,6 +189,8 @@ class Model:
     def recycle(self, index):
         entry = self.entry(index)
         wanted = plain(self.meta.findtext("RecycleBinUUID"))
+        if wanted == base64.b64encode(bytes(16)).decode():
+            wanted = ""
         found = [number for number, group in enumerate(self.tree.find("Root").iter("Group")) if wanted and plain(group.findtext("UUID")) == wanted]
         if not found:
             self.add_group(0, "Recycle Bin", "43")

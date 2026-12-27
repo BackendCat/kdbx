@@ -361,6 +361,13 @@ def limits_of_keepassxc():
             check(f"limits of kind {number}: {most} and {size}: as KeePassXC", kept(path), kept(other))
 
 
+def zero_bin():
+    """The zero setting means no bin, even if one group has a zero ID."""
+    whole = complete(Stream(b"i" * 64))
+    xml = whole.replace(identity(30).encode(), identity(0).encode())
+    edited("a zero bin setting and group", content(xml, [b"attached"]), ("recycle", 0), by_keepassxc=False)
+
+
 def settings():
     """What a file says about itself is read as text and in one way only."""
     whole = complete(Stream(b"i" * 64))
@@ -449,6 +456,7 @@ bare_elements()
 known_names_elsewhere()
 groups_first()
 limits_of_keepassxc()
+zero_bin()
 settings()
 random_edits()
 report("edits")
