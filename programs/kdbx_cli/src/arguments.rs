@@ -42,7 +42,7 @@ options: --key-file PATH  the key file that belongs to the password
          --no-password    the file has no password, only a key file
          --numbers        list only numbers. If paths exceed 64 MiB, use this and then show FILE --number N
          --number N       the entry with this number, and with this title or path if that is given too
-         --reveal         print hidden names and values too, including passwords
+         --reveal         print hidden names and text values too, including passwords
          --history        print the earlier versions of the entry too, and their earlier versions
          --group PATH     add the entry to this group, and not to the outermost one
          --password       change the password of the entry
@@ -81,8 +81,9 @@ If `edit` or `remove` warns about history, a copy with that version current can 
 If it wins, set the desired password on a fresh copy of the result with KeePassXC. Check the copy and use it
 to replace all working files without another merge.
 
-Control characters are printed as \\u{...}, bytes that are no UTF-8 as \\x{...}, and then a backslash as two. In paths and
-names a backslash is always printed as two, in values only behind the word `escaped`.
+In paths and names, control characters appear as \\u{...}, bytes outside UTF-8 as \\x{...} and each backslash as two.
+A text value marked `escaped` uses the same escapes within each line. Other text values keep their backslashes.
+Even with `--reveal`, a value outside UTF-8 shows only its byte count.
 
 For commands other than `lost` the program
 ends with 0  it was done

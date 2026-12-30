@@ -366,6 +366,7 @@ def arguments():
     check("help", (program("--help")[0], usage.startswith("usage: kdbx_cli list")), (DONE, True))
     for advice in ("`add` needs an existing file. Create a new one in KeePassXC and choose KDBX 4.",
                    "4  names changed and the save or its report failed, so check FILE and its copies before retrying",
+                   "Even with `--reveal`, a value outside UTF-8 shows only its byte count.",
                    "End it with LF or CRLF", "A path cannot tell you whether an entry is in the recycle bin"):
         check(f"help: {advice}", advice in usage, True)
     check("help behind other options", program("list", "--reveal", "--help"), (DONE, usage, ""))
