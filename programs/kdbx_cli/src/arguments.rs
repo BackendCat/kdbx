@@ -27,9 +27,10 @@ FILE is a KeePass file of version 4.0 or 4.1.
 `add` needs an existing file. Create a new one in KeePassXC and choose KDBX 4.
 TEXT of `find` is looked for in paths, in all fields but the hidden ones, and in the names of attachments. Capitals and
 small letters are the same, character by character.
-ENTRY is a title or a path, as `list` prints it. A path of exactly one entry goes before a title. `--number N`, the number that
-`list` and `find` print, can stand in its place, or beside it, and then both have to fit. Numbers are good until the next change
-of the file, also by a sync. What follows `--` is no option.
+ENTRY is a title or a path, as `list` prints it. For `2  Work/Mail` use `show FILE Work/Mail` or `show FILE --number 2`.
+A path of exactly one entry goes before a title. `--number N`, the number that `list` and `find` print, can stand in its
+place, or beside it, and then both have to fit. Numbers are good until the next change of the file, also by a sync.
+What follows `--` is no option.
 Protected group, field and attachment names are hidden from output and search. Use `show --reveal FILE --number N`
 in a private terminal to see them along with passwords. With a hidden group in a path, use the full listed path
 or the number for titles containing a slash. Protected values and `Password` are hidden by default.
