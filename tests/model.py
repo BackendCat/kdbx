@@ -83,8 +83,9 @@ class Model:
             size += length(field.findtext("Value")) + (0 if name in usual else length(name))
         files = {file.findtext("Key"): int(file.find("Value").get("Ref")) for file in version.findall("Binary")}
         size += sum(length(name) + len(self.attached[number]) for name, number in files.items())
-        for tags in version.findall("Tags"):
-            size += sum(map(length, {tag.strip() for tag in re.split("[;,\t]", tags.text or "")}))
+        tags = version.findall("Tags")
+        if tags:
+            size += sum(map(length, {tag.strip() for tag in re.split("[;,\t]", tags[-1].text or "")}))
         for association in version.findall("AutoType/Association"):
             size += length(association.findtext("Window")) + length(association.findtext("KeystrokeSequence"))
         items = {item.findtext("Key"): item.findtext("Value") for item in version.findall("CustomData/Item")}

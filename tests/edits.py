@@ -334,6 +334,7 @@ def limits_of_keepassxc():
         return
     # A joiner of words is no white space, though it looks like some.
     more = ("<Tags>b; a,b,,\tc </Tags>", "<Tags/>", "<Tags>\u00a0t\u3000;\u2028u\u0085,\u00a0,a\u2003b,\u200bv\u2060</Tags>",
+            string("Password", "old") + "<Tags>red;blue</Tags><Tags>cyan</Tags>",
             "<AutoType><Association><Window>w*</Window><KeystrokeSequence>{USERNAME}Ё</KeystrokeSequence></Association></AutoType>",
             "<CustomData><Item><Key>k</Key><Value>я</Value></Item><Item><Key>_LAST_MODIFIED</Key><Value>Sat Jan 1 00:00:00 2028 GMT</Value></Item></CustomData>",
             string("Own", "x" * 40), string("Notes", "é"), "<OverrideURL>https://example.org</OverrideURL><Tags>t</Tags>")
